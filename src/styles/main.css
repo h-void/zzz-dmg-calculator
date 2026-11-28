@@ -2006,8 +2006,10 @@ html.light .slot-role-meta {
 html.light .aa-dot-tag {
   background: rgba(255, 255, 255, 0.84);
 }
-.aa-dot-tag.on { color: var(--success); }
-.aa-dot-tag.off { color: var(--warning); }
+.aa-dot-tag.on,
+html.light .aa-dot-tag.on { color: var(--success); }
+.aa-dot-tag.off,
+html.light .aa-dot-tag.off { color: var(--warning); }
 
 .slot-close-btn {
   width: 22px;
@@ -2030,7 +2032,8 @@ html.light .aa-dot-tag {
 html.light .slot-close-btn {
   background: rgba(255, 255, 255, 0.85);
 }
-.slot-close-btn:hover {
+.slot-close-btn:hover,
+html.light .slot-close-btn:hover {
   color: var(--error);
   background: var(--error-soft);
   border-color: var(--error);
@@ -2100,11 +2103,13 @@ html.light .slot-switch-caret {
 html.light .slot-inline-btn {
   background: rgba(255, 255, 255, 0.86);
 }
-.slot-inline-btn:hover {
+.slot-inline-btn:hover,
+html.light .slot-inline-btn:hover {
   color: var(--foreground);
   border-color: var(--border-strong);
 }
-.slot-inline-btn.primary {
+.slot-inline-btn.primary,
+html.light .slot-inline-btn.primary {
   color: var(--primary);
   border-color: color-mix(in srgb, var(--primary) 45%, transparent);
 }
@@ -2178,7 +2183,8 @@ html.light .mindscape-strip {
 html.light .m-pip {
   background: rgba(20, 20, 24, 0.035);
 }
-.m-pip:hover {
+.m-pip:hover,
+html.light .m-pip:hover {
   border-color: var(--border-strong);
   color: var(--foreground);
 }

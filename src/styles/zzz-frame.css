@@ -1969,8 +1969,10 @@ html.light .aa-dot-tag {
   color: #f4f3ee;
   backdrop-filter: none;
 }
-.aa-dot-tag.on { color: var(--zzz-lime); }
-.aa-dot-tag.off { color: var(--zzz-orange); }
+.aa-dot-tag.on,
+html.light .aa-dot-tag.on { color: var(--zzz-lime); }
+.aa-dot-tag.off,
+html.light .aa-dot-tag.off { color: var(--zzz-orange); }
 .slot-close-btn,
 html.light .slot-close-btn {
   border-radius: 0;
@@ -1979,7 +1981,8 @@ html.light .slot-close-btn {
   color: #111;
   font-weight: 800;
 }
-.slot-close-btn:hover {
+.slot-close-btn:hover,
+html.light .slot-close-btn:hover {
   background: var(--zzz-red);
   border-color: #111;
   color: #fff;
@@ -2010,12 +2013,14 @@ html.light .slot-inline-btn {
   backdrop-filter: none;
 }
 .slot-agent-switch:hover .slot-switch-caret,
-.slot-inline-btn:hover {
+.slot-inline-btn:hover,
+html.light .slot-inline-btn:hover {
   background: #111;
   color: var(--zzz-yellow);
   border-color: #111;
 }
-.slot-inline-btn.primary {
+.slot-inline-btn.primary,
+html.light .slot-inline-btn.primary {
   background: var(--zzz-yellow);
   color: #111;
   border-color: #111;
@@ -2043,7 +2048,8 @@ html.light .m-pip {
   background: transparent;
   color: #67645c;
 }
-.m-pip:hover { color: #111; border-color: #111; }
+.m-pip:hover,
+html.light .m-pip:hover { color: #111; border-color: #111; }
 .m-pip.lit,
 html.light .m-pip.lit {
   background: var(--zzz-yellow);
