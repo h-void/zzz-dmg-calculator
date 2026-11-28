@@ -9,74 +9,76 @@ export interface AgentVisualAsset {
   c: string;
   /** Curated accent hex (zero purple on dark theme) */
   a: string;
+  /** Calibrated full-art focal framing [fx%, fy%, height%] for consistent face/bust alignment in banners */
+  f?: readonly [number, number, number];
 }
 
 /**
  * 100% v3.3 Agent Visual Registry (62/62 matched with Enka.Network ZZZ store)
  */
 export const AGENT_ASSETS: Record<string, AgentVisualAsset> = {
-  "1011": { s: "/ui/zzz/IconRole01.png", c: "/ui/zzz/IconRoleCircle01.png", a: "#aece32" },
-  "1021": { s: "/ui/zzz/IconRole11.png", c: "/ui/zzz/IconRoleCircle11.png", a: "#ca4b3d" },
-  "1031": { s: "/ui/zzz/IconRole12.png", c: "/ui/zzz/IconRoleCircle12.png", a: "#e06b8b" },
-  "1041": { s: "/ui/zzz/IconRole05.png", c: "/ui/zzz/IconRoleCircle05.png", a: "#ffc300" },
-  "1051": { s: "/ui/zzz/IconRole52.png", c: "/ui/zzz/IconRoleCircle52.png", a: "#ab373e" },
-  "1061": { s: "/ui/zzz/IconRole09.png", c: "/ui/zzz/IconRoleCircle09.png", a: "#b2b2b2" },
-  "1071": { s: "/ui/zzz/IconRole25.png", c: "/ui/zzz/IconRoleCircle25.png", a: "#ffdd4f" },
-  "1081": { s: "/ui/zzz/IconRole10.png", c: "/ui/zzz/IconRoleCircle10.png", a: "#c94b3d" },
-  "1091": { s: "/ui/zzz/IconRole13.png", c: "/ui/zzz/IconRoleCircle13.png", a: "#22bdcc" },
-  "1101": { s: "/ui/zzz/IconRole14.png", c: "/ui/zzz/IconRoleCircle14.png", a: "#d4d4d4" },
-  "1111": { s: "/ui/zzz/IconRole15.png", c: "/ui/zzz/IconRoleCircle15.png", a: "#d4d4d4" },
-  "1121": { s: "/ui/zzz/IconRole16.png", c: "/ui/zzz/IconRoleCircle16.png", a: "#d4d4d4" },
-  "1131": { s: "/ui/zzz/IconRole17.png", c: "/ui/zzz/IconRoleCircle17.png", a: "#22bdcc" },
-  "1141": { s: "/ui/zzz/IconRole18.png", c: "/ui/zzz/IconRoleCircle18.png", a: "#b2b2b2" },
-  "1151": { s: "/ui/zzz/IconRole27.png", c: "/ui/zzz/IconRoleCircle27.png", a: "#ffdd4f" },
-  "1161": { s: "/ui/zzz/IconRole26.png", c: "/ui/zzz/IconRoleCircle26.png", a: "#ffdd4f" },
-  "1171": { s: "/ui/zzz/IconRole32.png", c: "/ui/zzz/IconRoleCircle32.png", a: "#ffdd4f" },
-  "1181": { s: "/ui/zzz/IconRole20.png", c: "/ui/zzz/IconRoleCircle20.png", a: "#d4d4d4" },
-  "1191": { s: "/ui/zzz/IconRole21.png", c: "/ui/zzz/IconRoleCircle21.png", a: "#b2b2b2" },
-  "1201": { s: "/ui/zzz/IconRole35.png", c: "/ui/zzz/IconRoleCircle35.png", a: "#22bdcc" },
-  "1211": { s: "/ui/zzz/IconRole22.png", c: "/ui/zzz/IconRoleCircle22.png", a: "#b2b2b2" },
-  "1221": { s: "/ui/zzz/IconRole31.png", c: "/ui/zzz/IconRoleCircle31.png", a: "#22bdcc" },
-  "1241": { s: "/ui/zzz/IconRole23.png", c: "/ui/zzz/IconRoleCircle23.png", a: "#3a89d9" },
-  "1251": { s: "/ui/zzz/IconRole29.png", c: "/ui/zzz/IconRoleCircle29.png", a: "#3a89d9" },
-  "1261": { s: "/ui/zzz/IconRole24.png", c: "/ui/zzz/IconRoleCircle24.png", a: "#91daed" },
-  "1271": { s: "/ui/zzz/IconRole30.png", c: "/ui/zzz/IconRoleCircle30.png", a: "#3a89d9" },
-  "1281": { s: "/ui/zzz/IconRole28.png", c: "/ui/zzz/IconRoleCircle28.png", a: "#ffdd4f" },
-  "1291": { s: "/ui/zzz/IconRole42.png", c: "/ui/zzz/IconRoleCircle42.png", a: "#cc6677" },
-  "1301": { s: "/ui/zzz/IconRole49.png", c: "/ui/zzz/IconRoleCircle49.png", a: "#db602a" },
-  "1311": { s: "/ui/zzz/IconRole36.png", c: "/ui/zzz/IconRoleCircle36.png", a: "#dbb368" },
-  "1321": { s: "/ui/zzz/IconRole37.png", c: "/ui/zzz/IconRoleCircle37.png", a: "#e69055" },
-  "1331": { s: "/ui/zzz/IconRole41.png", c: "/ui/zzz/IconRoleCircle41.png", a: "#cc6677" },
-  "1341": { s: "/ui/zzz/IconRole56.png", c: "/ui/zzz/IconRoleCircle56.png", a: "#56c3c1" },
-  "1351": { s: "/ui/zzz/IconRole38.png", c: "/ui/zzz/IconRoleCircle38.png", a: "#ff8916" },
-  "1361": { s: "/ui/zzz/IconRole39.png", c: "/ui/zzz/IconRoleCircle39.png", a: "#ffc300" },
-  "1371": { s: "/ui/zzz/IconRole44.png", c: "/ui/zzz/IconRoleCircle44.png", a: "#f1cc4d" },
-  "1381": { s: "/ui/zzz/IconRole40.png", c: "/ui/zzz/IconRoleCircle40.png", a: "#ffbc2e" },
-  "1391": { s: "/ui/zzz/IconRole43.png", c: "/ui/zzz/IconRoleCircle43.png", a: "#ffbf16" },
-  "1401": { s: "/ui/zzz/IconRole46.png", c: "/ui/zzz/IconRoleCircle46.png", a: "#d54553" },
-  "1411": { s: "/ui/zzz/IconRole47.png", c: "/ui/zzz/IconRoleCircle47.png", a: "#d54553" },
-  "1421": { s: "/ui/zzz/IconRole45.png", c: "/ui/zzz/IconRoleCircle45.png", a: "#ffbf16" },
-  "1431": { s: "/ui/zzz/IconRole55.png", c: "/ui/zzz/IconRoleCircle55.png", a: "#f5b42e" },
-  "1441": { s: "/ui/zzz/IconRole51.png", c: "/ui/zzz/IconRoleCircle51.png", a: "#ab373e" },
-  "1451": { s: "/ui/zzz/IconRole50.png", c: "/ui/zzz/IconRoleCircle50.png", a: "#4bbbc0" },
-  "1461": { s: "/ui/zzz/IconRole48.png", c: "/ui/zzz/IconRoleCircle48.png", a: "#6fa6cc" },
-  "1471": { s: "/ui/zzz/IconRole53.png", c: "/ui/zzz/IconRoleCircle53.png", a: "#d66556" },
-  "1481": { s: "/ui/zzz/IconRole54.png", c: "/ui/zzz/IconRoleCircle54.png", a: "#d6a24a" },
-  "1491": { s: "/ui/zzz/IconRole58.png", c: "/ui/zzz/IconRoleCircle58.png", a: "#57ddca" },
-  "1501": { s: "/ui/zzz/IconRole57.png", c: "/ui/zzz/IconRoleCircle57.png", a: "#65dcc9" },
-  "1511": { s: "/ui/zzz/IconRole59.png", c: "/ui/zzz/IconRoleCircle59.png", a: "#57ddca" },
-  "1521": { s: "/ui/zzz/IconRole60.png", c: "/ui/zzz/IconRoleCircle60.png", a: "#da5b74" },
-  "1531": { s: "/ui/zzz/IconRole62.png", c: "/ui/zzz/IconRoleCircle62.png", a: "#c94b3d" },
-  "1541": { s: "/ui/zzz/IconRole61.png", c: "/ui/zzz/IconRoleCircle61.png", a: "#78b4d6" },
-  "1551": { s: "/ui/zzz/IconRole63.png", c: "/ui/zzz/IconRoleCircle63.png", a: "#d6a24a" },
-  "1561": { s: "/ui/zzz/IconRole64.png", c: "/ui/zzz/IconRoleCircle64.png", a: "#58b08c" },
-  "1571": { s: "/ui/zzz/IconRole65.png", c: "/ui/zzz/IconRoleCircle65.png", a: "#d66556" },
-  "1581": { s: "/ui/zzz/IconRole67.png", c: "/ui/zzz/IconRoleCircle67.png", a: "#e0c167" },
-  "1591": { s: "/ui/zzz/IconRole66.png", c: "/ui/zzz/IconRoleCircle66.png", a: "#78b4d6" },
-  "1611": { s: "/ui/zzz/IconRole1611.png", c: "/ui/zzz/IconRoleCircle1611.png", a: "#5789c7" },
-  "1621": { s: "/ui/zzz/IconRole68.png", c: "/ui/zzz/IconRoleCircle68.png", a: "#58b08c" },
-  "1631": { s: "/ui/zzz/IconRole1631.png", c: "/ui/zzz/IconRoleCircle1631.png", a: "#58b08c" },
-  "1641": { s: "/ui/zzz/IconRole1641.png", c: "/ui/zzz/IconRoleCircle1641.png", a: "#d66556" }
+  "1011": { s: "/ui/zzz/IconRole01.png", c: "/ui/zzz/IconRoleCircle01.png", a: "#aece32", f: [63, 13, 250] },
+  "1021": { s: "/ui/zzz/IconRole11.png", c: "/ui/zzz/IconRoleCircle11.png", a: "#ca4b3d", f: [59, 20, 225] },
+  "1031": { s: "/ui/zzz/IconRole12.png", c: "/ui/zzz/IconRoleCircle12.png", a: "#e06b8b", f: [68, 16, 250] },
+  "1041": { s: "/ui/zzz/IconRole05.png", c: "/ui/zzz/IconRoleCircle05.png", a: "#ffc300", f: [52, 15, 275] },
+  "1051": { s: "/ui/zzz/IconRole52.png", c: "/ui/zzz/IconRoleCircle52.png", a: "#ab373e", f: [41, 11, 290] },
+  "1061": { s: "/ui/zzz/IconRole09.png", c: "/ui/zzz/IconRoleCircle09.png", a: "#b2b2b2", f: [53, 14, 240] },
+  "1071": { s: "/ui/zzz/IconRole25.png", c: "/ui/zzz/IconRoleCircle25.png", a: "#ffdd4f", f: [57, 16, 265] },
+  "1081": { s: "/ui/zzz/IconRole10.png", c: "/ui/zzz/IconRoleCircle10.png", a: "#c94b3d", f: [53, 14, 275] },
+  "1091": { s: "/ui/zzz/IconRole13.png", c: "/ui/zzz/IconRoleCircle13.png", a: "#22bdcc", f: [49, 19, 280] },
+  "1101": { s: "/ui/zzz/IconRole14.png", c: "/ui/zzz/IconRoleCircle14.png", a: "#d4d4d4", f: [48, 19, 225] },
+  "1111": { s: "/ui/zzz/IconRole15.png", c: "/ui/zzz/IconRoleCircle15.png", a: "#d4d4d4", f: [48, 15, 280] },
+  "1121": { s: "/ui/zzz/IconRole16.png", c: "/ui/zzz/IconRoleCircle16.png", a: "#d4d4d4", f: [43, 19, 260] },
+  "1131": { s: "/ui/zzz/IconRole17.png", c: "/ui/zzz/IconRoleCircle17.png", a: "#22bdcc", f: [55, 15, 240] },
+  "1141": { s: "/ui/zzz/IconRole18.png", c: "/ui/zzz/IconRoleCircle18.png", a: "#b2b2b2", f: [47, 11, 290] },
+  "1151": { s: "/ui/zzz/IconRole27.png", c: "/ui/zzz/IconRoleCircle27.png", a: "#ffdd4f", f: [54, 18, 240] },
+  "1161": { s: "/ui/zzz/IconRole26.png", c: "/ui/zzz/IconRoleCircle26.png", a: "#ffdd4f", f: [54, 11, 300] },
+  "1171": { s: "/ui/zzz/IconRole32.png", c: "/ui/zzz/IconRoleCircle32.png", a: "#ffdd4f", f: [57, 16, 265] },
+  "1181": { s: "/ui/zzz/IconRole20.png", c: "/ui/zzz/IconRoleCircle20.png", a: "#d4d4d4", f: [55, 11, 285] },
+  "1191": { s: "/ui/zzz/IconRole21.png", c: "/ui/zzz/IconRoleCircle21.png", a: "#b2b2b2", f: [58, 12, 290] },
+  "1201": { s: "/ui/zzz/IconRole35.png", c: "/ui/zzz/IconRoleCircle35.png", a: "#22bdcc", f: [56, 15, 295] },
+  "1211": { s: "/ui/zzz/IconRole22.png", c: "/ui/zzz/IconRoleCircle22.png", a: "#b2b2b2", f: [41, 12, 275] },
+  "1221": { s: "/ui/zzz/IconRole31.png", c: "/ui/zzz/IconRoleCircle31.png", a: "#22bdcc", f: [33, 13, 290] },
+  "1241": { s: "/ui/zzz/IconRole23.png", c: "/ui/zzz/IconRoleCircle23.png", a: "#3a89d9", f: [53, 12, 290] },
+  "1251": { s: "/ui/zzz/IconRole29.png", c: "/ui/zzz/IconRoleCircle29.png", a: "#3a89d9", f: [54, 17, 235] },
+  "1261": { s: "/ui/zzz/IconRole24.png", c: "/ui/zzz/IconRoleCircle24.png", a: "#91daed", f: [45, 11, 285] },
+  "1271": { s: "/ui/zzz/IconRole30.png", c: "/ui/zzz/IconRoleCircle30.png", a: "#3a89d9", f: [52, 12, 295] },
+  "1281": { s: "/ui/zzz/IconRole28.png", c: "/ui/zzz/IconRoleCircle28.png", a: "#ffdd4f", f: [48, 22, 255] },
+  "1291": { s: "/ui/zzz/IconRole42.png", c: "/ui/zzz/IconRoleCircle42.png", a: "#cc6677", f: [57, 11, 310] },
+  "1301": { s: "/ui/zzz/IconRole49.png", c: "/ui/zzz/IconRoleCircle49.png", a: "#db602a", f: [32, 19, 265] },
+  "1311": { s: "/ui/zzz/IconRole36.png", c: "/ui/zzz/IconRoleCircle36.png", a: "#dbb368", f: [45, 15, 285] },
+  "1321": { s: "/ui/zzz/IconRole37.png", c: "/ui/zzz/IconRoleCircle37.png", a: "#e69055", f: [57, 12, 295] },
+  "1331": { s: "/ui/zzz/IconRole41.png", c: "/ui/zzz/IconRoleCircle41.png", a: "#cc6677", f: [62, 28, 325] },
+  "1341": { s: "/ui/zzz/IconRole56.png", c: "/ui/zzz/IconRoleCircle56.png", a: "#56c3c1", f: [36, 26, 210] },
+  "1351": { s: "/ui/zzz/IconRole38.png", c: "/ui/zzz/IconRoleCircle38.png", a: "#ff8916", f: [55, 20, 260] },
+  "1361": { s: "/ui/zzz/IconRole39.png", c: "/ui/zzz/IconRoleCircle39.png", a: "#ffc300", f: [48, 11, 295] },
+  "1371": { s: "/ui/zzz/IconRole44.png", c: "/ui/zzz/IconRoleCircle44.png", a: "#f1cc4d", f: [57, 12, 280] },
+  "1381": { s: "/ui/zzz/IconRole40.png", c: "/ui/zzz/IconRoleCircle40.png", a: "#ffbc2e", f: [45, 12, 285] },
+  "1391": { s: "/ui/zzz/IconRole43.png", c: "/ui/zzz/IconRoleCircle43.png", a: "#ffbf16", f: [38, 23, 235] },
+  "1401": { s: "/ui/zzz/IconRole46.png", c: "/ui/zzz/IconRoleCircle46.png", a: "#d54553", f: [49, 13, 270] },
+  "1411": { s: "/ui/zzz/IconRole47.png", c: "/ui/zzz/IconRoleCircle47.png", a: "#d54553", f: [55, 27, 315] },
+  "1421": { s: "/ui/zzz/IconRole45.png", c: "/ui/zzz/IconRoleCircle45.png", a: "#ffbf16", f: [49, 13, 255] },
+  "1431": { s: "/ui/zzz/IconRole55.png", c: "/ui/zzz/IconRoleCircle55.png", a: "#f5b42e", f: [49, 15, 285] },
+  "1441": { s: "/ui/zzz/IconRole51.png", c: "/ui/zzz/IconRoleCircle51.png", a: "#ab373e", f: [49, 11, 310] },
+  "1451": { s: "/ui/zzz/IconRole50.png", c: "/ui/zzz/IconRoleCircle50.png", a: "#4bbbc0", f: [44, 16, 270] },
+  "1461": { s: "/ui/zzz/IconRole48.png", c: "/ui/zzz/IconRoleCircle48.png", a: "#6fa6cc", f: [53, 13, 270] },
+  "1471": { s: "/ui/zzz/IconRole53.png", c: "/ui/zzz/IconRoleCircle53.png", a: "#d66556", f: [50, 20, 315] },
+  "1481": { s: "/ui/zzz/IconRole54.png", c: "/ui/zzz/IconRoleCircle54.png", a: "#d6a24a", f: [48, 15, 255] },
+  "1491": { s: "/ui/zzz/IconRole58.png", c: "/ui/zzz/IconRoleCircle58.png", a: "#57ddca", f: [55, 15, 240] },
+  "1501": { s: "/ui/zzz/IconRole57.png", c: "/ui/zzz/IconRoleCircle57.png", a: "#65dcc9", f: [51, 13, 255] },
+  "1511": { s: "/ui/zzz/IconRole59.png", c: "/ui/zzz/IconRoleCircle59.png", a: "#57ddca", f: [63, 19, 265] },
+  "1521": { s: "/ui/zzz/IconRole60.png", c: "/ui/zzz/IconRoleCircle60.png", a: "#da5b74", f: [60, 15, 275] },
+  "1531": { s: "/ui/zzz/IconRole62.png", c: "/ui/zzz/IconRoleCircle62.png", a: "#c94b3d", f: [54, 15, 285] },
+  "1541": { s: "/ui/zzz/IconRole61.png", c: "/ui/zzz/IconRoleCircle61.png", a: "#78b4d6", f: [47, 11, 315] },
+  "1551": { s: "/ui/zzz/IconRole63.png", c: "/ui/zzz/IconRoleCircle63.png", a: "#d6a24a", f: [55, 13, 300] },
+  "1561": { s: "/ui/zzz/IconRole64.png", c: "/ui/zzz/IconRoleCircle64.png", a: "#58b08c", f: [53, 12, 285] },
+  "1571": { s: "/ui/zzz/IconRole65.png", c: "/ui/zzz/IconRoleCircle65.png", a: "#d66556", f: [42, 23, 255] },
+  "1581": { s: "/ui/zzz/IconRole67.png", c: "/ui/zzz/IconRoleCircle67.png", a: "#e0c167", f: [51, 12, 285] },
+  "1591": { s: "/ui/zzz/IconRole66.png", c: "/ui/zzz/IconRoleCircle66.png", a: "#78b4d6", f: [33, 17, 290] },
+  "1611": { s: "/ui/zzz/IconRole1611.png", c: "/ui/zzz/IconRoleCircle1611.png", a: "#5789c7", f: [62, 25, 315] },
+  "1621": { s: "/ui/zzz/IconRole68.png", c: "/ui/zzz/IconRoleCircle68.png", a: "#58b08c", f: [50, 13, 260] },
+  "1631": { s: "/ui/zzz/IconRole1631.png", c: "/ui/zzz/IconRoleCircle1631.png", a: "#58b08c", f: [53, 11, 315] },
+  "1641": { s: "/ui/zzz/IconRole1641.png", c: "/ui/zzz/IconRoleCircle1641.png", a: "#d66556", f: [32, 17, 290] }
 };
 
 /**
@@ -242,6 +244,18 @@ export function getAgentCircleUrl(cid: string | undefined): string | null {
   if (!cid) return null;
   const rec = AGENT_ASSETS[cid];
   return rec ? `${ENKA_CDN}${rec.c}` : null;
+}
+
+const DEFAULT_PORTRAIT_FRAME: readonly [number, number, number] = [50, 14, 270];
+
+export function getAgentPortraitFrame(cid: string | undefined): readonly [number, number, number] {
+  if (!cid) return DEFAULT_PORTRAIT_FRAME;
+  return AGENT_ASSETS[cid]?.f ?? DEFAULT_PORTRAIT_FRAME;
+}
+
+export function getAgentPortraitStyleAttr(cid: string | undefined): string {
+  const [fx, fy, h] = getAgentPortraitFrame(cid);
+  return `--art-fx:${fx};--art-fy:${fy};--art-h:${h};`;
 }
 
 export const ELEM_ACCENT_HEX: Record<string, string> = {
