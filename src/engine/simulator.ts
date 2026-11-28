@@ -28,6 +28,7 @@ import {
   resolveAgentAnomalyBar
 } from "./anomalyEngine";
 import { analyzeTimeline, evalSwapCancelEngine, makeDefaultSwapConfig } from "./swapTimeline";
+import type { GlobalDiscOptResult, GlobalDiscOptSlotDiff } from "../types";
 
 // ============================================================================
 // Weapon Effects (Built-in + Full Custom Override/Additive Support)
@@ -440,8 +441,9 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
   // MODE 3: Direct Out-of-Combat Panel Stat Override ("panel")
   if (buildMode === "panel" && slotCfg?.panel) {
     const pn = slotCfg.panel;
+    const safeTwoPc = (fourPc !== "无" && twoPc === fourPc) ? "无" : twoPc;
     const d2a = getTwoPcBonus(fourPc === "无" ? "啄木" : fourPc, ch);
-    const d2b = getTwoPcBonus(twoPc, ch);
+    const d2b = getTwoPcBonus(safeTwoPc, ch);
     const initStats = {
       init_hp: Math.max(100, Number(pn.hp) || 10000),
       init_atk: Math.max(100, Number(pn.atk) || 2500),
@@ -522,8 +524,9 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
     d6 = pcs[5]?.main || "ATK%";
   } else {
     // MODE 1: Standard / Graduation Auto or Locked Main + Roll Totals
+    const safeTwoPc = (fourPc !== "无" && twoPc === fourPc) ? "无" : twoPc;
     d2a = getTwoPcBonus(fourPc === "无" ? "啄木" : fourPc, ch);
-    d2b = getTwoPcBonus(twoPc, ch);
+    d2b = getTwoPcBonus(safeTwoPc, ch);
     d2extra = fourPc === "无" ? { init_atk: 0.10 } : {};
     m_atk_pct = (d4 === "ATK%" ? 0.30 : 0) + (d5 === "ATK%" ? 0.30 : 0) + (d6 === "ATK%" ? 0.30 : 0);
     m_hp_pct  = (d4 === "HP%" ? 0.30 : 0) + (d5 === "HP%" ? 0.30 : 0) + (d6 === "HP%" ? 0.30 : 0);
@@ -2368,41 +2371,587 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
 // Comparison Rankings, Mindscape Ladder, Next-Gold ROI & Box Team Finder
 // ============================================================================
 
+const SQUAD_UNIQUE_4PC_SETS = new Set(["月光", "山大王", "赤翼", "静听", "雪兔", "原始", "摇摆"]);
+const CANONICAL_2PC_ORDER = [
+  "啄木", "折枝", "河豚", "激素", "静听", "云岿", "雪兔", "星碑", "荆棘", "灵魂",
+  "摇摆", "月光", "赤翼", "自由", "混沌爵士", "谶羽", "法厄同", "震星", "山大王",
+  "拂晓", "如影", "炎狱", "雷暴", "极地", "獠牙", "沧浪", "混沌重", "流光", "拂晓行纪", "呼啸", "囚徒"
+];
+
+function getMetricScore(sim: any, env: any): number {
+  return env?.metricMode === "dpr" ? (sim.teamDpr || 0) : (sim.teamDps || 0);
+}
+
+function isSquadAura4Pc(setId: string, discSets = DISC_SETS): boolean {
+  if (!setId || setId === "无") return false;
+  if (SQUAD_UNIQUE_4PC_SETS.has(setId)) return true;
+  const ds = discSets[setId];
+  return !!(ds?.customMods?.enabled && ds.customMods.d4Team);
+}
+
+function hasSquadAuraCollision(fourPcs: string[], activeChars: any[], discSets = DISC_SETS): boolean {
+  const seenSquad = new Set<string>();
+  const seenFreedomElems = new Set<string>();
+  for (let i = 0; i < fourPcs.length; i++) {
+    const fp = fourPcs[i];
+    if (!fp || fp === "无") continue;
+    if (isSquadAura4Pc(fp, discSets)) {
+      if (seenSquad.has(fp)) return true;
+      seenSquad.add(fp);
+    } else if (fp === "自由") {
+      const eb = activeChars[i]?.eb || "";
+      if (eb && seenFreedomElems.has(eb)) return true;
+      if (eb) seenFreedomElems.add(eb);
+    }
+  }
+  return false;
+}
+
+export function getFourPcCandidatesForAgent(ch: any, curFourPc: string, activeChars: any[], discSets = DISC_SETS): string[] {
+  const teamElems = new Set(activeChars.map((c) => c?.eb).filter(Boolean));
+  const teamHasAnom = activeChars.some((c) => c?.prof?.anom_split || c?.wt === "Anomaly" || c?.id === "1091");
+  const teamHasVeil = activeChars.some((c) => c?.prof?.has_ether_veil);
+  const customSetIds = [
+    ...new Set([
+      ...Object.keys(customDB.discSets || {}),
+      ...Object.keys(discSets).filter((k) => discSets[k]?.customMods?.enabled)
+    ])
+  ];
+
+  let candSets: string[];
+  if (ch.wt === "Support") {
+    candSets = ["月光", "静听", "摇摆", "原始", ...(teamHasAnom ? ["自由"] : []), "无"];
+  } else if (ch.wt === "Stun") {
+    candSets = ["山大王", "赤翼", "静听", "摇摆", "原始", "震星", "啄木", ...(teamHasAnom ? ["自由"] : []), "无"];
+  } else if (ch.wt === "Defense") {
+    candSets = [
+      "雪兔", "原始", "静听", "摇摆",
+      ...(ch.prof?.has_aftershock ? ["如影"] : []),
+      ...(teamHasAnom ? ["自由"] : []),
+      "灵魂", "无"
+    ];
+  } else if (ch.wt === "Armorer") {
+    candSets = [
+      "星碑", "荆棘", "啄木", "激素", "河豚",
+      ...(teamElems.has("Fire") ? ["炎狱"] : []),
+      ...(teamElems.has("Electric") ? ["雷暴"] : []),
+      "静听", "摇摆", "无"
+    ];
+  } else if (ch.wt === "Rupture") {
+    candSets = [
+      "云岿", "折枝", "啄木", "激素",
+      ...(teamElems.has("Ice") ? ["极地"] : []),
+      ...(teamElems.has("Fire") ? ["炎狱"] : []),
+      ...(teamElems.has("Electric") ? ["雷暴"] : []),
+      "静听", "摇摆", "无"
+    ];
+  } else if (ch.prof?.anom_split) {
+    candSets = [
+      "法厄同", "混沌爵士", "自由",
+      ...(ch.eb === "Lumiflux" ? ["谶羽"] : []),
+      ...(ch.eb === "Wind" ? ["呼啸"] : []),
+      ...(ch.eb === "Ice" || ch.prof?.triggers_abloom ? ["囚徒"] : []),
+      ...(ch.eb === "Ether" ? ["流光", "混沌重"] : []),
+      ...(teamElems.has("Physical") ? ["獠牙"] : []),
+      ...(teamElems.has("Electric") ? ["雷暴"] : []),
+      ...(teamElems.has("Fire") ? ["炎狱"] : []),
+      ...(teamElems.has("Ice") ? ["折枝", "极地"] : []),
+      "静听", "摇摆", "原始", "无"
+    ];
+  } else {
+    candSets = [
+      "啄木", "激素", "河豚", "折枝", "拂晓",
+      ...(ch.prof?.has_aftershock || (ch.prof?.shares?.dash || 0) >= 0.10 ? ["如影"] : []),
+      ...(teamHasVeil || ch.prof?.has_ether_veil ? ["沧浪"] : []),
+      ...(ch.eb === "Ether" ? ["拂晓行纪", "混沌重"] : []),
+      ...(teamElems.has("Physical") ? ["獠牙"] : []),
+      ...(teamElems.has("Fire") ? ["炎狱"] : []),
+      ...(teamElems.has("Ice") ? ["极地"] : []),
+      ...(teamElems.has("Electric") ? ["雷暴"] : []),
+      "静听", "摇摆", "原始", "无"
+    ];
+  }
+
+  return [...new Set([ch.def4pc, curFourPc, ...candSets, ...customSetIds])].filter((s) => {
+    const ds = discSets[s];
+    if (!ds) return false;
+    if (ds.roleReq && ds.roleReq !== ch.wt) return false;
+    return true;
+  });
+}
+
+export function getTwoPcCandidatesForAgent(ch: any, fourPc: string, curTwoPc: string, discSets = DISC_SETS): string[] {
+  const orderedIds = [
+    ...new Set([
+      curTwoPc,
+      ch.def2pc,
+      ...Object.keys(customDB.discSets || {}),
+      ...CANONICAL_2PC_ORDER,
+      ...Object.keys(discSets)
+    ])
+  ];
+  const bySignature = new Map<string, string>();
+  for (const sid of orderedIds) {
+    if (!sid || sid === "无" || !discSets[sid]) continue;
+    if (sid === fourPc) continue;
+    // "无" (2+2+2) already embeds 啄木 (+8% CR) as d2a, so avoid duplicate 啄木2
+    if (fourPc === "无" && sid === "啄木") continue;
+    const b = getTwoPcBonus(sid, ch);
+    const hasEffect = Object.values(b).some((v) => Math.abs(Number(v) || 0) > 1e-9);
+    if (!hasEffect) continue;
+    const sig = Object.entries(b)
+      .filter(([, v]) => Math.abs(Number(v) || 0) > 1e-9)
+      .map(([k, v]) => `${k}:${Number(v).toFixed(4)}`)
+      .sort()
+      .join("|");
+    if (!bySignature.has(sig)) {
+      bySignature.set(sig, sid);
+    }
+  }
+  const list = [...bySignature.values()];
+  if (list.length === 0) return [fourPc === "啄木" ? "激素" : "啄木"];
+  return list;
+}
+
+function pickNonCollidingTwoPc(ch: any, fourPc: string, curTwoPc: string, discSets = DISC_SETS): string {
+  const isLegal = (sid: string) =>
+    !!sid && sid !== "无" && !!discSets[sid] && sid !== fourPc && !(fourPc === "无" && sid === "啄木");
+  if (isLegal(curTwoPc)) return curTwoPc;
+  if (isLegal(ch.def2pc)) return ch.def2pc;
+  const cands = getTwoPcCandidatesForAgent(ch, fourPc, curTwoPc, discSets);
+  return cands[0] || (fourPc === "啄木" ? "激素" : "啄木");
+}
+
 export function rankDiscSetsForSlot(slots, targetSlotIdx, env, charMap = CHAR_MAP, wepMap = SC_WEPS) {
   const sl = slots[targetSlotIdx];
   if (!sl || !sl.cid || !charMap[sl.cid]) return [];
   const ch = charMap[sl.cid];
-  const customSetIds = Object.keys(customDB.discSets || {});
-  const candSets = ch.wt === "Support" ? ["月光","静听","摇摆","自由","原始"]
-    : ch.wt === "Stun" ? ["山大王","赤翼","震星","摇摆","静听","啄木","自由"]
-    : ch.wt === "Defense" ? ["雪兔","原始","静听","摇摆","灵魂"]
-    : ch.wt === "Armorer" ? ["星碑","荆棘","炎狱","啄木","雷暴","无"]
-    : ch.wt === "Rupture" ? ["云岿","折枝","啄木","极地","炎狱","无"]
-    : ch.prof?.anom_split ? ["谶羽","呼啸","囚徒","流光","法厄同","混沌爵士","折枝","獠牙","雷暴","自由"]
-    : ["沧浪","啄木","激素","折枝","如影","拂晓","拂晓行纪","河豚","獠牙","炎狱","极地","雷暴","混沌重","无"];
+  const activeChars = slots.map((s) => (s?.cid ? charMap[s.cid] : null)).filter(Boolean);
   const curFp = (!sl.fourPc || sl.fourPc === "默认") ? ch.def4pc : sl.fourPc;
-  const uniqueSets = [...new Set([ch.def4pc, curFp, ...candSets, ...customSetIds])].filter(s => DISC_SETS[s]);
+  const curTp = (!sl.twoPc || sl.twoPc === "默认") ? ch.def2pc : sl.twoPc;
+  const uniqueSets = getFourPcCandidatesForAgent(ch, curFp, activeChars, DISC_SETS);
   const results = [];
   for (const fp of uniqueSets) {
-    const nextSlots = slots.map((s, idx) => idx === targetSlotIdx ? { ...s, buildMode: s.buildMode === "pieces" ? "auto" : s.buildMode, fourPc: fp } : s);
+    const safeTp = pickNonCollidingTwoPc(ch, fp, curTp, DISC_SETS);
+    const nextSlots = slots.map((s, idx) =>
+      idx === targetSlotIdx
+        ? { ...s, buildMode: s.buildMode === "pieces" ? "auto" : s.buildMode, fourPc: fp, twoPc: safeTp }
+        : s
+    );
     const r = simulateTeamV2(nextSlots, env, charMap, wepMap, { skipSoloBaseline: true });
     const sr = r.slotResults.find(x => x.slotIdx === targetSlotIdx);
     results.push({ fourPc: fp, name: DISC_SETS[fp].name, d4Desc: DISC_SETS[fp].d4, teamDps: r.teamDps, teamDpr: r.teamDpr, selfDmg: sr ? sr.rawDmg : 0 });
   }
-  results.sort((a, b) => b.teamDps - a.teamDps);
+  results.sort((a, b) => getMetricScore(b, env) - getMetricScore(a, env));
   return results;
 }
 
-export function autoOptimizeTeamDiscs(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS) {
-  const next = slots.map(s => s ? { ...s, buildMode: s.buildMode === "panel" ? "panel" : "auto", discAuto: true } : s);
-  for (let round = 0; round < 2; round++) {
-    for (let i = 0; i < 3; i++) {
-      if (!next[i] || !next[i].cid || !charMap[next[i].cid]) continue;
-      const ranked = rankDiscSetsForSlot(next, i, env, charMap, wepMap);
-      if (ranked.length) next[i].fourPc = ranked[0].fourPc;
+export function optimizeTeamDiscsGlobal(
+  slots,
+  env,
+  charMap = CHAR_MAP,
+  wepMap = SC_WEPS,
+  discSets = DISC_SETS
+): GlobalDiscOptResult {
+  const metricMode: "dps" | "dpr" = env?.metricMode === "dpr" ? "dpr" : "dps";
+  const activeIndices: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    if (slots[i] && slots[i].cid && charMap[slots[i].cid]) activeIndices.push(i);
+  }
+
+  const origSlots = deepClone(slots);
+  const beforeSim = simulateTeamV2(origSlots, env, charMap, wepMap, { skipSoloBaseline: true });
+  const beforeMetric = getMetricScore(beforeSim, env);
+
+  if (activeIndices.length === 0) {
+    return {
+      optimizedSlots: origSlots,
+      metricMode,
+      beforeMetric,
+      afterMetric: beforeMetric,
+      beforeTeamDps: beforeSim.teamDps || 0,
+      afterTeamDps: beforeSim.teamDps || 0,
+      beforeTeamDpr: beforeSim.teamDpr || 0,
+      afterTeamDpr: beforeSim.teamDpr || 0,
+      gainPct: 0,
+      evaluatedCount: 0,
+      alreadyOptimal: true,
+      switchedFromPieces: false,
+      slotDiffs: []
+    };
+  }
+
+  let evaluatedCount = 0;
+  const activeChars = activeIndices.map((idx) => charMap[origSlots[idx].cid]);
+  const origFourPcs = activeIndices.map((idx, k) => {
+    const sl = origSlots[idx];
+    const sr = beforeSim.slotResults.find((r: any) => r.slotIdx === idx);
+    return sr?.fourPc || ((!sl.fourPc || sl.fourPc === "默认") ? activeChars[k].def4pc : sl.fourPc);
+  });
+  const origTwoPcs = activeIndices.map((idx, k) => {
+    const sl = origSlots[idx];
+    const sr = beforeSim.slotResults.find((r: any) => r.slotIdx === idx);
+    return sr?.twoPc || ((!sl.twoPc || sl.twoPc === "默认") ? activeChars[k].def2pc : sl.twoPc);
+  });
+
+  // Base optimization template: auto mode + auto [4][5][6] mains + exact 1-roll substats (preserve panel mode if chosen)
+  const workBase = origSlots.map((s, idx) => {
+    if (!s || !s.cid || !charMap[s.cid]) return s;
+    const ch = charMap[s.cid];
+    const aPos = activeIndices.indexOf(idx);
+    const fp = aPos >= 0 ? origFourPcs[aPos] : ch.def4pc;
+    const tp = aPos >= 0 ? origTwoPcs[aPos] : ch.def2pc;
+    if (s.buildMode === "panel") {
+      return { ...s, fourPc: fp, twoPc: tp };
+    }
+    return {
+      ...s,
+      buildMode: "auto",
+      discAuto: true,
+      subAuto: true,
+      subAllocMode: "optimal",
+      fourPc: fp,
+      twoPc: pickNonCollidingTwoPc(ch, fp, tp, discSets)
+    };
+  });
+
+  const buildCandidateSlots = (fps: string[], tps: string[]) => {
+    const cand = deepClone(workBase);
+    for (let k = 0; k < activeIndices.length; k++) {
+      const idx = activeIndices[k];
+      const sl = cand[idx];
+      const ch = activeChars[k];
+      sl.fourPc = fps[k];
+      if (sl.buildMode !== "panel") {
+        sl.twoPc = pickNonCollidingTwoPc(ch, fps[k], tps[k], discSets);
+      }
+    }
+    return cand;
+  };
+
+  // Helper: count changes vs starting sets for tie-breaking (prefer stability on near-ties)
+  const countSetDiffs = (fps: string[], tps: string[]) => {
+    let diff = 0;
+    for (let k = 0; k < activeIndices.length; k++) {
+      if (fps[k] !== origFourPcs[k]) diff += 1;
+      if (origSlots[activeIndices[k]].buildMode !== "panel" && tps[k] !== origTwoPcs[k]) diff += 0.5;
+    }
+    return diff;
+  };
+
+  const countCanonicalMatch = (fps: string[], tps: string[]) => {
+    let match = 0;
+    for (let k = 0; k < activeIndices.length; k++) {
+      if (fps[k] === activeChars[k].def4pc) match += 1;
+      if (tps[k] === activeChars[k].def2pc) match += 0.5;
+    }
+    return match;
+  };
+
+  // ========================================================================
+  // PHASE 1: Per-slot 4pc Screening (fastMode) with unblocked squad auras
+  // ========================================================================
+  const slot4Pools: string[][] = [];
+  for (let k = 0; k < activeIndices.length; k++) {
+    const ch = activeChars[k];
+    const all4 = getFourPcCandidatesForAgent(ch, origFourPcs[k], activeChars, discSets);
+    const scored: Array<{ fp: string; score: number; isAura: boolean }> = [];
+
+    // Temporarily clear other slots' colliding squad-aura 4pc sets during single-slot screening
+    // so no valid squad-aura set is unfairly penalized by an existing clash!
+    const baseFpsForScreen = origFourPcs.map((fp, j) => (j !== k && isSquadAura4Pc(fp, discSets) ? "无" : fp));
+
+    for (const fp of all4) {
+      const testFps = [...baseFpsForScreen];
+      testFps[k] = fp;
+      const testTps = activeChars.map((c, j) => pickNonCollidingTwoPc(c, testFps[j], origTwoPcs[j], discSets));
+      const cand = buildCandidateSlots(testFps, testTps);
+      const r = simulateTeamV2(cand, env, charMap, wepMap, { fastMode: true, skipSoloBaseline: true });
+      evaluatedCount++;
+      scored.push({ fp, score: getMetricScore(r, env), isAura: isSquadAura4Pc(fp, discSets) || fp === "自由" });
+    }
+    scored.sort((a, b) => b.score - a.score);
+
+    const isSupportLike = ch.wt === "Support" || ch.wt === "Stun" || ch.wt === "Defense";
+    const pool = new Set<string>();
+    // Always keep top performers for this slot
+    scored.slice(0, isSupportLike ? 4 : 3).forEach((x) => pool.add(x.fp));
+    // Unconditionally retain top valid squad-aura sets so Phase 2 tests ALL non-colliding aura swaps!
+    const auraCap = isSupportLike ? 4 : 2;
+    scored.filter((x) => x.isAura).slice(0, auraCap).forEach((x) => pool.add(x.fp));
+    // Always retain current 4pc and canonical def4pc (if valid)
+    if (all4.includes(origFourPcs[k])) pool.add(origFourPcs[k]);
+    if (all4.includes(ch.def4pc)) pool.add(ch.def4pc);
+
+    // Trim cleanly while preserving highest-scoring candidates
+    const finalPool = scored.map((x) => x.fp).filter((fp) => pool.has(fp)).slice(0, isSupportLike ? 6 : 5);
+    slot4Pools.push(finalPool.length > 0 ? finalPool : [origFourPcs[k]]);
+  }
+
+  // ========================================================================
+  // PHASE 2: Exhaustive Joint Non-Colliding 4pc Search (fastMode)
+  // ========================================================================
+  const beam: Array<{ fps: string[]; tps: string[]; score: number }> = [];
+  const BEAM_SIZE = 4;
+
+  const enumerateJoint4Pc = (depth: number, curFps: string[]) => {
+    if (depth === activeIndices.length) {
+      if (hasSquadAuraCollision(curFps, activeChars, discSets)) return;
+      const tps = activeChars.map((ch, j) => pickNonCollidingTwoPc(ch, curFps[j], origTwoPcs[j], discSets));
+      const cand = buildCandidateSlots(curFps, tps);
+      const r = simulateTeamV2(cand, env, charMap, wepMap, { fastMode: true, skipSoloBaseline: true });
+      evaluatedCount++;
+      const score = getMetricScore(r, env);
+      beam.push({ fps: [...curFps], tps, score });
+      return;
+    }
+    for (const fp of slot4Pools[depth]) {
+      curFps.push(fp);
+      enumerateJoint4Pc(depth + 1, curFps);
+      curFps.pop();
+    }
+  };
+  enumerateJoint4Pc(0, []);
+
+  // Ensure baseline 4pc tuple is also present if non-colliding
+  if (!hasSquadAuraCollision(origFourPcs, activeChars, discSets)) {
+    const keyOrig = origFourPcs.join("|");
+    if (!beam.some((b) => b.fps.join("|") === keyOrig)) {
+      const tps = activeChars.map((ch, j) => pickNonCollidingTwoPc(ch, origFourPcs[j], origTwoPcs[j], discSets));
+      const r = simulateTeamV2(buildCandidateSlots(origFourPcs, tps), env, charMap, wepMap, { fastMode: true, skipSoloBaseline: true });
+      evaluatedCount++;
+      beam.push({ fps: [...origFourPcs], tps, score: getMetricScore(r, env) });
     }
   }
-  return next;
+
+  beam.sort((a, b) => b.score - a.score);
+  const topBeam = beam.slice(0, BEAM_SIZE);
+
+  // ========================================================================
+  // PHASE 3a: Joint 2pc Equivalence-Class Coordinate Ascent on Top Beam (fastMode)
+  // ========================================================================
+  const refinedBeam: Array<{
+    fps: string[];
+    tps: string[];
+    fastScore: number;
+    top2PcBySlot: Array<Array<{ tp: string; score: number }>>;
+  }> = [];
+
+  for (const entry of topBeam) {
+    const curTps = [...entry.tps];
+    let curScore = entry.score;
+    const top2PcBySlot: Array<Array<{ tp: string; score: number }>> = activeIndices.map(() => []);
+
+    for (let pass = 0; pass < 2; pass++) {
+      let anyChanged = false;
+      for (let k = 0; k < activeIndices.length; k++) {
+        const idx = activeIndices[k];
+        if (workBase[idx].buildMode === "panel") continue;
+        const ch = activeChars[k];
+        const twoCands = getTwoPcCandidatesForAgent(ch, entry.fps[k], curTps[k], discSets);
+        const ranked2: Array<{ tp: string; score: number }> = [];
+
+        for (const tp of twoCands) {
+          const testTps = [...curTps];
+          testTps[k] = tp;
+          const r = simulateTeamV2(buildCandidateSlots(entry.fps, testTps), env, charMap, wepMap, { fastMode: true, skipSoloBaseline: true });
+          evaluatedCount++;
+          ranked2.push({ tp, score: getMetricScore(r, env) });
+        }
+        ranked2.sort((a, b) => {
+          if (Math.abs(b.score - a.score) > Math.max(1, a.score) * 0.0002) return b.score - a.score;
+          // Tie-break: keep original 2pc or canonical def2pc
+          const aKeep = a.tp === origTwoPcs[k] ? 2 : (a.tp === ch.def2pc ? 1 : 0);
+          const bKeep = b.tp === origTwoPcs[k] ? 2 : (b.tp === ch.def2pc ? 1 : 0);
+          return bKeep - aKeep;
+        });
+        top2PcBySlot[k] = ranked2.slice(0, 3);
+        if (ranked2.length > 0 && ranked2[0].tp !== curTps[k] && ranked2[0].score > curScore * 1.0001) {
+          curTps[k] = ranked2[0].tp;
+          curScore = ranked2[0].score;
+          anyChanged = true;
+        }
+      }
+      if (!anyChanged) break;
+    }
+
+    refinedBeam.push({ fps: entry.fps, tps: curTps, fastScore: curScore, top2PcBySlot });
+  }
+
+  // ========================================================================
+  // PHASE 3b: Full-Precision Exact 1-Roll Substat Verification (fastMode: false)
+  // ========================================================================
+  const exactCache = new Map<string, { sim: any; metric: number; slots: any[] }>();
+  const evalExact = (fps: string[], tps: string[]) => {
+    const key = `${fps.join(",")}__${tps.join(",")}`;
+    const hit = exactCache.get(key);
+    if (hit) return hit;
+    const cand = buildCandidateSlots(fps, tps);
+    const sim = simulateTeamV2(cand, env, charMap, wepMap, { skipSoloBaseline: true });
+    evaluatedCount++;
+    const rec = { sim, metric: getMetricScore(sim, env), slots: cand };
+    exactCache.set(key, rec);
+    return rec;
+  };
+
+  let bestExact: {
+    fps: string[];
+    tps: string[];
+    sim: any;
+    metric: number;
+    slots: any[];
+    top2PcBySlot: Array<Array<{ tp: string; score: number }>>;
+  } | null = null;
+
+  const isBetterCandidate = (
+    candMetric: number,
+    candFps: string[],
+    candTps: string[],
+    curMetric: number,
+    curFps: string[],
+    curTps: string[]
+  ) => {
+    const relTol = Math.max(1, curMetric) * 0.00015;
+    if (candMetric > curMetric + relTol) return true;
+    if (candMetric < curMetric - relTol) return false;
+    const dCand = countSetDiffs(candFps, candTps);
+    const dCur = countSetDiffs(curFps, curTps);
+    if (dCand !== dCur) return dCand < dCur;
+    return countCanonicalMatch(candFps, candTps) > countCanonicalMatch(curFps, curTps);
+  };
+
+  const exactBeamResults: Array<{
+    fps: string[];
+    tps: string[];
+    sim: any;
+    metric: number;
+    slots: any[];
+    top2PcBySlot: Array<Array<{ tp: string; score: number }>>;
+  }> = [];
+
+  for (const cand of refinedBeam) {
+    const ex = evalExact(cand.fps, cand.tps);
+    const rec = { ...ex, fps: [...cand.fps], tps: [...cand.tps], top2PcBySlot: cand.top2PcBySlot };
+    exactBeamResults.push(rec);
+    if (!bestExact || isBetterCandidate(ex.metric, cand.fps, cand.tps, bestExact.metric, bestExact.fps, bestExact.tps)) {
+      bestExact = rec;
+    }
+  }
+
+  // Fine-tune Top-3 2pc choices under exact 1-roll substats on the winning 4pc triple
+  // and any runner-up triple within 1.5% (so close 4pc candidates cannot flip on a 2nd run).
+  exactBeamResults.sort((a, b) => b.metric - a.metric);
+  const topMetricBeforeTune = bestExact ? bestExact.metric : 0;
+  const tuneTargets = exactBeamResults
+    .filter((rec, idx) => idx === 0 || (idx < 2 && topMetricBeforeTune > 0 && rec.metric >= topMetricBeforeTune * 0.985));
+
+  for (const target of tuneTargets) {
+    let curRec = target;
+    for (let k = 0; k < activeIndices.length; k++) {
+      const idx = activeIndices[k];
+      if (workBase[idx].buildMode === "panel") continue;
+      const top2s = curRec.top2PcBySlot[k] || [];
+      const topFast = top2s[0]?.score || 0;
+      for (const opt of top2s) {
+        if (opt.tp === curRec.tps[k]) continue;
+        if (topFast > 0 && opt.score < topFast * 0.965) continue;
+        const testTps = [...curRec.tps];
+        testTps[k] = opt.tp;
+        const ex = evalExact(curRec.fps, testTps);
+        if (isBetterCandidate(ex.metric, curRec.fps, testTps, curRec.metric, curRec.fps, curRec.tps)) {
+          curRec = { ...curRec, ...ex, tps: testTps };
+        }
+        if (bestExact && isBetterCandidate(ex.metric, curRec.fps, testTps, bestExact.metric, bestExact.fps, bestExact.tps)) {
+          bestExact = { ...curRec, ...ex, tps: testTps };
+        }
+      }
+    }
+  }
+
+  // Monotonicity check: never regress vs starting configuration!
+  const bestMetric = bestExact ? bestExact.metric : beforeMetric;
+  const gainPct = beforeMetric > 0 ? bestMetric / beforeMetric - 1 : 0;
+  const isStrictlyBetter = !!bestExact && bestMetric > beforeMetric * 1.0001;
+
+  // Also check if original had a squad aura clash that was resolved at equal damage
+  const origHadClash = hasSquadAuraCollision(origFourPcs, activeChars, discSets);
+  const acceptNew = !!bestExact && (isStrictlyBetter || (origHadClash && bestMetric >= beforeMetric * 0.9999));
+
+  const finalSlots = acceptNew ? deepClone(bestExact!.slots) : origSlots;
+  const finalSim = acceptNew ? bestExact!.sim : beforeSim;
+
+  // Sync optimal [4][5][6] mains onto auto slots so manual override starts from the exact optimum
+  if (acceptNew) {
+    for (const idx of activeIndices) {
+      const sl = finalSlots[idx];
+      if (!sl || sl.buildMode === "panel") continue;
+      const sr = finalSim.slotResults.find((r: any) => r.slotIdx === idx);
+      if (sr?.st) {
+        sl.d4 = sr.st.d4 || sl.d4;
+        sl.d5 = sr.st.d5 || sl.d5;
+        sl.d6 = sr.st.d6 || sl.d6;
+      }
+    }
+  }
+
+  const slotDiffs: GlobalDiscOptSlotDiff[] = activeIndices.map((idx, k) => {
+    const ch = activeChars[k];
+    const beforeSr = beforeSim.slotResults.find((r: any) => r.slotIdx === idx);
+    const afterSr = finalSim.slotResults.find((r: any) => r.slotIdx === idx);
+    const beforeBuildMode = origSlots[idx].buildMode || "auto";
+    const afterBuildMode = finalSlots[idx].buildMode || "auto";
+    const beforeFourPc = origFourPcs[k];
+    const afterFourPc = afterSr?.fourPc || finalSlots[idx].fourPc || beforeFourPc;
+    const beforeTwoPc = origTwoPcs[k];
+    const afterTwoPc = afterSr?.twoPc || finalSlots[idx].twoPc || beforeTwoPc;
+    const beforeDisc = beforeSr?.bestDisc || "";
+    const afterDisc = afterSr?.bestDisc || "";
+    const changed =
+      beforeBuildMode !== afterBuildMode ||
+      beforeFourPc !== afterFourPc ||
+      beforeTwoPc !== afterTwoPc ||
+      beforeDisc !== afterDisc;
+    return {
+      slotIdx: idx,
+      cid: ch.id,
+      name: ch.n,
+      eb: ch.eb,
+      beforeBuildMode,
+      afterBuildMode,
+      beforeFourPc,
+      afterFourPc,
+      beforeTwoPc,
+      afterTwoPc,
+      beforeDisc,
+      afterDisc,
+      changed
+    };
+  });
+
+  const finalMetric = getMetricScore(finalSim, env);
+  const finalGainPct = beforeMetric > 0 ? finalMetric / beforeMetric - 1 : 0;
+  const anySlotChanged = slotDiffs.some((d) => d.changed);
+  const switchedFromPieces = slotDiffs.some((d) => d.beforeBuildMode === "pieces" && d.afterBuildMode === "auto");
+
+  return {
+    optimizedSlots: finalSlots,
+    metricMode,
+    beforeMetric,
+    afterMetric: finalMetric,
+    beforeTeamDps: beforeSim.teamDps || 0,
+    afterTeamDps: finalSim.teamDps || 0,
+    beforeTeamDpr: beforeSim.teamDpr || 0,
+    afterTeamDpr: finalSim.teamDpr || 0,
+    gainPct: acceptNew ? finalGainPct : 0,
+    evaluatedCount,
+    alreadyOptimal: !acceptNew || !anySlotChanged,
+    switchedFromPieces,
+    slotDiffs
+  };
+}
+
+export function autoOptimizeTeamDiscs(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS) {
+  return optimizeTeamDiscsGlobal(slots, env, charMap, wepMap, DISC_SETS).optimizedSlots;
 }
 
 export function rankWeaponsForSlot(slots, targetSlotIdx, env, charMap = CHAR_MAP, wepMap = SC_WEPS, aRankRef = 5) {

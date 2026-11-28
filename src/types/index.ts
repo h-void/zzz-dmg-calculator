@@ -377,6 +377,38 @@ export interface EnkaVaultState {
 
 /* ---------------- Web Worker RPC Types ---------------- */
 
+export interface GlobalDiscOptSlotDiff {
+  slotIdx: number;
+  cid: string;
+  name: string;
+  eb: string;
+  beforeBuildMode: "auto" | "pieces" | "panel";
+  afterBuildMode: "auto" | "pieces" | "panel";
+  beforeFourPc: string;
+  afterFourPc: string;
+  beforeTwoPc: string;
+  afterTwoPc: string;
+  beforeDisc: string;
+  afterDisc: string;
+  changed: boolean;
+}
+
+export interface GlobalDiscOptResult {
+  optimizedSlots: Array<SlotConfig | null>;
+  metricMode: "dps" | "dpr";
+  beforeMetric: number;
+  afterMetric: number;
+  beforeTeamDps: number;
+  afterTeamDps: number;
+  beforeTeamDpr: number;
+  afterTeamDpr: number;
+  gainPct: number;
+  evaluatedCount: number;
+  alreadyOptimal: boolean;
+  switchedFromPieces: boolean;
+  slotDiffs: GlobalDiscOptSlotDiff[];
+}
+
 export type WorkerRequest =
   | {
       id: number;
@@ -407,6 +439,19 @@ export type WorkerRequest =
         targetSlotIdx: number;
         discPool: DiscPiece[];
         excludeEquippedByOthers: boolean;
+        env: EnvConfig;
+        chars: Record<string, AgentDef>;
+        weps: Record<string, WEngineDef>;
+        discSets: Record<string, DiscSetDef>;
+        bangboos: Record<string, BangbooDef>;
+        stageBuffs: Record<string, StageBuffDef>;
+      };
+    }
+  | {
+      id: number;
+      type: "OPTIMIZE_TEAM_DISCS_GLOBAL";
+      payload: {
+        slots: Array<SlotConfig | null>;
         env: EnvConfig;
         chars: Record<string, AgentDef>;
         weps: Record<string, WEngineDef>;

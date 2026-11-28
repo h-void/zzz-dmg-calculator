@@ -41,17 +41,18 @@ import {
   renderWeaponThumb
 } from "../data/enkaAssets";
 import {
-  autoOptimizeTeamDiscs,
   buildDefaultSixPieces,
   calcLimitedGold,
   computeMindscapeLadder,
   computeNextGoldROI,
   findViableTeams,
+  optimizeTeamDiscsGlobal,
   rankDiscSetsForSlot,
   rankWeaponsForSlot,
   resolveSubAllocMode,
   simulateTeamV2
 } from "../engine/simulator";
+import type { GlobalDiscOptResult, SlotConfig } from "../types";
 import {
   ARCHETYPE_LABELS,
   SAFETY_LABELS,
@@ -83,7 +84,11 @@ import {
 } from "../enka/mappings";
 import { syncedRecordToSlotConfig } from "../enka/parser";
 import { type LangCode, localizeDOM, translateText } from "../i18n";
-import { runWorkerFindViableTeams, updatePerfBadge } from "../worker/workerClient";
+import {
+  runWorkerFindViableTeams,
+  runWorkerOptimizeTeamDiscsGlobal,
+  updatePerfBadge
+} from "../worker/workerClient";
 import {
   type StudioViewTab,
   applyPresetTeam,
@@ -147,6 +152,191 @@ let diagLedgerOpen = true;
 let endgameFilterTab: "all" | "da" | "shiyu" = "all";
 let lastRenderedStudioView: StudioViewTab | null = null;
 let outputDrawerOpen = false;
+let autoDiscRunning = false;
+let lastAutoDiscUndoSlots: Array<SlotConfig | null> | null = null;
+
+function setAutoDiscButtonsBusy(busy: boolean): void {
+  const label = busy ? "全局寻优中..." : "一键优盘";
+  const railBtn = document.getElementById("autoDiscBtn") as HTMLButtonElement | null;
+  if (railBtn) {
+    railBtn.disabled = busy;
+    railBtn.textContent = label;
+    if (appStore.state.lang !== "zh") localizeDOM(railBtn, appStore.state.lang);
+  }
+  const compactBtn = document.getElementById("compactAutoDiscBtn") as HTMLButtonElement | null;
+  if (compactBtn) {
+    compactBtn.disabled = busy;
+    const txt = compactBtn.querySelector<HTMLElement>(".compact-auto-txt");
+    if (txt) {
+      txt.textContent = label;
+      if (appStore.state.lang !== "zh") localizeDOM(txt, appStore.state.lang);
+    }
+  }
+}
+
+function closeDiscOptResultBanner(): void {
+  const el = document.getElementById("discOptResultBanner");
+  if (el) el.remove();
+}
+
+function fmtOptSetPair(fourPc: string, twoPc: string): string {
+  if (!fourPc || fourPc === "无") {
+    return twoPc && twoPc !== "无" ? `散搭2+2+${twoPc}2` : "2+2+2散搭";
+  }
+  return twoPc && twoPc !== "无" ? `${fourPc}4 + ${twoPc}2` : `${fourPc}4`;
+}
+
+function renderDiscOptResultBanner(result: GlobalDiscOptResult, elapsedMs: number): void {
+  closeDiscOptResultBanner();
+  const isDpr = result.metricMode === "dpr";
+  const fmtMetric = (v: number) => (isDpr ? fmtWan(v) : fmtNum(v));
+  const metricLabel = isDpr ? "DPR" : "DPS";
+  const gainPctNum = result.gainPct * 100;
+  const gainStr = result.alreadyOptimal
+    ? "已是最高伤"
+    : `${metricLabel} ${gainPctNum >= 0 ? "+" : ""}${gainPctNum.toFixed(2)}%`;
+
+  const banner = document.createElement("aside");
+  banner.id = "discOptResultBanner";
+  banner.className = "disc-opt-banner";
+  banner.setAttribute("role", "status");
+  banner.setAttribute("aria-live", "polite");
+
+  const rowsHtml = result.slotDiffs
+    .map((d) => {
+      const beforeSet = fmtOptSetPair(d.beforeFourPc, d.beforeTwoPc);
+      const afterSet = fmtOptSetPair(d.afterFourPc, d.afterTwoPc);
+      const setChanged = d.beforeFourPc !== d.afterFourPc || d.beforeTwoPc !== d.afterTwoPc;
+      const mainChanged = d.beforeDisc !== d.afterDisc;
+      const modeSwitched = d.beforeBuildMode === "pieces" && d.afterBuildMode === "auto";
+      return `
+        <div class="disc-opt-row ${d.changed ? "is-changed" : ""}">
+          ${renderAgentAvatar(d.cid, d.name, d.eb, "av-xs")}
+          <div class="disc-opt-row-body">
+            <div class="disc-opt-row-head">
+              <span>${d.slotIdx + 1}号 · ${escHtml(d.name)}</span>
+              <span class="disc-opt-tag ${d.changed ? "" : "is-same"}">${
+                modeSwitched ? "逐盘→最优" : d.changed ? "已优化" : "保持不变"
+              }</span>
+            </div>
+            <div class="disc-opt-diff-line">
+              ${
+                setChanged
+                  ? `<span class="diff-old">${escHtml(beforeSet)}</span> → <span class="diff-new">${escHtml(afterSet)}</span>`
+                  : `<span>${escHtml(afterSet)}</span>`
+              }
+            </div>
+            ${
+              d.afterDisc
+                ? `<div class="disc-opt-diff-line diff-main">${
+                    mainChanged
+                      ? `主词条: <span class="diff-old">${escHtml(fmtDiscZh(d.beforeDisc))}</span> → <span class="diff-new">${escHtml(fmtDiscZh(d.afterDisc))}</span>`
+                      : `主词条: ${escHtml(fmtDiscZh(d.afterDisc))}`
+                  }</div>`
+                : ""
+            }
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  banner.innerHTML = `
+    <div class="disc-opt-head">
+      <div class="disc-opt-head-left">
+        <span class="disc-opt-title">${result.alreadyOptimal ? "当前已是全局最优" : "一键全局优盘完成"}</span>
+        <span class="disc-opt-gain mono ${result.alreadyOptimal ? "is-flat" : ""}">${escHtml(gainStr)}</span>
+      </div>
+      <button type="button" class="disc-opt-close" id="discOptCloseBtn" aria-label="关闭优盘结果">×</button>
+    </div>
+    <div class="disc-opt-kpi">
+      <div class="disc-opt-kpi-row mono">
+        ${
+          result.alreadyOptimal
+            ? `<span class="disc-opt-after">${escHtml(fmtMetric(result.afterMetric))}</span><span class="muted" style="font-size:11.5px;">(${metricLabel})</span>`
+            : `<span class="disc-opt-before">${escHtml(fmtMetric(result.beforeMetric))}</span>
+               <span class="disc-opt-arrow">→</span>
+               <span class="disc-opt-after">${escHtml(fmtMetric(result.afterMetric))}</span>
+               <span class="muted" style="font-size:11.5px;">(${metricLabel})</span>`
+        }
+      </div>
+      <div class="disc-opt-meta mono">已联合检索 ${result.evaluatedCount} 套组合 · 4件套+2件套+主词条+1词精算 · ${Math.round(elapsedMs)} ms</div>
+      ${
+        result.switchedFromPieces
+          ? `<div class="disc-opt-note">已从「逐盘精调」切换为「自动最优」测算理论最高伤，点下方「撤销还原」可恢复真盘</div>`
+          : ""
+      }
+    </div>
+    <div class="disc-opt-list">${rowsHtml}</div>
+    <div class="disc-opt-foot">
+      ${
+        !result.alreadyOptimal && lastAutoDiscUndoSlots
+          ? `<button type="button" class="btn btn-sm" id="discOptUndoBtn">撤销还原</button>`
+          : `<span class="muted" style="font-size:11px;">团队光环无撞车</span>`
+      }
+      <div class="disc-opt-foot-right">
+        <button type="button" class="btn btn-sm btn-primary" id="discOptDismissBtn">确认收起</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(banner);
+  if (appStore.state.lang !== "zh") {
+    localizeDOM(banner, appStore.state.lang);
+  }
+
+  banner.querySelector("#discOptCloseBtn")?.addEventListener("click", closeDiscOptResultBanner);
+  banner.querySelector("#discOptDismissBtn")?.addEventListener("click", closeDiscOptResultBanner);
+  banner.querySelector("#discOptUndoBtn")?.addEventListener("click", () => {
+    if (!lastAutoDiscUndoSlots) return;
+    appStore.state.slots = deepClone(lastAutoDiscUndoSlots);
+    lastAutoDiscUndoSlots = null;
+    closeDiscOptResultBanner();
+    refreshAllUI();
+    showStudioToast(translateText("✓ 已撤销本次一键优盘，还原至优化前配装", appStore.state.lang));
+  });
+}
+
+async function handleGlobalAutoDiscOptimize(): Promise<void> {
+  if (autoDiscRunning) return;
+  const hasAnyAgent = appStore.state.slots.some((s) => s && s.cid && CHAR_MAP[s.cid]);
+  if (!hasAnyAgent) {
+    showStudioToast(translateText("请先至少上阵 1 名代理人再执行一键优盘", appStore.state.lang));
+    return;
+  }
+
+  autoDiscRunning = true;
+  setAutoDiscButtonsBusy(true);
+  const snapshotBefore = deepClone(appStore.state.slots);
+  const t0 = performance.now();
+
+  try {
+    let result: GlobalDiscOptResult;
+    let elapsedMs: number;
+    try {
+      const resp = await runWorkerOptimizeTeamDiscsGlobal(snapshotBefore, appStore.state.env);
+      result = resp.result;
+      elapsedMs = resp.elapsedMs;
+    } catch {
+      result = optimizeTeamDiscsGlobal(snapshotBefore, appStore.state.env, CHAR_MAP, SC_WEPS, DISC_SETS);
+      elapsedMs = performance.now() - t0;
+    }
+
+    if (!result.alreadyOptimal) {
+      lastAutoDiscUndoSlots = snapshotBefore;
+      appStore.state.slots = result.optimizedSlots;
+      refreshAllUI();
+    } else {
+      lastAutoDiscUndoSlots = null;
+    }
+    renderDiscOptResultBanner(result, elapsedMs);
+  } catch (err: any) {
+    showStudioToast(`一键优盘失败：${err?.message || "未知错误"}`);
+  } finally {
+    autoDiscRunning = false;
+    setAutoDiscButtonsBusy(false);
+  }
+}
 
 function isDesktopWideForPin(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function"
@@ -388,8 +578,8 @@ function renderCompactTelemetryBar(sim: any) {
       </button>
 
       <div class="compact-actions">
-        <button type="button" class="compact-act-btn compact-auto-btn has-icon ico-spark" id="compactAutoDiscBtn" title="自动为当前三人匹配不撞车的最优四件套">
-          <span class="compact-auto-txt">一键优盘</span>
+        <button type="button" class="compact-act-btn compact-auto-btn has-icon ico-spark" id="compactAutoDiscBtn" ${autoDiscRunning ? "disabled" : ""} title="全队3人联合全局寻优：匹配最高伤 4件套 + 2件套 + [4][5][6]主词条 + 精确副词条（光环不撞车）">
+          <span class="compact-auto-txt">${autoDiscRunning ? "全局寻优中..." : "一键优盘"}</span>
         </button>
         <button type="button" class="compact-act-btn compact-expand-btn" id="compactExpandBtn" data-open-drawer aria-controls="outputRail" aria-expanded="${outputDrawerOpen ? "true" : "false"}" title="展开完整队伍总输出面板">
           <span class="compact-expand-txt">展开总览</span>
@@ -417,8 +607,7 @@ function renderCompactTelemetryBar(sim: any) {
   });
 
   bar.querySelector("#compactAutoDiscBtn")?.addEventListener("click", () => {
-    appStore.state.slots = autoOptimizeTeamDiscs(appStore.state.slots, appStore.state.env, CHAR_MAP, SC_WEPS);
-    refreshAllUI();
+    void handleGlobalAutoDiscOptimize();
   });
 
   bar.querySelector("#compactPinBtn")?.addEventListener("click", () => {
@@ -4924,8 +5113,7 @@ export function initApp() {
   });
 
   document.getElementById("autoDiscBtn")?.addEventListener("click", () => {
-    appStore.state.slots = autoOptimizeTeamDiscs(appStore.state.slots, appStore.state.env, CHAR_MAP, SC_WEPS);
-    refreshAllUI();
+    void handleGlobalAutoDiscOptimize();
   });
 
   document.getElementById("setM0R1Btn")?.addEventListener("click", () => {

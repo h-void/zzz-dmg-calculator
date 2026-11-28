@@ -831,7 +831,27 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["双轮一大", "2-Cycle Ult", "2ローテ1終結"],
   ["1词精准最优", "1-Roll Exact Opt", "1スコア極限最適"],
   ["快速网格配平", "Fast Coarse Grid", "高速グリッド配分"],
-  ["手动自定义", "Manual Custom", "手動カスタム"]
+  ["手动自定义", "Manual Custom", "手動カスタム"],
+  // Global One-Click Disc Optimizer
+  ["全队3人联合全局寻优：匹配最高伤 4件套 + 2件套 + [4][5][6]主词条 + 精确副词条（光环不撞车）", "Joint 3-agent global optimizer: finds max-DMG 4pc + 2pc + [4][5][6] mains + exact substats (zero aura clashes)", "3人同時グローバル最適化：最高火力の4セット+2セット+[4][5][6]メイン+1スコア精密配分を自動探索（バフ重複回避）"],
+  ["全局寻优中...", "Optimizing...", "最適探索中..."],
+  ["一键全局优盘完成", "Global Disc Optimization Done", "グローバル最適ディスク完了"],
+  ["当前已是全局最优", "Already Globally Optimal", "既にグローバル最適です"],
+  ["已是最高伤", "Max DMG", "最大火力"],
+  ["已联合检索", "Evaluated", "探索済"],
+  ["套组合", "combos", "通り"],
+  ["4件套+2件套+主词条+1词精算", "4pc + 2pc + Mains + 1-Roll Opt", "4セット+2セット+メイン+1スコア精算"],
+  ["已从「逐盘精调」切换为「自动最优」测算理论最高伤，点下方「撤销还原」可恢复真盘", "Switched from Pieces to Auto BiS for max theoretical DMG. Click Undo below to restore your discs.", "「逐盤」から「自動最適」へ切替済みです。下の「元に戻す」で元のディスクに復元できます。"],
+  ["逐盘→最优", "Pieces→BiS", "逐盤→最適"],
+  ["已优化", "Optimized", "最適化済"],
+  ["保持不变", "Unchanged", "変更なし"],
+  ["主词条:", "Mains:", "メイン:"],
+  ["撤销还原", "Undo", "元に戻す"],
+  ["确认收起", "Done", "閉じる"],
+  ["关闭优盘结果", "Close optimization summary", "最適化結果を閉じる"],
+  ["团队光环无撞车", "Zero squad aura clashes", "チームバフ重複なし"],
+  ["✓ 已撤销本次一键优盘，还原至优化前配装", "✓ Reverted disc optimization to previous build", "✓ ディスク最適化を取り消し、前の装備に戻しました"],
+  ["请先至少上阵 1 名代理人再执行一键优盘", "Assign at least 1 Agent before running Auto Discs", "先に1名以上のエージェントを編成してください"]
 ];
 
 const SORTED_TOKENS = [...RAW_TOKENS].sort((a, b) => b[0].length - a[0].length);

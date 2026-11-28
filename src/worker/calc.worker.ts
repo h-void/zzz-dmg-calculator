@@ -1,5 +1,5 @@
-import { CHAR_MAP, SC_WEPS, deepClone, hydrateWorkerRegistries } from "../data/store";
-import { findViableTeams, simulateTeamV2 } from "../engine/simulator";
+import { CHAR_MAP, DISC_SETS, SC_WEPS, deepClone, hydrateWorkerRegistries } from "../data/store";
+import { findViableTeams, optimizeTeamDiscsGlobal, simulateTeamV2 } from "../engine/simulator";
 import { getEffectiveSubWeightsForAgent } from "../enka/mappings";
 import type { DiscPiece, DiscSubKey, SlotConfig, WorkerRequest, WorkerResponse } from "../types";
 
@@ -179,6 +179,19 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
 
     if (req.type === "OPTIMIZE_SLOT_FROM_POOL") {
       const optRes = optimizeSlotFromDiscPool(req.payload);
+      const resp: WorkerResponse = {
+        id: req.id,
+        ok: true,
+        elapsedMs: Number((performance.now() - t0).toFixed(1)),
+        result: optRes
+      };
+      self.postMessage(resp);
+      return;
+    }
+
+    if (req.type === "OPTIMIZE_TEAM_DISCS_GLOBAL") {
+      const { slots, env } = req.payload;
+      const optRes = optimizeTeamDiscsGlobal(slots, env, CHAR_MAP, SC_WEPS, DISC_SETS);
       const resp: WorkerResponse = {
         id: req.id,
         ok: true,
