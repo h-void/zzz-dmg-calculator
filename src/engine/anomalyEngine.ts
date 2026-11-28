@@ -179,7 +179,7 @@ export function computeBarDurationExtMap(activeMembers: any[]): Record<AnomalyBa
     if (!m?.aa?.active) continue;
     const cid = m.ch?.id;
     if (cid === "1171") ext.Fire = Math.max(ext.Fire, 3.0);
-    else if (cid === "1211") ext.Electric = Math.max(ext.Electric, 3.0);
+    else if (cid === "1211" || cid === "1651") ext.Electric = Math.max(ext.Electric, 3.0);
     else if (cid === "1331" || cid === "1501") ext.Ether = Math.max(ext.Ether, 3.0);
     else if (cid === "1541") ext.Ice = Math.max(ext.Ice, 3.0);
   }
@@ -552,8 +552,8 @@ export function computeTeamAnomalyContext(
       underlayEffRemSec = qaSwap.timelineDisorderAvgRemSec ?? underlayEffRemSec;
     }
 
-    // Polarity Disorder agents (Yanagi 1221, Alice 1401, Nangong Yu 1511) blend self-bar Polarity Disorder with teammate underlay Disorder
-    const isPolAgent = cid === "1221" || cid === "1401" || cid === "1511";
+    // Polarity Disorder agents (Yanagi 1221, Alice 1401, Nangong Yu 1511, Kafka 1651) blend self-bar Polarity Disorder with teammate underlay Disorder
+    const isPolAgent = cid === "1221" || cid === "1401" || cid === "1511" || cid === "1651";
     let effectiveDisMv = underlayDisorderMv;
     if (isPolAgent) {
       const ownExt = barDurExt[bar] || 0;

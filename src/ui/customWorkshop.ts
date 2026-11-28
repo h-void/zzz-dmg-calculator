@@ -27,8 +27,8 @@ import { appStore, assignCharacterToSlot, triggerRefreshUI } from "./appState";
 
 // --- MODULE: custom_workshop.js ---
 // ============================================================================
-// ZZZ v3.3 Full Custom Data Workshop ("全量自定义数据工坊")
-// Edit all 62 Agents, 103 W-Engines, 31 Drive Sets, 20 Bangboos, Stage Buffs & Presets
+// ZZZ v3.4 Full Custom Data Workshop ("全量自定义数据工坊")
+// Edit all 65 Agents, 106 W-Engines, 33 Drive Sets, 22 Bangboos, Stage Buffs & Presets
 // + Create / Clone / Reset / Export Custom Packs (Zero-Emoji Verified)
 // ============================================================================
 
@@ -37,11 +37,11 @@ const WORKSHOP_STATE = {
   tab: "chars",        // "chars" | "weps" | "discSets" | "bangboos" | "presets"
   search: "",
   roleFilter: "ALL",
-  selectedCharId: "1551",
-  selectedWepId: "14155",
-  selectedSetId: "沧浪",
-  selectedBangbooId: "b_snap",
-  selectedStageId: "shiyu_33_p1",
+  selectedCharId: "1601",
+  selectedWepId: "14160",
+  selectedSetId: "星碑",
+  selectedBangbooId: "b_sleepwalker",
+  selectedStageId: "da_34_armorer",
   statusMsg: ""
 };
 
@@ -1317,7 +1317,7 @@ function bindWorkshopEvents(modal: HTMLElement) {
     customDB.bangboos = {};
     customDB.stageBuffs = {};
     customDB.presetTeams = [];
-    applyCustomDBChanges("已清空全部自定义覆写，恢复官方 v3.3 默认数据库。");
+    applyCustomDBChanges("已清空全部自定义覆写，恢复官方 v3.4 默认数据库。");
   });
 
   // Character Tab Actions

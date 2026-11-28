@@ -17,15 +17,16 @@ import {
 
 const REPO_ISSUES_URL = "https://github.com/h-void/zzz-dmg-calculator/issues/new";
 
-export const STUDIO_VERSION = "v3.3.2";
-export const STUDIO_UPDATED_AT = "2026/11/20";
+export const STUDIO_VERSION = "v3.4.0";
+export const STUDIO_UPDATED_AT = "2026/11/28";
 
 export const MODULE_UPDATES: Array<{ module: string; date: string; summary: string }> = [
+  { module: "v3.4.0 数据大更 · 长日终尽", date: "2026/11/28", summary: "基于 3.4.5 创作体验服 (Beta V5) 与官方前瞻预校准（12/02 公测上线）：新增挽昼、卡芙卡、知更鸟 3 名 S 级代理人及专武、星之碑/赤翼夜曲驱动盘、梦游布/帕姆邦布、薇薇安&橘福福潜能激发、佩洛伊斯免费 M6 满影与 v3.4 危局/式舆首领档期" },
   { module: "04 养成收益 · 金数矩阵", date: "2026/11/20", summary: "新增主C×队友二维金数矩阵 DPS 热力图、金数效率前沿与 1→N 金最优加金路径，点击格子一键套用" },
   { module: "01 词条寻优 & 03 乘区账本", date: "2026/11/20", summary: "升级 1 词条精度边际爬山+局部交换最优分配（极限最优/快速均衡/自定义三态）；开放全 3 槽位乘区来源账本" },
   { module: "02 合轴排轴 · 单招明细", date: "2026/11/20", summary: "点击甘特图任意动作块实时展示该招式伤害占比、瞬时六维乘区与短轴拐覆盖窗口状态" },
-  { module: "06 机制百科 & 回能计算器", date: "2026/11/20", summary: "新增四大伤害公式与异常系数表、全 62 代理人底层帧数表、独立回能/喧响阈值计算器与全装备图鉴" },
-  { module: "05 敌人环境 · 实战参考线", date: "2026/11/20", summary: "新增 v3.3 危局强袭战/式舆剧变7首领档期预设，右侧输出轨实时折算危局预估分与式舆单路通关秒数" },
+  { module: "06 机制百科 & 回能计算器", date: "2026/11/20", summary: "新增四大伤害公式与异常系数表、全 65 代理人底层帧数表、独立回能/喧响阈值计算器与全装备图鉴" },
+  { module: "05 敌人环境 · 实战参考线", date: "2026/11/28", summary: "升级 v3.4 危局强袭战（库萨里库/亵渎者/吉尔塔布鲁鲁）与式舆剧变首领档期预设，右侧输出轨实时折算危局预估分与式舆单路通关秒数" },
   { module: "分享码 & 站点透明度", date: "2026/11/20", summary: "支持纯前端 URL 配置分享链接 (#s=...)、站内更新公告、公开开发计划与强制清缓存刷新" }
 ];
 

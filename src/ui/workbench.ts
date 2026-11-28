@@ -1128,12 +1128,12 @@ function renderSection01Picker() {
     inner = `
       <div class="ws-grid-2">
         <div class="subbox">
-          <div style="font-weight:800;font-size:13px;margin-bottom:6px;">绝区零 v3.3 四大输出乘区体系精要</div>
+          <div style="font-weight:800;font-size:13px;margin-bottom:6px;">绝区零 v3.4 四大输出乘区体系精要</div>
           <ul class="clean-list">
             <li><strong>1. 强攻直伤体系 (Attack)</strong>：吃满 局内攻击 × 双暴 × 增伤 × 防御区(减防/穿透) × 抗性区 × 失衡易伤。依赖合轴压缩非失衡破韧时间，失衡期通过手动取消重击打出主C双连携甚至强转三连携。</li>
             <li><strong>2. 命破贯穿体系 (Rupture)</strong>：核心基础区为【贯穿力 = 0.1×生命 + 0.3×攻击 + 贯穿拐】，<strong>天生 100% 无视敌人防御力</strong>（防御系数恒为1.0，妮可减防与丽娜穿透率对其完全0收益），吃双暴、生命/贯穿拐、抗性区与云岿如我独立贯穿乘区。</li>
             <li><strong>3. 异常/紊乱/异放/耀化/涡流体系 (Anomaly)</strong>：常规异常不吃双暴（简、菲欧妮、爱芮高影除外），核心吃局内攻击、异常精通、异常掌控与等级系数。利用 <strong>99%压条合轴瞬爆紊乱</strong>（450%基础 + 剩余秒数×7.5%），严格规避 <strong>3.0秒紊乱内置冷却CD</strong>。</li>
-            <li><strong>4. 锋御撕裂体系 (Armorer)</strong>：以局内防御力为基数，不吃传统暴伤，而是将超出 100% 的暴击率（最高 200% 暴击上限）转化为<strong>二次撕裂乘方结算</strong> <code>(1 + 撕裂倍率)&sup2;</code>，搭配洛克茜/丽娜/本获得质变。</li>
+            <li><strong>4. 锋御撕裂体系 (Armorer)</strong>：以局内防御力为基数，不吃传统暴伤，而是将超出 100% 的暴击率（最高 200% 暴击上限）转化为<strong>二次撕裂乘方结算</strong> <code>(1 + 撕裂倍率)&sup2;</code>，搭配知更鸟(+1000防/撕裂专武)、洛克茜/诺姆(赤翼夜曲4)获得质变。</li>
           </ul>
         </div>
         <div class="subbox">
@@ -1483,7 +1483,13 @@ function renderSection02KPIsAndDiag(sim) {
     }
     if (cid === "1451") threshItems.push({ who: r.ch.n, name: "局外生命转满900贯穿力(需24000)", cur: Math.round(st.init_hp), target: 24000, ok: st.init_hp >= 24000 });
     if (cid === "1341") threshItems.push({ who: r.ch.n, name: "局外生命转满40%增伤(需27000)", cur: Math.round(st.init_hp), target: 27000, ok: st.init_hp >= 27000 });
-    if (cid === "1391") threshItems.push({ who: r.ch.n, name: "局外攻击转满50%暴伤(需3400)", cur: Math.round(st.init_atk), target: 3400, ok: st.init_atk >= 3400 });
+    if (cid === "1661") threshItems.push({ who: r.ch.n, name: "局外生命转满1000固定防御(需26000)", cur: Math.round(st.init_hp), target: 26000, ok: st.init_hp >= 26000 });
+    if (cid === "1651") threshItems.push({ who: r.ch.n, name: "局外回能转满+140掌控上限(需2.88回能)", cur: st.init_er.toFixed(2), target: "2.88", ok: st.init_er >= 2.875 });
+    if (cid === "1601") {
+      const crPct = Number(((r.bd?.c_cr || 0) * 100).toFixed(1));
+      threshItems.push({ who: r.ch.n, name: "局内暴击率二次撕裂满额(上限200%)", cur: crPct + "%", target: "190~200%", ok: crPct >= 180 && crPct <= 203 });
+    }
+    if (cid === "1391") threshItems.push({ who: r.ch.n, name: "局外攻击转满50%暴伤/+21潜能冲击(需3400)", cur: Math.round(st.init_atk), target: 3400, ok: st.init_atk >= 3400 });
     if (cid === "1161") {
       const cImp = Math.round((st.init_imp + st.eff.c_imp_flat) * (1 + 0.20 + st.eff.c_imp_pct));
       threshItems.push({ who: r.ch.n, name: "局内冲击转满75%冰火伤(需270冲击)", cur: cImp, target: 270, ok: cImp >= 270 });
@@ -1491,6 +1497,10 @@ function renderSection02KPIsAndDiag(sim) {
     if (r.fourPc === "山大王" && r.ch.wt === "Stun") {
       const crPct = Number(((st.init_cr + (r.ch.prof?.self_cr || 0) + st.eff.c_cr) * 100).toFixed(1));
       threshItems.push({ who: r.ch.n, name: "山大王4件套+30%暴伤阈值(需50%暴击)", cur: crPct + "%", target: "50%", ok: crPct >= 50 });
+    }
+    if (r.fourPc === "赤翼" && r.ch.wt === "Stun") {
+      const crPct = Number(((st.init_cr + (r.ch.prof?.self_cr || 0) + st.eff.c_cr) * 100).toFixed(1));
+      threshItems.push({ who: r.ch.n, name: "赤翼夜曲4件套自身+30%暴伤/+5%失衡阈值(需50%暴击)", cur: crPct + "%", target: "50%", ok: crPct >= 50 });
     }
   });
 
@@ -2235,7 +2245,7 @@ function computeSlotSubstatGains(slotIdx: number, sim: any) {
   else if (ch.wt === "Armorer") cands = ["CR", "CD", "DEF%", "ATK%"];
   else if (ch.id === "1091") cands = ["CR", "CD", "ATK%", "AP"];
   else if (ch.wt === "Anomaly") cands = ["AP", "ATK%", "PEN", "CR"];
-  else if (ch.id === "1451" || ch.id === "1341") cands = ["HP%", "CR", "CD", "ATK%"];
+  else if (ch.id === "1451" || ch.id === "1341" || ch.id === "1661") cands = ["HP%", "CR", "CD", "ATK%"];
 
   const lockedSlots = appStore.state.slots.map((s, idx) => {
     if (!s?.cid) return null;
@@ -4652,7 +4662,7 @@ function renderSection06Environment() {
     <div class="card" style="margin-bottom:14px;">
       <div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
         <div>
-          <div class="sec-mini-title" style="margin:0;">v3.3 危局强袭战 &amp; 式舆剧变 7 首领档期档案（实时模拟当前队过本表现）</div>
+          <div class="sec-mini-title" style="margin:0;">v3.4 危局强袭战 &amp; 式舆剧变 7 首领档期档案（实时模拟当前队过本表现）</div>
           <div class="muted" style="font-size:11.5px;margin-top:2px;">点击「套用首领」一键同步该首领防御、弱点/逆抗、秽盾、失衡条与场地 Buff（按 0.90 实战输出率折算参考线）</div>
         </div>
         <div class="row" style="gap:8px;flex-wrap:wrap;">
@@ -4969,7 +4979,7 @@ export function initApp() {
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "绝区零v3.3配队与合轴全量配置.json";
+    a.download = "绝区零v3.4配队与合轴全量配置.json";
     a.click();
     URL.revokeObjectURL(a.href);
   });

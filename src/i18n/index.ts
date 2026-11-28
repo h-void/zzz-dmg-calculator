@@ -7,21 +7,21 @@ interface LangPair {
 
 const EXACT_PHRASES: Record<string, LangPair> = {
   // Brand & Topbar
-  "绝区零 v3.3 战术配队 · 合轴排轴 · UID 展柜精算台": {
-    en: "ZZZ v3.3 Tactical Team · Swap Timeline · UID Studio",
-    ja: "ゼンレスゾーンゼロ v3.3 戦術編成・合軸・UID精算スタジオ"
+  "绝区零 v3.4 战术配队 · 合轴排轴 · UID 展柜精算台": {
+    en: "ZZZ v3.4 Tactical Team · Swap Timeline · UID Studio",
+    ja: "ゼンレスゾーンゼロ v3.4 戦術編成・合軸・UID精算スタジオ"
   },
-  "绝区零 v3.3 战术配队与合轴精算台": {
-    en: "ZZZ v3.3 Tactical Team & Swap Studio",
-    ja: "ゼンレスゾーンゼロ v3.3 戦術編成・合軸精算スタジオ"
+  "绝区零 v3.4 战术配队与合轴精算台": {
+    en: "ZZZ v3.4 Tactical Team & Swap Studio",
+    ja: "ゼンレスゾーンゼロ v3.4 戦術編成・合軸精算スタジオ"
   },
   "绝区零战术配队与合轴精算台": {
     en: "ZZZ Tactical Squad & Swap Studio",
     ja: "ゼンレス 戦術編成・合軸精算スタジオ"
   },
-  "62 代理人 · 103 音擎 · 31 驱动盘 · 支持 UID 展柜同步、Worker 盘库寻优与可视化多轨合轴": {
-    en: "62 Agents · 103 W-Engines · 31 Drive Sets · Enka UID Sync, Worker Optimizer & Multi-Track Swap Sequencer",
-    ja: "62エージェント・103音動機・31ドライバディスク · UID同期・Worker最適化・マルチトラック合軸対応"
+  "65 代理人 · 106 音擎 · 33 驱动盘 · 支持 UID 展柜同步、Worker 盘库寻优与可视化多轨合轴": {
+    en: "65 Agents · 106 W-Engines · 33 Drive Sets · Enka UID Sync, Worker Optimizer & Multi-Track Swap Sequencer",
+    ja: "65エージェント・106音動機・33ドライバディスク · UID同期・Worker最適化・マルチトラック合軸対応"
   },
   "TS 引擎就绪": { en: "TS Engine Ready", ja: "TSエンジン準備完了" },
   "UID 展柜同步": { en: "UID Sync", ja: "UIDショーケース同期" },
@@ -490,7 +490,7 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["站场目押/闪A取消", "On-Field Cancel Carry", "表立ち回り・回避キャンセル"],
   ["持续引导禁早切", "Channeled (No Early Swap)", "継続チャネリング(早切り厳禁)"],
 
-  // 31 Drive Disc Sets (Full Names first, then short keys)
+  // 33 Drive Disc Sets (Full Names first, then short keys)
   ["啄木鸟电音", "Woodpecker Electro", "ウッドペッカー・エレクトロ"],
   ["河豚电音", "Puffer Electro", "パファー・エレクトロ"],
   ["激素朋克", "Hormone Punk", "ホルモン・パンク"],
@@ -501,6 +501,8 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["拂晓行纪", "Dawn's Chronicle", "暁のクロニクル"],
   ["云岿如我", "Yunkui Tales", "雲巋が如く"],
   ["荆棘玫瑰", "Thorned Rose", "荊棘のローズ"],
+  ["星之碑", "Monument of the Star", "星の碑"],
+  ["赤翼夜曲", "Bloodwing Nocturne", "赤翼の夜想曲"],
   ["炎狱重金属", "Inferno Metal", "インフェルノ・メタル"],
   ["雷暴重金属", "Thunder Metal", "サンダー・メタル"],
   ["极地重金属", "Polar Metal", "ポーラー・メタル"],
@@ -523,7 +525,12 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["2+2+2散搭", "2+2+2 Rainbow", "2+2+2 キメラ"],
   ["山大王", "King of the Summit", "山の王"],
 
-  // 62 Agents (Longest strings first to avoid partial collisions like 星徽·比利 vs 比利, 零号·安比 vs 安比)
+  // v3.4 Signature W-Engines
+  ["蜃炎梦火", "Dragonfire Mirage", "蜃炎夢火"],
+  ["蛛蜕遗歌", "Requiem Araneae", "蛛蛻の遺歌"],
+  ["星韵流彩", "Iridescent Starsong", "星韻流彩"],
+
+  // 65 Agents (Longest strings first to avoid partial collisions like 星徽·比利 vs 比利, 零号·安比 vs 安比)
   ["奥菲丝&「鬼火」", "Orphie & Magus", "オルフィス＆「鬼火」"],
   ["零号·安比", "Soldier 0 - Anby", "0号・アンビー"],
   ["星徽·比利", "Starlight Billy", "スターライト・ビリー"],
@@ -555,6 +562,9 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["克拉蕾", "Claret", "クラレット"],
   ["洛克茜", "Roxy", "ロキシー"],
   ["波可娜", "Pulchra", "プルクラ"],
+  ["卡芙卡", "Kafka", "カフカ"],
+  ["知更鸟", "Robin", "ロビン"],
+  ["挽昼", "Sunbringer", "サンブリンガー"],
   ["猫又", "Nekomata", "猫又"],
   ["艾莲", "Ellen", "エレン"],
   ["悠真", "Harumasa", "悠真"],
@@ -587,10 +597,11 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["照", "Zhao", "照"],
   ["本", "Ben", "ベン"],
 
-  // 20 Bangboos
+  // 22 Bangboos
   ["格列佛探员", "Agent Gulliver", "ガリバー隊員"],
   ["艾米莉安", "Amillion", "アミリオン"],
   ["阿崔巡查", "Officer Cui", "ツェイ巡査"],
+  ["梦游布", "Sleepwalkerboo", "スリープボンプ"],
   ["咔嚓仔", "Snap", "カチャコ"],
   ["巴特勒", "Butler", "バトラー"],
   ["共鸣布", "Resonaboo", "レゾナンボンプ"],
@@ -604,9 +615,10 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["扑击布", "Sumoboo", "ズモウボンプ"],
   ["果核布", "Avocaboo", "アボカボンプ"],
   ["墨丘利", "Mercury", "マーキュリー"],
-  ["罗宾", "Robin", "ロビン"],
+  ["罗宾", "Robin (Boo)", "ロビン(ボンプ)"],
   ["狮耶", "Belion", "シシヤ"],
   ["赤赤", "Red Moccus", "モックス"],
+  ["帕姆", "Pom-Pom", "パム"],
 
   // Action Sequencer Move Labels & Combat Terms
   ["手动取消重击点连携", "Manual Cancel Chain", "手動重撃キャンセル連携"],
@@ -835,6 +847,7 @@ const SHORT_SET_MAP: Record<string, LangPair> = {
   拂晓: { en: "Dawn ", ja: "暁" },
   云岿: { en: "Yunkui ", ja: "雲巋" },
   荆棘: { en: "Thorn ", ja: "荊棘" },
+  星碑: { en: "Monument ", ja: "星碑" },
   炎狱: { en: "Inferno ", ja: "インフェルノ" },
   雷暴: { en: "Thunder ", ja: "サンダー" },
   极地: { en: "Polar ", ja: "ポーラー" },
@@ -849,6 +862,7 @@ const SHORT_SET_MAP: Record<string, LangPair> = {
   自由: { en: "Freedom ", ja: "フリーダム" },
   月光: { en: "Moonlight ", ja: "月光" },
   山大王: { en: "Summit ", ja: "山の王" },
+  赤翼: { en: "Bloodwing ", ja: "赤翼" },
   静听: { en: "Astral ", ja: "アストラ" },
   雪兔: { en: "SnowRabbit ", ja: "雪兎" },
   原始: { en: "Proto ", ja: "プロト" },
@@ -961,7 +975,7 @@ export function translateText(raw: string, lang: LangCode = currentLang): string
 
   // Pattern: Short Drive Set + 4/2 (e.g. 静听4, 折枝2)
   s = s.replace(
-    /(啄木|河豚|激素|沧浪|折枝|如影|拂晓|云岿|荆棘|炎狱|雷暴|极地|獠牙|混沌重|谶羽|呼啸|囚徒|流光|法厄同|混沌爵士|自由|月光|山大王|静听|雪兔|原始|摇摆|震星|灵魂)([24])/g,
+    /(啄木|河豚|激素|沧浪|折枝|如影|拂晓|云岿|荆棘|星碑|炎狱|雷暴|极地|獠牙|混沌重|谶羽|呼啸|囚徒|流光|法厄同|混沌爵士|自由|月光|山大王|赤翼|静听|雪兔|原始|摇摆|震星|灵魂)([24])/g,
     (_m, key, num) => {
       const pair = SHORT_SET_MAP[key];
       if (!pair) return `${key}${num}`;
@@ -1048,7 +1062,7 @@ export function localizeDOM(root: ParentNode = document.body, lang: LangCode = c
   setLang(lang);
 
   // Localize document title
-  const docTitle = "绝区零 v3.3 战术配队 · 合轴排轴 · UID 展柜精算台";
+  const docTitle = "绝区零 v3.4 战术配队 · 合轴排轴 · UID 展柜精算台";
   document.title = lang === "zh" ? docTitle : translateText(docTitle, lang);
 
   // Walk text nodes
