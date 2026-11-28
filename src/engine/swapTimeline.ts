@@ -682,6 +682,20 @@ export const SPECIFIC_CHAR_MOVES: any = {
     { key: "phx_ex", label: "强化E·烬羽异常暴击环", cat: "ex", totalDur: 1.70, minSwap: 0.42, mv: 1620, daze: 135, anom: 410, energyCost: 50, energyGen: 0, decibelGen: 340, safety: "safe_iframe", buffTag: { id: "phione", label: "菲欧妮异常暴击", dur: 14.0 } },
     { key: "phx_ult", label: "终结技·炽翼异放", cat: "ult", totalDur: 2.15, minSwap: 1.35, mv: 3350, daze: 205, anom: 450, energyCost: 0, energyGen: 14, decibelGen: 0, safety: "safe_iframe" }
   ],
+  "1601": [
+    { key: "sun_ex", label: "强化E·长夜终烬连携攒烬痕", cat: "ex", totalDur: 1.75, minSwap: 0.50, mv: 2480, daze: 210, anom: 210, energyCost: 45, energyGen: 0, decibelGen: 380, safety: "safe_iframe", buffTag: { id: "sunbringer", label: "挽昼极昼+40%暴击/20%无视防", dur: 20.0 } },
+    { key: "sun_b", label: "聚锋·长蓄痛击引燃烬痕", cat: "basic", totalDur: 1.95, minSwap: 0.95, mv: 2250, daze: 185, anom: 190, energyCost: 0, energyGen: 18, decibelGen: 310, safety: "assist_protected" },
+    { key: "sun_ult", label: "双终结技·烬爆万象重塑", cat: "ult", totalDur: 2.40, minSwap: 1.55, mv: 5400, daze: 290, anom: 260, energyCost: 0, energyGen: 14, decibelGen: 0, safety: "safe_iframe" }
+  ],
+  "1651": [
+    { key: "kaf_ex", label: "强化E·猎场序曲电弧三连", cat: "ex", totalDur: 1.65, minSwap: 0.48, mv: 2120, daze: 150, anom: 430, energyCost: 40, energyGen: 0, decibelGen: 350, triggersPolarityDisorder: true, safety: "safe_iframe", buffTag: { id: "kafka", label: "卡芙卡猎场序曲", dur: 15.0 } },
+    { key: "kaf_b", label: "蓄力普攻·无序回响极性紊乱", cat: "basic", totalDur: 1.75, minSwap: 0.72, mv: 1950, daze: 135, anom: 360, energyCost: 0, energyGen: 16, decibelGen: 290, triggersPolarityDisorder: true, safety: "safe_iframe" },
+    { key: "kaf_ult", label: "终结技·悲剧终幕极性紊乱", cat: "ult", totalDur: 2.25, minSwap: 1.40, mv: 4250, daze: 240, anom: 480, energyCost: 0, energyGen: 14, decibelGen: 0, triggersPolarityDisorder: true, safety: "safe_iframe" }
+  ],
+  "1661": [
+    { key: "rob_ex", label: "特殊技·退场协奏挂盾+防御拐", cat: "ex", totalDur: 1.35, minSwap: 0.35, mv: 960, daze: 145, anom: 180, energyCost: 40, energyGen: 0, decibelGen: 340, safety: "safe_iframe", triggersQA: true, buffTag: { id: "robin", label: "知更鸟后台协奏+1000防/20%伤", dur: 20.0 } },
+    { key: "rob_ult", label: "终结技·千音协鸣回锐意", cat: "ult", totalDur: 2.05, minSwap: 1.15, mv: 2450, daze: 220, anom: 260, energyCost: 0, energyGen: 15, decibelGen: 0, safety: "safe_iframe", triggersQA: true, buffTag: { id: "robin", label: "知更鸟强化咏叹+1000防/20%伤", dur: 20.0 } }
+  ],
   "1281": [
     { key: "pip_spin", label: "强化E·引擎转圈接下砸", cat: "ex", totalDur: 2.75, minSwap: 2.15, mv: 2450, daze: 170, anom: 460, energyCost: 50, energyGen: 0, decibelGen: 350, safety: "unsafe_exposed" }
   ],
@@ -1276,7 +1290,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     const st = m.sheet;
     const fp = m.fourPc || m.cfg?.fourPc || ch.def4pc || "啄木";
     const twoPc = m.twoPc || m.cfg?.twoPc || ch.def2pc || "";
-    const erBonus2pc = fp === "月光" || fp === "摇摆" || twoPc === "月光" || twoPc === "摇摆" ? 0.20 : 0;
+    const erBonus2pc = fp === "月光" || fp === "摇摆" || fp === "赤翼" || twoPc === "月光" || twoPc === "摇摆" || twoPc === "赤翼" ? 0.20 : 0;
     const d6Er = m.cfg?.d6 === "ER" ? 0.60 : 0;
     const erPerSec = st
       ? (st.init_er + (st.eff?.c_er_flat || 0)) * (1 + (st.eff?.c_er_rate || 0))
@@ -1295,7 +1309,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     const anomMult = Math.max(0.45, (amVal / 115.0) * (1 + buildupBonus));
 
     const initEnergy = Math.min(120, 68 + (erPerSec > 1.8 ? 14 : 0));
-    const decibelCap = hasJuFufu || ch.id === "1551" ? 4000 : 3000;
+    const decibelCap = hasJuFufu || ch.id === "1551" || (ch.id === "1601" && (m.m ?? m.cfg?.m ?? 0) >= 2) ? 4000 : 3000;
     const startDec = idx === 0 ? initDecibelBase : Math.round(initDecibelBase * 0.98);
 
     agentStates.set(ch.id, {

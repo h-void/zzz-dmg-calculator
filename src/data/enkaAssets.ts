@@ -12,7 +12,7 @@ export interface AgentVisualAsset {
 }
 
 /**
- * 100% v3.3 Agent Visual Registry (62/62 matched with Enka.Network ZZZ store)
+ * 100% v3.4 Agent Visual Registry (65/65 matched with Enka.Network ZZZ store + v3.4 pre-launch fallbacks)
  */
 export const AGENT_ASSETS: Record<string, AgentVisualAsset> = {
   "1011": { s: "/ui/zzz/IconRole01.png", c: "/ui/zzz/IconRoleCircle01.png", a: "#aece32" },
@@ -73,14 +73,17 @@ export const AGENT_ASSETS: Record<string, AgentVisualAsset> = {
   "1571": { s: "/ui/zzz/IconRole65.png", c: "/ui/zzz/IconRoleCircle65.png", a: "#d66556" },
   "1581": { s: "/ui/zzz/IconRole67.png", c: "/ui/zzz/IconRoleCircle67.png", a: "#e0c167" },
   "1591": { s: "/ui/zzz/IconRole66.png", c: "/ui/zzz/IconRoleCircle66.png", a: "#78b4d6" },
+  "1601": { s: "/ui/zzz/IconRole1601.png", c: "/ui/zzz/IconRoleCircle1601.png", a: "#ff6d2e" },
   "1611": { s: "/ui/zzz/IconRole1611.png", c: "/ui/zzz/IconRoleCircle1611.png", a: "#5789c7" },
   "1621": { s: "/ui/zzz/IconRole68.png", c: "/ui/zzz/IconRoleCircle68.png", a: "#58b08c" },
   "1631": { s: "/ui/zzz/IconRole1631.png", c: "/ui/zzz/IconRoleCircle1631.png", a: "#58b08c" },
-  "1641": { s: "/ui/zzz/IconRole1641.png", c: "/ui/zzz/IconRoleCircle1641.png", a: "#d66556" }
+  "1641": { s: "/ui/zzz/IconRole1641.png", c: "/ui/zzz/IconRoleCircle1641.png", a: "#d66556" },
+  "1651": { s: "/ui/zzz/IconRole1651.png", c: "/ui/zzz/IconRoleCircle1651.png", a: "#3a89d9" },
+  "1661": { s: "/ui/zzz/IconRole1661.png", c: "/ui/zzz/IconRoleCircle1661.png", a: "#e06b8b" }
 };
 
 /**
- * 100% v3.3 W-Engine Icon Registry (103/103 matched with Enka.Network ZZZ store)
+ * 100% v3.4 W-Engine Icon Registry (106/106 matched with Enka.Network ZZZ store + graceful monogram fallback)
  */
 export const WEAPON_ICONS: Record<string, string> = {
   "12001": "/ui/zzz/Weapon_B_Common_01.png",
@@ -182,14 +185,17 @@ export const WEAPON_ICONS: Record<string, string> = {
   "14157": "/ui/zzz/Weapon_S_1571.png",
   "14158": "/ui/zzz/Weapon_S_1581.png",
   "14159": "/ui/zzz/Weapon_S_1591.png",
+  "14160": "/ui/zzz/Weapon_S_1601.png",
   "14161": "/ui/zzz/Weapon_S_1611.png",
   "14162": "/ui/zzz/Weapon_S_1621.png",
   "14163": "/ui/zzz/Weapon_S_1631.png",
-  "14164": "/ui/zzz/Weapon_S_1641.png"
+  "14164": "/ui/zzz/Weapon_S_1641.png",
+  "14165": "/ui/zzz/Weapon_S_1651.png",
+  "14166": "/ui/zzz/Weapon_S_1661.png"
 };
 
 /**
- * 100% v3.3 Drive Disc Suit Vinyl Artwork Registry (30/30 matched with Enka.Network ZZZ store)
+ * 100% v3.4 Drive Disc Suit Vinyl Artwork Registry (32/32 matched with Enka.Network ZZZ store + fallback)
  */
 export const DISC_SET_ICONS: Record<string, string> = {
   "啄木": "/ui/zzz/SuitWoodpeckerElectro.png",
@@ -221,7 +227,9 @@ export const DISC_SET_ICONS: Record<string, string> = {
   "呼啸": "/ui/zzz/SuitWutheringSalon.png",
   "拂晓行纪": "/ui/zzz/SuitTheSkyAblaze.png",
   "谶羽": "/ui/zzz/SuitFeatheredFate.png",
-  "荆棘": "/ui/zzz/SuitThornedRose.png"
+  "荆棘": "/ui/zzz/SuitThornedRose.png",
+  "星碑": "/ui/zzz/SuitMonumentoftheStar.png",
+  "赤翼": "/ui/zzz/SuitBloodwingNocturne.png"
 };
 
 export function getAgentSplashUrl(cid: string | undefined): string | null {

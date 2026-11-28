@@ -97,11 +97,11 @@ function syncEnergyFromSlot(slotIdx: number): void {
   wikiState.energy.wepErPct = Math.round(((weff?.init_er_pct || 0) * 100));
   wikiState.energy.wepErFlat = Number((weff?.c_er_flat || 0).toFixed(2));
   wikiState.energy.wepErRate = Math.round(((weff?.c_er_rate || 0) * 100));
-  wikiState.energy.has2pcEr = fp === "月光" || fp === "摇摆" || tp === "月光" || tp === "摇摆";
+  wikiState.energy.has2pcEr = fp === "月光" || fp === "摇摆" || fp === "赤翼" || tp === "月光" || tp === "摇摆" || tp === "赤翼";
   wikiState.energy.hasD6Er = d6 === "ER";
   wikiState.energy.cycleSec = Number((sim?.cycleSec || 20).toFixed(1));
   wikiState.energy.decibelCap =
-    appStore.state.slots.some((s) => s?.cid === "1391") || ch.id === "1551" ? 4000 : 3000;
+    appStore.state.slots.some((s) => s?.cid === "1391") || ch.id === "1551" || (ch.id === "1601" && (sl?.m ?? 0) >= 2) ? 4000 : 3000;
 }
 
 function renderFormulasTab(): string {

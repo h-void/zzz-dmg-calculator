@@ -11,7 +11,7 @@ import type {
 } from "../types";
 
 /**
- * Official Enka.Network ZZZ SuitId -> Calculator Set ID (30/30 complete v3.3 coverage)
+ * Official Enka.Network ZZZ SuitId -> Calculator Set ID (32/32 complete v3.4 coverage)
  */
 export const ENKA_SUIT_TO_SET_ID: Record<number, string> = {
   31000: "啄木",     // 啄木鸟电音 Woodpecker Electro
@@ -43,7 +43,9 @@ export const ENKA_SUIT_TO_SET_ID: Record<number, string> = {
   33900: "呼啸",     // 呼啸沙龙 Wuthering Salon
   34000: "拂晓行纪", // 拂晓行纪 The Sky Ablaze
   34100: "谶羽",     // 谶羽之誓 Feathered Fate
-  34200: "荆棘"      // 荆棘玫瑰 Thorned Rose
+  34200: "荆棘",     // 荆棘玫瑰 Thorned Rose
+  34300: "星碑",     // 星之碑 Monument of the Star
+  34400: "赤翼"      // 赤翼夜曲 Bloodwing Nocturne
 };
 
 /**
@@ -82,7 +84,13 @@ const SCANNER_SET_ALIASES: Record<string, string> = {
   wutheringsalon: "呼啸",
   theskyablaze: "拂晓行纪",
   featheredfate: "谶羽",
-  thornedrose: "荆棘"
+  thornedrose: "荆棘",
+  monumentofthestar: "星碑",
+  rankstele: "星碑",
+  星之碑: "星碑",
+  bloodwingnocturne: "赤翼",
+  crimsonwingnocturne: "赤翼",
+  赤翼夜曲: "赤翼"
 };
 
 export function resolveDiscSetKey(rawSet: string | number | undefined): string {
@@ -192,7 +200,7 @@ export function getEffectiveSubWeightsForAgent(ch: AgentDef | undefined): Record
     case "Rupture":
       return { ...base, CR: 1, CD: 1, "HP%": 1, "ATK%": 0.45, HP_FLAT: 0.35 };
     case "Armorer":
-      return { ...base, CR: 1, CD: 1, "DEF%": 1, "ATK%": 0.5, DEF_FLAT: 0.35 };
+      return { ...base, CR: 1, CD: 1, "DEF%": 1, PEN: 0.45, DEF_FLAT: 0.35 };
     case "Stun":
       return { ...base, CR: 1, CD: 1, "ATK%": 0.85, PEN: 0.4, ATK_FLAT: 0.3 };
     case "Support":
@@ -259,7 +267,7 @@ export function scoreSixPiecesForAgent(
         (mKey === "ELEM" && (!p.elemType || !ch || p.elemType === ch.eb || (p.elemType === "Ether" && ch.eb === "Lumiflux"))) ||
         (mKey === "PEN" && (weights.PEN >= 0.4 || ch?.wt === "Attack")) ||
         (mKey === "IMP" && ch?.wt === "Stun") ||
-        (mKey === "ER" && (ch?.wt === "Support" || ch?.wt === "Stun")) ||
+        (mKey === "ER" && (ch?.wt === "Support" || ch?.wt === "Stun" || ch?.id === "1561" || ch?.id === "1651")) ||
         (mKey === "AM" && ch?.wt === "Anomaly") ||
         (mKey === "ATK%" && weights["ATK%"] >= 0.8) ||
         (mKey === "HP%" && weights["HP%"] >= 0.8) ||

@@ -52,7 +52,7 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
     dmg_anom: 0, dmg_disorder: 0, dmg_abloom: 0, dmg_vortex: 0, dmg_sharp_mult: 0,
     def_ign: 0, def_ign_bu: 0, res_ign: 0, res_ign_cu: 0, daze_pct: 0, buildup: 0,
     t_atk_pct: 0, t_hp_pct: 0, t_dmg: 0, t_cr: 0, t_cd: 0, t_def_shred: 0,
-    t_ap: 0, t_daze: 0, t_anom_dmg: 0, t_ice_fire_cd: 0, t_decibel: false,
+    t_ap: 0, t_daze: 0, t_anom_dmg: 0, t_ice_fire_cd: 0, t_lac_dmg: 0, t_decibel: false,
     cross, scale
   };
 
@@ -115,7 +115,7 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (wid === "14001") { eff.c_atk += s(0.12); }
   else if (wid === "14109") { eff.init_cd += sInit(0.50); if (elem === "Ice") eff.dmg_all += s(0.40); }
   else if (wid === "14117") { eff.c_er_flat += s(0.60); eff.dmg_all += s(cid === "1171" || cid === "1581" ? 0.35 : (cid === "1331" ? 0.35 * 0.65 : 0.175)); eff.c_ap += s(50); }
-  else if (wid === "14118") { eff.c_atk += s(0.12); eff.c_ap += s(75 * (["1221","1181","1541","1561"].includes(cid) ? 0.85 : 0.65)); }
+  else if (wid === "14118") { eff.c_atk += s(0.12); eff.c_ap += s(75 * (["1221","1181","1541","1561","1651"].includes(cid) ? 0.85 : 0.65)); }
   else if (wid === "14122") { if (elem === "Electric") eff.buildup += s(0.30); eff.c_ap += s(75); eff.dmg_disorder += s(0.25); }
   else if (wid === "14126") { if (elem === "Physical") eff.dmg_all += s(0.36 * 0.90); eff.buildup += s(0.40 * 0.90); }
   else if (wid === "14133") { eff.buildup += s(0.40); if (elem === "Ether") eff.c_ap += s(120 * 0.85); }
@@ -125,11 +125,12 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (wid === "14156") { eff.init_ap += sInit(70); if (elem === "Wind") { eff.dmg_vortex += s(0.14); eff.t_ap += s(60); eff.c_ap += s(60); } }
   else if (wid === "14158") { eff.init_ap += sInit(96); if (prof.triggers_refringe || cid === "1581") { eff.dmg_anom += s(0.20); eff.t_dmg += s(0.30); eff.dmg_all += s(0.30); } }
   else if (wid === "14164") { eff.init_ap += sInit(90); if (elem === "Fire" && (prof.phoenix_crit || cid === "1641" || ctx.teamHasPhoenix || ctx.teamHasJane)) eff.dmg_all += s(0.40); }
-  else if (wid === "13003") { eff.c_atk += s(0.04 * (["1221","1281","1561"].includes(cid) ? 7.0 : 5.0)); }
+  else if (wid === "14165") { if (elem === "Electric") { eff.c_ap += s(90); eff.dmg_all += s(0.30); eff.dmg_disorder += s(0.20); } }
+  else if (wid === "13003") { eff.c_atk += s(0.04 * (["1221","1281","1561","1651"].includes(cid) ? 7.0 : 5.0)); }
   else if (wid === "13008") { eff.c_ap += s(144); }
   else if (wid === "13009") { eff.c_atk += s(0.16); eff.dmg_all += s(0.25); }
   else if (wid === "13018") { eff.dmg_all += s(0.184); }
-  else if (wid === "13128") { const up = ["1281","1171","1181","1561"].includes(cid) ? 0.85 : 0.55; eff.c_atk += s(0.128 * up); eff.c_ap += s(64 * up); eff.buildup += s(0.40 * up); }
+  else if (wid === "13128") { const up = ["1281","1171","1181","1561","1651"].includes(cid) ? 0.85 : 0.55; eff.c_atk += s(0.128 * up); eff.c_ap += s(64 * up); eff.buildup += s(0.40 * up); }
   else if (wid === "14105") { if (elem === "Ice" && losesHp) eff.dmg_all += s(0.18); if (losesHp) eff.c_cr += s(0.20 * (cid === "1051" ? 0.85 : 0.40)); }
   else if (wid === "14137") { eff.init_cr += sInit(0.20); if (elem === "Ether") { eff.dmg_all += s(0.16); eff.dmg_ex += s(0.20); eff.dmg_ult += s(0.20); } }
   else if (wid === "14147") { eff.init_cr += sInit(0.20); if (elem === "Fire") eff.dmg_all += s(0.18); }
@@ -138,6 +139,7 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (wid === "13019") { eff.dmg_all += s(0.192); eff.c_cr += s(0.104); }
   else if (wid === "13014") { eff.c_sheer += s(320); }
   else if (wid === "13012") { eff.c_cd += s(0.256 * 0.85); eff.dmg_ex += s(0.16); }
+  else if (wid === "14160") { const crScale14 = 1 + (rClamped - 1) * 0.10; eff.init_cr += 0.20 * crScale14; if (elem === "Fire") { eff.dmg_all += s(0.20); eff.dmg_sharp_mult += s(0.10); } }
   else if (wid === "14161") { eff.init_cr += sInit(0.25); if (elem === "Electric") { eff.dmg_all += s(0.15); eff.dmg_sharp_mult += s(0.10); } }
   else if (wid === "13017") { eff.init_def += sInit(0.12); eff.c_def += s(0.12); }
   else if (wid === "13021") { eff.dmg_all += s(0.40); }
@@ -171,6 +173,7 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (wid === "14002") { eff.t_cr += s(0.08); eff.c_cr += s(0.08); }
   else if (wid === "14107") { eff.t_dmg += s(0.18); eff.t_daze += s(0.12); eff.dmg_all += s(0.18); eff.daze_pct += s(0.12); }
   else if (wid === "14134") { eff.c_er_flat += s(0.46); eff.t_atk_pct += s(0.10); eff.t_hp_pct += s(0.10); eff.c_atk += s(0.10); if (prof.has_ether_veil) { eff.t_cd += s(0.30); eff.c_cd += s(0.30); } }
+  else if (wid === "14166") { eff.t_lac_dmg += s(0.15); if (hasAs || cid === "1661") { eff.t_dmg += s(0.17); eff.dmg_all += s(0.17); } }
   else if (wid === "13007") { eff.init_hp += sInit(0.125); eff.c_imp_pct += s(0.096); }
   else if (wid === "13010") { eff.init_hp += sInit(0.128); eff.c_atk += s(0.16); }
   else if (wid === "13011") { eff.c_er_rate += s(0.08); }
@@ -213,7 +216,7 @@ export function inspectWeaponPassiveMods(w) {
     "c_atk", "c_cr", "c_cd", "c_def", "c_sheer", "c_ap", "c_er_flat", "c_imp_pct",
     "dmg_all", "dmg_basic", "dmg_dash", "dmg_ex", "dmg_ult", "dmg_anom", "dmg_disorder", "dmg_abloom",
     "def_ign", "res_ign", "daze_pct", "buildup",
-    "t_atk_pct", "t_hp_pct", "t_dmg", "t_cr", "t_cd", "t_def_shred", "t_ap", "t_daze"
+    "t_atk_pct", "t_hp_pct", "t_dmg", "t_cr", "t_cd", "t_def_shred", "t_ap", "t_daze", "t_lac_dmg"
   ];
   const out = { enabled: false, replaceBuiltin: true };
   keys.forEach(k => { out[k] = Number((eff[k] || 0).toFixed(4)); });
@@ -235,7 +238,7 @@ export function getMindscapeMods(ch, m, slotCfg = null) {
     yanagi_pol_mult: 1, rem_lum_mult: 1, phx_ab_mult: 1, stun_mult_override: null,
     tb_atk_flat: 0, tb_atk_pct: 0, tb_dmg: 0, tb_cd: 0, tb_cr: 0,
     tb_def_shred: 0, tb_pen: 0, tb_res_shred: 0, tb_stun_mult: 0,
-    tb_anom_dmg: 0, tb_buildup: 0, tb_sheer: 0,
+    tb_anom_dmg: 0, tb_disorder_dmg: 0, tb_sharp_mult: 0, tb_buildup: 0, tb_sheer: 0,
     tb_pen_mult: 1, tb_anom_aa_mult: 1, tb_lighter_elation_mult: 1, tb_extra_mult: 1,
     tb_astra_dmg_add: 0, tb_astra_cd_add: 0, tb_lucia_sheer_cap_add: 0, tb_lucia_sheer_rate_add: 0,
     tb_pulchra_all: 0, tb_pan_m6: 0
@@ -302,13 +305,13 @@ export function getTwoPcBonus(setId, ch) {
   else if (setId === "折枝") b.init_cd += 0.16;
   else if (setId === "激素" || setId === "静听") b.init_atk += 0.10;
   else if (setId === "云岿" || setId === "雪兔") b.init_hp += 0.10;
-  else if (setId === "荆棘" || setId === "灵魂") b.init_def += 0.16;
+  else if (setId === "荆棘" || setId === "灵魂" || setId === "星碑") b.init_def += 0.16;
   else if (setId === "河豚") b.init_pen += 0.08;
   else if (setId === "震星") b.init_imp += 0.06;
   else if (setId === "山大王") b.daze_pct += 0.06;
   else if (setId === "自由" || setId === "混沌爵士" || setId === "谶羽") b.init_ap += 30;
   else if (setId === "法厄同") b.init_am += 0.08;
-  else if (setId === "摇摆" || setId === "月光") b.init_er += 0.20;
+  else if (setId === "摇摆" || setId === "月光" || setId === "赤翼") b.init_er += 0.20;
   else if (setId === "拂晓") b.dmg_basic += 0.15;
   else if (setId === "如影") b.dmg_dash += 0.15;
   else if ((setId === "沧浪" || setId === "獠牙") && eb === "Physical") b.dmg_elem += 0.10;
@@ -321,7 +324,7 @@ export function getTwoPcBonus(setId, ch) {
 }
 
 export function getFourPcSelfBonus(fourPc, ch, initStats, ctx, slotCfg = null) {
-  const f = { c_atk: 0, c_cr: 0, c_cd: 0, c_ap: 0, dmg_all: 0, dmg_elem: 0, dmg_basic: 0, dmg_dash: 0, dmg_ex: 0, dmg_ult: 0, dmg_anom: 0, dmg_disorder: 0, dmg_sheer: 0, daze_pct: 0 };
+  const f = { c_atk: 0, c_cr: 0, c_cd: 0, c_ap: 0, dmg_all: 0, dmg_elem: 0, dmg_basic: 0, dmg_dash: 0, dmg_ex: 0, dmg_ult: 0, dmg_anom: 0, dmg_disorder: 0, dmg_sheer: 0, def_ign: 0, daze_pct: 0 };
   if (!fourPc || fourPc === "无") return f;
 
   let fUptime = slotCfg?.fourPcUptime !== undefined ? Math.max(0, Math.min(1.0, Number(slotCfg.fourPcUptime))) : 1.0;
@@ -349,7 +352,7 @@ export function getFourPcSelfBonus(fourPc, ch, initStats, ctx, slotCfg = null) {
   else if (fourPc === "震星") f.daze_pct += u(0.20);
   else if (fourPc === "激素") f.c_atk += u(ch.id === "1291" ? 0.25 : 0.18);
   else if (fourPc === "混沌爵士") { if (eb === "Fire" || eb === "Electric") f.dmg_elem += 0.15; f.dmg_ex += u(0.20); }
-  else if (fourPc === "炎狱") { if (te.has("Fire")) f.c_cr += u(0.28); }
+  else if (fourPc === "炎狱") { if (te.has("Fire")) f.c_cr += u(0.28 * (wt === "Armorer" && (ctx.anomCount || 0) === 0 ? 0.55 : 1.0)); }
   else if (fourPc === "混沌重") { f.c_cd += 0.20 + (te.has("Ether") ? u(0.28) : 0); }
   else if (fourPc === "雷暴") { if (te.has("Electric")) f.c_atk += u(0.28); }
   else if (fourPc === "极地") { const add = 0.20 + (te.has("Ice") ? u(0.20) : 0); f.dmg_basic += add; f.dmg_dash += add; }
@@ -366,6 +369,8 @@ export function getFourPcSelfBonus(fourPc, ch, initStats, ctx, slotCfg = null) {
   else if (fourPc === "拂晓行纪") { if (eb === "Ether") f.c_cd += 0.30; f.c_atk += u(0.10); }
   else if (fourPc === "谶羽") { f.c_ap += u(50); if (eb === "Lumiflux") f.dmg_anom += u(0.15); }
   else if (fourPc === "荆棘") { f.dmg_all += 0.15; if (initStats.init_def >= 1800) f.c_cr += 0.16; else if (initStats.init_def >= 1000) f.c_cr += 0.08; }
+  else if (fourPc === "星碑") { f.c_cr += 0.12; if (wt === "Armorer" && eb === "Fire") f.def_ign += u(0.20); }
+  else if (fourPc === "赤翼") { const crNow = initStats.init_cr + (prof.self_cr || 0); if (crNow >= 0.50) { f.c_cd += 0.30; f.daze_pct += 0.05; } }
   return f;
 }
 
@@ -398,10 +403,13 @@ export function sumTwoPcBonuses(twoPcIds, ch) {
   return total;
 }
 
-export function applyEnterCombatStatConversions(ch, initStats, coreScale = 1.0) {
-  if (ch.id === "1611") initStats.init_cr += initStats.init_cd * 0.35 * coreScale;
+export function applyEnterCombatStatConversions(ch, initStats, coreScale = 1.0, potOn = true) {
+  if (ch.id === "1611" || ch.id === "1601") initStats.init_cr += initStats.init_cd * 0.35 * coreScale;
   if (ch.id === "1121") initStats.init_atk += 0.80 * coreScale * initStats.init_def;
   if (ch.id === "1341") initStats.init_cr += (initStats.init_hp / 1000.0) * 0.014 * coreScale;
+  if (ch.id === "1391" && potOn && initStats.init_atk > 2800) {
+    initStats.init_imp += Math.min(21, Math.floor((initStats.init_atk - 2800) / 100) * 3.5) * coreScale;
+  }
   if (ch.id === "1621" && initStats.init_er > 1.2) {
     initStats.init_atk += Math.min(960, (initStats.init_er - 1.2) * 500) * coreScale;
     initStats.init_imp += Math.min(76.8, (initStats.init_er - 1.2) * 40) * coreScale;
@@ -427,6 +435,7 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
   const lvStatScale = calcBaseStatLvMult(slotCfg?.agentLv ?? 60);
 
   const buildMode = slotCfg?.buildMode || "auto";
+  const potOn = slotCfg?.potOverride === "on" ? true : (slotCfg?.potOverride === "off" ? false : (ctx.potAwakening !== false));
 
   // MODE 3: Direct Out-of-Combat Panel Stat Override ("panel")
   if (buildMode === "panel" && slotCfg?.panel) {
@@ -447,7 +456,7 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
       init_er: Number(pn.er) || ch.er
     };
     if (!pn.includesEnterCombat) {
-      applyEnterCombatStatConversions(ch, initStats, coreBuffScale);
+      applyEnterCombatStatConversions(ch, initStats, coreBuffScale, potOn);
     }
     const m_elem = (Number(pn.elemBonus) || 0) / 100.0;
     const f4 = getFourPcSelfBonus(fourPc, ch, initStats, ctx, slotCfg);
@@ -543,7 +552,6 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
   const b_atk = ch.atk * lvStatScale + eff.base_atk;
   const b_hp = ch.hp * lvStatScale;
   const b_def = ch.def * lvStatScale + eff.base_def;
-  const potOn = slotCfg?.potOverride === "on" ? true : (slotCfg?.potOverride === "off" ? false : (ctx.potAwakening !== false));
   const rinaPotPen = (ch.id === "1211" && potOn) ? 0.016 : 0;
 
   const init_atk = b_atk * (1 + (ch.cp_atk || 0) * coreStatScale + eff.init_atk + d2a.init_atk + d2b.init_atk + (d2extra.init_atk || 0) + m_atk_pct + s_atk_pct) + flat_atk + s_atk_flat;
@@ -559,7 +567,7 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
   const init_imp = ch.imp * (1 + eff.init_imp_pct + d2a.init_imp + d2b.init_imp + m_imp_pct) + eff.init_imp_flat;
 
   const initStats = { init_atk, init_hp, init_def, init_cr, init_cd, init_pen, init_ap, init_am, init_er, init_imp, s_pen_flat };
-  applyEnterCombatStatConversions(ch, initStats, coreBuffScale);
+  applyEnterCombatStatConversions(ch, initStats, coreBuffScale, potOn);
 
   const f4 = getFourPcSelfBonus(effFourPc, ch, initStats, ctx, slotCfg);
   return {
@@ -625,6 +633,7 @@ export function computePairBuff(src, dst, ctx, notes) {
         b.atk_pct += eff.t_atk_pct * up; b.hp_pct += eff.t_hp_pct * up; b.dmg += eff.t_dmg * up;
         b.cr += eff.t_cr * up; b.cd += eff.t_cd * up; b.def_shred += eff.t_def_shred * up;
         b.ap += eff.t_ap * up; b.anom_dmg += eff.t_anom_dmg * up;
+        if (twt === "Armorer") b.lac_dmg += (eff.t_lac_dmg || 0) * up;
       }
       return b;
     }
@@ -685,6 +694,10 @@ export function computePairBuff(src, dst, ctx, notes) {
       if (aa) b.buildup += 0.20 * up;
     } else if (cid === "1341") {
       b.hp_pct += 0.05 * up;
+    } else if (cid === "1661") {
+      b.dmg += 0.20 * coreScale * up;
+      const robDef = Math.min(800, Math.max(0, st.init_hp - 16000) * 0.08) * (aa ? 1.25 : 1.15) * coreScale;
+      b.def_flat += robDef * up;
     } else if (cid === "1101") {
       if (aa) b.dmg_chain += 0.70 * up;
       if (potOn) b.cd += 0.35 * up;
@@ -698,6 +711,8 @@ export function computePairBuff(src, dst, ctx, notes) {
       }
     } else if (cid === "1251") {
       b.stun_mult += (0.80 * coreScale + (mods.tb_stun_mult || 0)) * up;
+    } else if (cid === "1331") {
+      if (potOn) { b.dmg += 0.16 * up; b.disorder_dmg += 0.18 * up; }
     } else if (cid === "1351") {
       if (aa) { if (mods.tb_pulchra_all) b.dmg += 0.30 * up; else b.dmg_aftershock += 0.30 * up; }
     } else if (cid === "1361") {
@@ -705,6 +720,12 @@ export function computePairBuff(src, dst, ctx, notes) {
     } else if (cid === "1391") {
       b.cd += (0.20 + (st.init_atk >= 2800 ? Math.min(0.30, Math.floor((st.init_atk - 2800) / 100) * 0.05) : 0)) * up * coreScale;
       b.dmg += 0.11 * up; b.stun_mult += (mods.tb_stun_mult || 0) * up;
+      if (potOn) {
+        b.stun_mult += 0.20 * coreScale * up;
+        b.dmg_chain += 0.10 * up;
+        const ultSh = dst.ch.prof?.shares?.ult || 0.25;
+        b.extra_mult *= (1 + 0.25 * ultSh * up);
+      }
     } else if (cid === "1481") {
       b.stun_mult += (0.30 * coreScale + (mods.tb_stun_mult || 0)) * up;
     } else if (cid === "1511") {
@@ -715,6 +736,8 @@ export function computePairBuff(src, dst, ctx, notes) {
     } else if (cid === "1621") {
       b.cd += Math.min(0.40, st.init_cr * 0.40) * up * coreScale;
       if (aa) { b.stun_mult += (0.30 + (mods.tb_stun_mult || 0)) * up; b.dmg += 0.08 * up; }
+    } else if (cid === "1651") {
+      b.disorder_dmg += 0.20 * coreScale * up;
     }
     return b;
   }
@@ -722,6 +745,7 @@ export function computePairBuff(src, dst, ctx, notes) {
   b.atk_pct += eff.t_atk_pct * up; b.hp_pct += eff.t_hp_pct * up; b.dmg += eff.t_dmg * up;
   b.cr += eff.t_cr * up; b.cd += eff.t_cd * up; b.def_shred += eff.t_def_shred * up;
   b.ap += eff.t_ap * up; b.anom_dmg += eff.t_anom_dmg * up;
+  if (twt === "Armorer") b.lac_dmg += (eff.t_lac_dmg || 0) * up;
   if (eff.t_ice_fire_cd > 0) {
     if (tb === "Ice" || tb === "Fire") b.cd += eff.t_ice_fire_cd * up;
     else if (dst.idx === 0) notes.push(`[注意] ${src.ch.n} 携带【${src.w.n}】的 +${(eff.t_ice_fire_cd * 100).toFixed(0)}% 冰/火暴伤对 ${dst.ch.n}(${dst.ch.e}) 不生效`);
@@ -771,6 +795,11 @@ export function computePairBuff(src, dst, ctx, notes) {
   } else if (cid === "1341") {
     b.hp_pct += 0.05 * up; b.atk_flat += 1000 * coreScale * up;
     if (aa) b.dmg += (0.10 + Math.min(0.30, Math.max(0, st.init_hp - 15000) / 400 * 0.01)) * up;
+  } else if (cid === "1661") {
+    b.dmg += 0.20 * coreScale * up;
+    const robDef = Math.min(800, Math.max(0, st.init_hp - 16000) * 0.08) * (aa ? 1.25 : 1.15) * coreScale;
+    b.def_flat += robDef * up;
+    if (aa && twt === "Stun") b.atk_flat += 800 * up;
   } else if (cid === "1421") {
     const panRate = (mods.tb_pan_m6 ? 0.24 : 0.18) * coreScale, panCap = (mods.tb_pan_m6 ? 720 : 540) * coreScale;
     if (twt === "Rupture") b.sheer += Math.min(panCap, st.init_atk * panRate) * up;
@@ -808,6 +837,12 @@ export function computePairBuff(src, dst, ctx, notes) {
       const ultSh = dst.ch.prof?.shares?.ult || 0.20;
       b.extra_mult *= (1 + (0.035 + 0.14 * ultSh) * up);
     }
+    if (potOn) {
+      b.stun_mult += 0.20 * coreScale * up;
+      b.dmg_chain += 0.10 * up;
+      const ultSh = dst.ch.prof?.shares?.ult || 0.20;
+      b.extra_mult *= (1 + 0.25 * ultSh * up);
+    }
   } else if (cid === "1481") {
     b.stun_mult += 0.30 * coreScale * up;
     if (aa) {
@@ -844,7 +879,10 @@ export function computePairBuff(src, dst, ctx, notes) {
     if (aa) b.dmg += 0.18 * up;
   } else if (cid === "1331") {
     if (aa) { b.anom_dmg += 0.12 * up; b.disorder_dmg += 0.12 * up; }
-  } else if (cid === "1611") {
+    if (potOn) { b.dmg += 0.16 * up; b.disorder_dmg += 0.18 * up; }
+  } else if (cid === "1651") {
+    b.disorder_dmg += 0.20 * coreScale * up;
+  } else if (cid === "1611" || cid === "1601") {
     if (aa && twt === "Armorer") b.lac_dmg += 0.25 * up;
   }
 
@@ -868,8 +906,9 @@ export function computePairBuff(src, dst, ctx, notes) {
   b.pen += (mods.tb_pen || 0) * up;
   if (cid === "1361") b.stun_mult_alltime += (mods.tb_stun_mult || 0) * up;
   else b.stun_mult += (mods.tb_stun_mult || 0) * up;
-  b.anom_dmg += (mods.tb_anom_dmg || 0) * up; b.buildup += (mods.tb_buildup || 0) * up;
+  b.anom_dmg += (mods.tb_anom_dmg || 0) * up; b.disorder_dmg += (mods.tb_disorder_dmg || 0) * up; b.buildup += (mods.tb_buildup || 0) * up;
   if (twt === "Rupture") b.sheer += (mods.tb_sheer || 0) * up;
+  if (twt === "Armorer") b.sharp_mult += (mods.tb_sharp_mult || 0) * up;
   if (cid === "1461") {
     if (twt === "Attack") b.extra_mult *= (1 + ((mods.tb_extra_mult || 1) - 1) * up);
   } else {
@@ -1007,7 +1046,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     else if (cid === "1221") { if (aaActive) aa_buildup += 0.35; }
     else if (cid === "1261") { if (aaActive) aa_buildup += 0.30; }
     else if (cid === "1281") { if (aaActive) aa_dmg += 0.18; }
-    else if (cid === "1331") { if (aaActive) aa_anom += 0.12; }
+    else if (cid === "1331") { if (aaActive) aa_anom += 0.12; if (potOn) aa_buildup += 0.20; }
     else if (cid === "1501") { if (aaActive && ctx.teamHasVeil) aa_proc *= 1.08; }
     else if (cid === "1541") { if (aaActive) aa_buildup += 0.30; }
     else if (cid === "1561") { if (aaActive) { aa_anom += 0.10; aa_buildup += 0.15; aa_proc *= 1.06; } }
@@ -1017,6 +1056,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     else if (cid === "1471") { if (aaActive) aa_dmg += 0.15; }
     else if (cid === "1531") { if (aaActive) aa_dmg += 0.40; }
     else if (cid === "1611") { if (aaActive) { aa_lac += 0.25; if (ctx.teamHasContam) aa_proc *= 1.05; } }
+    else if (cid === "1601") { if (aaActive) aa_lac += 0.25; }
     else if (cid === "1251") { if (aaActive && init_imp > 120) aa_catk_flat += Math.min(600, (init_imp - 120) * 6.0); }
     else if (cid === "1481") { if (aaActive) { aa_dmg += 0.40; aa_proc *= (ctx.hasAtkOrRup ? 1.18 : 1.0); } }
     else if (cid === "1571") { if (aaActive) { aa_catk_flat += 870; aa_dmg += 0.20; } }
@@ -1044,8 +1084,9 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   if (cid === "1541" && init_am > 150) c_ap += (init_am - 150) * 1.5 * coreBuffScale;
 
   const c_am_extra = (cid === "1561" && init_er > 1.2) ? Math.min(84, (init_er - 1.2) * 50) * coreBuffScale : 0;
-  const disorder_extra = ((w.id === "14122" && c_ap < 375) ? 0 : eff.dmg_disorder) + f4.dmg_disorder + tb.disorder_dmg;
-  let combat_am = init_am + eff.c_am_flat + c_am_extra;
+  const kafkaAmExtra = (cid === "1651" && aaActive && init_er > 1.2) ? Math.min(140, ((init_er - 1.2) / 0.12) * 10) * coreBuffScale : 0;
+  const disorder_extra = ((w.id === "14122" && c_ap < 375) ? 0 : eff.dmg_disorder) + f4.dmg_disorder + tb.disorder_dmg + (stage.disorder_dmg || 0);
+  let combat_am = init_am + eff.c_am_flat + c_am_extra + kafkaAmExtra + (cid === "1331" && potOn ? 65 : 0);
   let burn_pot_dmg = 0, vel_pot_dmg = 0;
   if (cid === "1171" && potOn && init_er >= 1.8) { combat_am += Math.min(25, ((init_er - 1.8) / 0.1) * 2.5); burn_pot_dmg = Math.min(0.20, ((init_er - 1.8) / 0.1) * 0.02); }
   if (cid === "1561" && init_er > 1.2) vel_pot_dmg = Math.min(0.35, (init_er - 1.2) * 0.21) * coreBuffScale;
@@ -1061,7 +1102,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   if (cid === "1521") cissia_def_ign = (0.06 + (init_er > 1.4 ? Math.min(0.19, (init_er - 1.4) / 0.12 * 0.01) : 0)) * coreBuffScale;
   const asDefIgn = prof.has_aftershock ? tb.def_ign_aftershock : 0;
   const totalPen = Math.min(1.0, init_pen + tb.pen);
-  const baseShred = tb.def_shred + (stage.def_shred || 0) + (prof.self_def_ign || 0) * coreBuffScale + cissia_def_ign + asDefIgn + eff.def_ign;
+  const baseShred = tb.def_shred + (stage.def_shred || 0) + (prof.self_def_ign || 0) * coreBuffScale + cissia_def_ign + asDefIgn + eff.def_ign + (f4.def_ign || 0);
 
   const defLvFactor = calcDefLevelFactor(slotCfg?.agentLv ?? 60);
   const anomLvMult = calcAnomLevelMult(slotCfg?.agentLv ?? 60);
@@ -1127,7 +1168,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     const cr1 = Math.min(1.0, Math.max(0, c_cr)), cr2 = Math.max(0, Math.min(1.0, c_cr - 1.0));
     const critM = (1 - cr1) + cr1 * (1 - cr2) * (1 + lacDmg) + cr1 * cr2 * Math.pow(1 + lacDmg, 2);
     const defM = calcDefMult(0), resM = calcResMult(0);
-    const sharpIndepM = 1 + eff.dmg_sharp_mult;
+    const sharpIndepM = 1 + eff.dmg_sharp_mult + (tb.sharp_mult || 0) + (stage.sharp_dmg || 0);
     const dmgM = (1 + base_dmg_bonus + (sh.basic || 0) * catSpecBonus.basic) * sharpIndepM * miasmaMult;
     rawDmg = combat_def * critM * dmgM * defM * resM * stunMult * mods.skill_lv_mult * mods.proc_mult * aa_proc;
     subParts.sharp = rawDmg;
@@ -1171,7 +1212,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     const disDurM = charAnomInfo
       ? charAnomInfo.disorderScaleMult
       : (0.72 + 0.04 * effDisSec);
-    const canSelfPolDis = (cid === "1221" || cid === "1401" || cid === "1511" || ctx.hasNangongPol);
+    const canSelfPolDis = (cid === "1221" || cid === "1401" || cid === "1511" || cid === "1651" || ctx.hasNangongPol);
     const disAvailM = (ctx.canDisorder || canSelfPolDis) ? 1.0 : 0.15;
 
     let anomMechM = 1.0;
@@ -1181,11 +1222,15 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       anomMechM = (ctx.activeCount >= 2 ? lumApScale : 0.55) * (mods.rem_lum_mult || 1);
     }
 
-    const anomVal = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * defM * resM * stunMult * anomCrit * refringeM * amFactor * 0.45 * ownReal.anomRealizationMult * dilutionMult * anomMechM;
+    const disStunMult = cid === "1651"
+      ? (sShare * inStunVal + (1 - sShare) * (outStunVal + Math.max(0, (env.stunMultBase ?? 1.50) - 1.0) * 0.72))
+      : stunMult;
+    const kafkaErLoop = cid === "1651" ? Math.pow(Math.min(3.4, Math.max(1.2, eff_er)) / 2.6, 0.20) : 1.0;
+    const anomVal = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * defM * resM * stunMult * anomCrit * refringeM * amFactor * 0.45 * ownReal.anomRealizationMult * dilutionMult * anomMechM * kafkaErLoop;
     const disDmgM = anomDmgM + disorder_extra * miasmaMult;
-    const disVal = combat_atk * (c_ap / 100) * anomLvMult * disDmgM * defM * resM * stunMult * anomCrit * refringeM * amFactor * 0.45 * disDurM * disAvailM * (mods.yanagi_pol_mult || 1) * (ctx.hasNangongPol ? 1.14 : 1.0);
+    const disVal = combat_atk * (c_ap / 100) * anomLvMult * disDmgM * defM * resM * disStunMult * anomCrit * refringeM * amFactor * 0.45 * disDurM * disAvailM * (mods.yanagi_pol_mult || 1) * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop;
     const abDefM = calcDefMult(tb.def_ign_abloom || 0);
-    const abMult = 1 + eff.dmg_abloom + (cid === "1541" ? Math.max(0, init_am - 150) * 0.0035 : 0);
+    const abMult = 1 + eff.dmg_abloom + (cid === "1541" ? Math.max(0, init_am - 150) * 0.0035 : 0) + (cid === "1331" && potOn ? 0.25 : 0);
     const abScale = cid === "1501" ? (init_am / 150) : 1.0;
     const abFac = Math.pow(1 + Math.max(0, buildupBonus), 0.25);
     const abModMult = cid === "1641" ? (mods.phx_ab_mult || 1) : 1.0;
@@ -1223,7 +1268,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     };
 
     breakdown = {
-      formulaType: cid === "1581" ? "异常·流明耀化" : (cid === "1561" ? "异常·风化涡流异放" : "异常·紊乱/异放混合"),
+      formulaType: cid === "1581" ? "异常·流明耀化" : (cid === "1561" ? "异常·风化涡流异放" : (cid === "1651" ? "异常·极性紊乱特化" : "异常·紊乱/异放混合")),
       baseLabel: "局内攻击", baseVal: combat_atk, combat_atk, c_ap, combat_am, init_er, eff_er,
       critM, anomCrit, refringeM, dmgM: anomDmgM, directDmgM, defM, abDefM, resM, stunMult, sShare,
       c_cr, c_cd, totalPen, shred: Math.min(1, baseShred), enemyElemRes, effDisSec, anomTelemetry, subParts
@@ -1234,7 +1279,8 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     const defM = calcDefMult(((sh.basic || 0) + (sh.ult || 0)) * eff.def_ign_bu);
     const resM = calcResMult(((sh.chain || 0) + (sh.ult || 0)) * eff.res_ign_cu);
     const dmgM = (1.0 + base_dmg_bonus + (sh.basic || 0) * catSpecBonus.basic + (sh.dash || 0) * catSpecBonus.dash + (sh.ex || 0) * catSpecBonus.ex + (sh.ult || 0) * catSpecBonus.ult) * miasmaMult;
-    rawDmg = combat_atk * critM * dmgM * defM * resM * stunMult * mods.skill_lv_mult * mods.proc_mult * aa_proc;
+    const baseDirectStat = cid === "1661" ? (combat_atk * 0.30 + combat_hp * 0.115) : combat_atk;
+    rawDmg = baseDirectStat * critM * dmgM * defM * resM * stunMult * mods.skill_lv_mult * mods.proc_mult * aa_proc;
     if (cid === "1301" || cid === "1521") rawDmg *= Math.pow(Math.min(4.0, Math.max(1.8, eff_er)) / 2.6, 0.14);
     if (cid === "1031") rawDmg *= Math.pow(Math.min(4.8, Math.max(1.4, eff_er)) / 2.80, 0.28);
     if (w.id === "14001") rawDmg *= 1.02;
@@ -1258,8 +1304,8 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       subParts.corruption = corrDmg;
     }
     breakdown = {
-      formulaType: cid === "1031" ? ((ctx.canDisorder && (ctx.anomCount >= 1 || ctx.freedomBluesElems.size >= 1)) ? "直伤+侵蚀紊乱双修" : "直伤+以太侵蚀") : "直伤·双暴乘区",
-      baseLabel: "局内攻击", baseVal: combat_atk, combat_atk, c_ap, combat_am, init_er, eff_er,
+      formulaType: cid === "1031" ? ((ctx.canDisorder && (ctx.anomCount >= 1 || ctx.freedomBluesElems.size >= 1)) ? "直伤+侵蚀紊乱双修" : "直伤+以太侵蚀") : (cid === "1661" ? "直伤·生命余震双暴" : "直伤·双暴乘区"),
+      baseLabel: cid === "1661" ? "生命/攻击折算" : "局内攻击", baseVal: baseDirectStat, combat_atk, combat_hp, c_ap, combat_am, init_er, eff_er,
       critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd, totalPen, shred: Math.min(1, baseShred), enemyElemRes, subParts
     };
   }
@@ -1331,7 +1377,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       isRupture: wt === "Rupture",
       enemyDef: env.enemyDef ?? 953,
       defLvFactor,
-      selfAndWepIgn: (prof.self_def_ign || 0) * coreBuffScale + cissia_def_ign + eff.def_ign,
+      selfAndWepIgn: (prof.self_def_ign || 0) * coreBuffScale + cissia_def_ign + eff.def_ign + (f4.def_ign || 0),
       teamShred: tb.def_shred + asDefIgn,
       stageShred: stage.def_shred || 0,
       totalShred: wt === "Rupture" ? 1.0 : Math.min(1.0, baseShred),
@@ -1403,9 +1449,10 @@ export function getDiscCandidates(ch) {
   if (wt === "Rupture") return [["CR","CD","HP%"], ["ELEM","HP%"], ["HP%"]];
   if (cid === "1091") return [["CR","CD","AP"], ["ELEM","PEN","ATK%"], ["ATK%","AM"]];
   if (ch.prof?.anom_split && wt !== "Support" && wt !== "Defense" && wt !== "Stun") {
-    return [cid === "1581" ? ["AP","ATK%"] : ["AP"], ["ELEM","PEN","ATK%"], cid === "1561" ? ["ER","AM","ATK%"] : (cid === "1581" ? ["AM","ATK%","ER"] : ["AM","ATK%"])];
+    return [cid === "1581" ? ["AP","ATK%"] : ["AP"], ["ELEM","PEN","ATK%"], (cid === "1561" || cid === "1651") ? ["ER","AM","ATK%"] : (cid === "1581" ? ["AM","ATK%","ER"] : ["AM","ATK%"])];
   }
   if (wt === "Support" || wt === "Defense") {
+    if (cid === "1661") return [["HP%","CR"], ["HP%","ELEM"], ["HP%","IMP","ER"]];
     if (cid === "1451" || cid === "1341") return [["HP%","CR"], ["HP%","ELEM"], ["HP%","ER"]];
     if (cid === "1411") return [["ATK%","AP"], ["ATK%","ELEM"], ["AM","ER","ATK%"]];
     if (cid === "1211") return [["CR","ATK%"], ["PEN"], ["ER"]];
@@ -1439,7 +1486,7 @@ export function getSubAllocs(ch, rollBudget = 28, maxSingleCap = 18) {
       const h = b - cr - cd; if (h >= 0 && h <= half + 4) out.push({ CR: cr, CD: cd, "HP%": h });
     }
     out.sort((a, x) => Math.abs(a.CR - a.CD) - Math.abs(x.CR - x.CD));
-  } else if (ch.id === "1451" || ch.id === "1341") {
+  } else if (ch.id === "1451" || ch.id === "1341" || ch.id === "1661") {
     for (const hp of [Math.min(cap, highCap), Math.min(half, b), Math.max(0, Math.min(half, b) - 4)]) {
       const rem = Math.max(0, b - hp);
       out.push({ "HP%": hp, CR: Math.min(cap, Math.ceil(rem / 2)), CD: Math.floor(rem / 2) });
@@ -1492,7 +1539,7 @@ export function getCandidateSubKeys(ch: any): string[] {
   const wt = ch.wt, cid = ch.id;
   if (wt === "Armorer") return ["CR", "CD", "DEF%", "PEN", "DEF_FLAT"];
   if (wt === "Rupture") return ["CR", "CD", "HP%", "ATK%", "HP_FLAT"];
-  if (cid === "1451" || cid === "1341") return ["HP%", "CR", "CD", "ATK%"];
+  if (cid === "1451" || cid === "1341" || cid === "1661") return ["HP%", "CR", "CD", "ATK%", "HP_FLAT"];
   if (wt === "Support" && ["1311", "1491", "1131", "1411", "1421"].includes(cid)) {
     return cid === "1411" ? ["ATK%", "AP", "CR", "CD"] : ["ATK%", "CR", "CD", "PEN"];
   }
@@ -1646,8 +1693,8 @@ export function optimizeSubstatAllocForDisc(
 
   let best = runFromSeed({});
 
-  // Non-convex step-threshold guard: King of the Summit 4pc needs >= 50% CR on Stunners
-  if (m.fourPc === "山大王" && m.ch.wt === "Stun") {
+  // Non-convex step-threshold guard: King of the Summit / Bloodwing Nocturne 4pc needs >= 50% CR on Stunners
+  if ((m.fourPc === "山大王" || m.fourPc === "赤翼") && m.ch.wt === "Stun") {
     const baseEval = evalSlotDamage(m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, d4, d5, d6, {}, m.aa.active, tb, env, ctx, m.cfg, memberIdx);
     const crNow = baseEval.st.init_cr + (m.ch.prof?.self_cr || 0) + baseEval.st.eff.c_cr;
     if (crNow < 0.50) {
@@ -1669,7 +1716,7 @@ export function getAutoRotationWeights(activeMembers) {
   const isDpsRole = wt => wt === "Attack" || wt === "Anomaly" || wt === "Rupture" || wt === "Armorer";
   const dpsIndices = activeMembers.map((m, i) => isDpsRole(m.ch.wt) ? i : -1).filter(i => i >= 0);
   const anomIndices = activeMembers.map((m, i) => m.ch.wt === "Anomaly" ? i : -1).filter(i => i >= 0);
-  const supWeight = m => m.ch.id === "1031" ? 0.50 : (["1131","1151","1411","1451","1491","1341","1071","1271"].includes(m.ch.id) ? 0.40 : 0.32);
+  const supWeight = m => m.ch.id === "1031" ? 0.50 : (["1131","1151","1411","1451","1491","1341","1071","1271","1661"].includes(m.ch.id) ? 0.40 : 0.32);
   const stunWeight = m => ["1361","1391","1481","1511","1571","1621"].includes(m.ch.id) ? 0.50 : 0.40;
   const w = new Array(n).fill(0.32);
   if (anomIndices.length === 3) return [0.82, 0.70, 0.62];
@@ -1704,7 +1751,7 @@ export function emptyTeamBuffs() {
     dmg: 0, dmg_chain: 0, dmg_aftershock: 0, cr: 0, cd: 0,
     def_shred: 0, def_ign_abloom: 0, def_ign_aftershock: 0, pen: 0, res_shred: 0,
     stun_mult: 0, stun_mult_alltime: 0,
-    ap: 0, anom_dmg: 0, disorder_dmg: 0, buildup: 0, lac_dmg: 0,
+    ap: 0, anom_dmg: 0, disorder_dmg: 0, buildup: 0, lac_dmg: 0, sharp_mult: 0,
     refringe_mult: 0, extra_mult: 1.0, phoenix_crit: null
   };
 }
@@ -1721,7 +1768,7 @@ export function mergeBuffs(target, add) {
   target.pen += add.pen; target.res_shred += add.res_shred;
   target.stun_mult += add.stun_mult; target.stun_mult_alltime += add.stun_mult_alltime;
   target.ap += add.ap; target.anom_dmg += add.anom_dmg; target.disorder_dmg += add.disorder_dmg;
-  target.buildup += add.buildup; target.lac_dmg += add.lac_dmg;
+  target.buildup += add.buildup; target.lac_dmg += add.lac_dmg; target.sharp_mult += (add.sharp_mult || 0);
   target.refringe_mult += add.refringe_mult;
   target.extra_mult *= add.extra_mult;
   if (add.phoenix_crit) {
@@ -1741,6 +1788,8 @@ export function calcStunnerDazePower(m, st, ctx) {
     if (crNow > 0.40) dazeAdd += Math.min(0.75, (crNow - 0.40) * 1.5) * 0.65;
   } else if (cid === "1251" && m.aa.active) {
     dazeAdd += 0.20 * 0.55;
+  } else if (cid === "1391" && potOn) {
+    dazeAdd += 0.25;
   } else if (cid === "1011" && m.aa.active) {
     dazeAdd += 0.08;
   }
@@ -1752,14 +1801,19 @@ export function calcMemberTeamBuffUtil(m, st, activeMembers, ctx) {
   const cid = m.ch.id, wt = m.ch.wt, aa = m.aa.active, mods = st.mods, eff = st.eff;
   const potOn = ctx.potAwakening !== false;
   let u = 0;
+  const hasRupMate = activeMembers.some((x, j) => j !== m.idx && x.ch.wt === "Rupture");
+  const hasArmMate = activeMembers.some((x, j) => j !== m.idx && x.ch.wt === "Armorer");
+  const hasIceFireMate = activeMembers.some((x, j) => j !== m.idx && (x.ch.eb === "Ice" || x.ch.eb === "Fire"));
   if (st.fourPc === "山大王" && wt === "Stun") {
     const crNow = st.init_cr + (m.ch.prof?.self_cr || 0) + eff.c_cr;
     if (crNow >= 0.50) u += 0.068 * m.uptime;
     else u += Math.max(0, crNow / 0.50) * 0.020 * m.uptime;
+  } else if (st.fourPc === "赤翼" && wt === "Stun") {
+    const crNow = st.init_cr + (m.ch.prof?.self_cr || 0) + eff.c_cr;
+    if (hasArmMate) u += 0.072 * m.uptime;
+    if (crNow >= 0.50) u += 0.015 * m.uptime;
+    else u += Math.max(0, crNow / 0.50) * 0.008 * m.uptime;
   }
-  const hasRupMate = activeMembers.some((x, j) => j !== m.idx && x.ch.wt === "Rupture");
-  const hasArmMate = activeMembers.some((x, j) => j !== m.idx && x.ch.wt === "Armorer");
-  const hasIceFireMate = activeMembers.some((x, j) => j !== m.idx && (x.ch.eb === "Ice" || x.ch.eb === "Fire"));
 
   if (m.ch.customTeamBuff?.enabled && m.ch.customTeamBuff.convFrom && m.ch.customTeamBuff.convRate) {
     const ctb = m.ch.customTeamBuff;
@@ -1800,6 +1854,14 @@ export function calcMemberTeamBuffUtil(m, st, activeMembers, ctx) {
     u += Math.min(0.006, Math.max(0, effEr - 1.5) * 0.006);
   } else if (cid === "1341") {
     if (aa) u += Math.min(0.30, Math.max(0, st.init_hp - 15000) / 400 * 0.01) * 0.55;
+  } else if (cid === "1661") {
+    const robDef = Math.min(800, Math.max(0, st.init_hp - 16000) * 0.08) * (aa ? 1.25 : 1.15);
+    if (hasArmMate) {
+      u += (robDef / 3000) * 1.15;
+      if (st.init_hp >= 26000) u += 0.008;
+    }
+    const effEr = (st.init_er + eff.c_er_flat) * (1 + eff.c_er_rate);
+    u += Math.min(0.005, Math.max(0, effEr - 1.3) * 0.005);
   } else if (cid === "1421" && hasRupMate) {
     const panRate = mods.tb_pan_m6 ? 0.24 : 0.18, panCap = mods.tb_pan_m6 ? 720 : 540;
     u += (Math.min(panCap, st.init_atk * panRate) / 2600) * 0.95;
@@ -1812,6 +1874,9 @@ export function calcMemberTeamBuffUtil(m, st, activeMembers, ctx) {
   } else if (cid === "1391") {
     const extraCd = st.init_atk >= 2800 ? Math.min(0.30, Math.floor((st.init_atk - 2800) / 100) * 0.05) : 0;
     u += extraCd * 0.48;
+    if (potOn && st.init_atk >= 2800) {
+      u += Math.min(21, Math.floor((st.init_atk - 2800) / 100) * 3.5) * 0.0012;
+    }
   } else if (cid === "1161" && aa && hasIceFireMate) {
     const cImp = (st.init_imp + eff.c_imp_flat) * (1 + 0.20 + eff.c_imp_pct);
     u += Math.min(0.75, 0.25 + Math.max(0, cImp - 170) / 10 * 0.05) * mods.tb_lighter_elation_mult * 0.52;
@@ -2063,13 +2128,13 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
   });
 
   // Squad Aura 4pc Sets (including custom 4pc team aura sets!)
-  const squadSetBuff = { dmg: 0, cd: 0, atk_pct: 0, ap: 0, res_shred: 0 };
+  const squadSetBuff = { dmg: 0, cd: 0, atk_pct: 0, ap: 0, res_shred: 0, sharp_mult: 0 };
   const seenSquadSets = new Set();
   activeMembers.forEach(m => {
     const fp = m.fourPc;
     const ds = DISC_SETS[fp];
     if (!ds) return;
-    const isTeamSet = ["月光","山大王","静听","雪兔","原始","摇摆"].includes(fp) || !!(ds.customMods?.enabled && ds.customMods?.d4Team);
+    const isTeamSet = ["月光","山大王","赤翼","静听","雪兔","原始","摇摆"].includes(fp) || !!(ds.customMods?.enabled && ds.customMods?.d4Team);
     if (!isTeamSet) return;
 
     const reqRole = ds.roleReq;
@@ -2104,6 +2169,11 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       if (crNow < 0.50) notes.push(`[阈值未满] ${m.ch.n} 携带【山大王4】当前暴击 ${(crNow * 100).toFixed(1)}% < 50%，仅触发 +15% 暴伤（堆满50%暴击可得+30%）`);
       squadSetBuff.cd += kotsCd * u;
     }
+    else if (fp === "赤翼") {
+      const crNow = m.sheet.init_cr + (m.ch.prof?.self_cr || 0) + m.sheet.eff.c_cr;
+      if (crNow < 0.50) notes.push(`[阈值未满] ${m.ch.n} 携带【赤翼夜曲4】当前暴击 ${(crNow * 100).toFixed(1)}% < 50%，未触发自身 +30% 暴伤与 +5% 失衡`);
+      squadSetBuff.sharp_mult += 0.08 * u;
+    }
     else if (fp === "静听") {
       squadSetBuff.dmg += qaSwap.astralDmg * u;
       if (activeMembers.length >= 2 && qaSwap.astralStacks < 2.2) {
@@ -2132,10 +2202,13 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     tb.atk_flat += bangboo?.teamAtkFlat || 0;
     tb.ap += squadSetBuff.ap + (bangboo?.teamAp || 0);
     tb.res_shred += squadSetBuff.res_shred;
+    if (m.ch.wt === "Armorer") tb.sharp_mult += squadSetBuff.sharp_mult;
     if (m.ch.id !== "1091") {
       tb.buildup += anomCtx.icefireUptime * 0.20; // Miyabi Icefire (冰焰): +20% teammate Anomaly Buildup!
     }
     if (m.ch.wt === "Rupture") tb.sheer += bangboo?.teamSheer || 0;
+    if (bangboo?.id === "b_sleepwalker" && m.ch.id === "1601") tb.extra_mult *= 1.04;
+    if (bangboo?.id === "b_pompom" && m.ch.campId === "18") tb.extra_mult *= 1.015;
 
     activeMembers.forEach(src => mergeBuffs(tb, computePairBuff(src, m, ctx, notes)));
     tb.extra_mult *= qaSwap.slotActionMult[i];
@@ -2301,9 +2374,9 @@ export function rankDiscSetsForSlot(slots, targetSlotIdx, env, charMap = CHAR_MA
   const ch = charMap[sl.cid];
   const customSetIds = Object.keys(customDB.discSets || {});
   const candSets = ch.wt === "Support" ? ["月光","静听","摇摆","自由","原始"]
-    : ch.wt === "Stun" ? ["山大王","震星","摇摆","静听","啄木","自由"]
+    : ch.wt === "Stun" ? ["山大王","赤翼","震星","摇摆","静听","啄木","自由"]
     : ch.wt === "Defense" ? ["雪兔","原始","静听","摇摆","灵魂"]
-    : ch.wt === "Armorer" ? ["荆棘","啄木","雷暴","无"]
+    : ch.wt === "Armorer" ? ["星碑","荆棘","炎狱","啄木","雷暴","无"]
     : ch.wt === "Rupture" ? ["云岿","折枝","啄木","极地","炎狱","无"]
     : ch.prof?.anom_split ? ["谶羽","呼啸","囚徒","流光","法厄同","混沌爵士","折枝","獠牙","雷暴","自由"]
     : ["沧浪","啄木","激素","折枝","如影","拂晓","拂晓行纪","河豚","獠牙","炎狱","极地","雷暴","混沌重","无"];
@@ -2398,7 +2471,7 @@ export function computeMindscapeLadder(slots, targetSlotIdx, env, charMap = CHAR
     out.push({
       m,
       isCur: (sl.m ?? 0) === m,
-      isFree: ch.r === "A" || (ch.id === "1551" && m > 0 && m <= 2),
+      isFree: ch.r === "A" || (ch.id === "1551" && m > 0),
       isKeySpike: m > 0 && stepGain >= 0.115,
       teamDps: r.teamDps,
       selfDmg: selfVal,
@@ -2451,7 +2524,7 @@ export function computeNextGoldROI(slots, env, charMap = CHAR_MAP, wepMap = SC_W
       const nextM = curM + 1;
       const nextSlots = slots.map((s, idx) => idx === i ? { ...s, m: nextM } : s);
       const r = simulateTeamV2(nextSlots, env, charMap, wepMap, { skipSoloBaseline: true });
-      const isPelFree = ch.id === "1551" && nextM <= 2;
+      const isPelFree = ch.id === "1551" && nextM <= 6;
       const isStd = NON_LIM_S_CHARS.has(ch.id) && ch.id !== "1551";
       const isZero = ch.r === "A" || isPelFree || isStd;
       cands.push({
@@ -2513,8 +2586,8 @@ export function findViableTeams(anchorCid, ownedSet, env, charMap = CHAR_MAP, we
       if (p.aa?.sameElem && p.eb === anc.eb) sc += 10;
       if (p.aa?.sameCamp && p.campId === anc.campId) sc += 10;
       if (p.id === "1311" || p.id === "1031") sc += 14;
-      if (anc.wt === "Rupture" && (p.id === "1451" || p.id === "1421")) sc += 30;
-      if (anc.wt === "Armorer" && (p.id === "1211" || p.id === "1621" || p.id === "1101")) sc += 30;
+      if (anc.wt === "Rupture" && (p.id === "1451" || p.id === "1421" || p.id === "1391")) sc += 30;
+      if (anc.wt === "Armorer" && (p.id === "1661" || p.id === "1621" || p.id === "1571" || p.id === "1211" || p.id === "1101")) sc += 30;
       if (anc.wt === "Anomaly" && (p.wt === "Anomaly" || p.id === "1411" || p.id === "1511")) sc += 22;
       if (anc.id === "1431" && p.prof?.has_ether_veil) sc += 25;
       if (anc.id === "1631" && p.eb === "Wind") sc += 25;
