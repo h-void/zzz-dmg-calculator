@@ -32,6 +32,7 @@ import {
 import {
   ELEM_ACCENT_HEX,
   getAgentAccentHex,
+  getAgentPortraitStyleAttr,
   getAgentSplashUrl,
   getAgentFullArtUrl,
   getElemAccentHex,
@@ -652,7 +653,7 @@ function renderSnapshotBar(sim: any) {
                   <span class="squad-pill ${artUrl ? "has-art" : ""}" style="--slot-elem:${elemHex};" data-hud-jump="build" title="点击定位配装台 · ${escHtml(m.ch.n)}">
                     ${
                       artUrl
-                        ? `<span class="squad-pill-bg" data-no-i18n="1"><img class="squad-pill-art" src="${escHtml(artUrl)}" alt="" loading="eager" decoding="async" referrerpolicy="no-referrer" ${bustUrl && fullUrl && bustUrl !== fullUrl ? `data-alt-src="${escHtml(fullUrl)}"` : ""} onerror="if(this.dataset.altSrc){this.src=this.dataset.altSrc;this.removeAttribute('data-alt-src');this.classList.add('is-full');}else{this.parentElement.style.display='none';this.closest('.squad-pill').classList.remove('has-art');}"></span>`
+                        ? `<span class="squad-pill-bg" data-no-i18n="1"><img class="squad-pill-art" style="${getAgentPortraitStyleAttr(m.ch.id)}" src="${escHtml(artUrl)}" alt="" loading="eager" decoding="async" referrerpolicy="no-referrer" ${bustUrl && fullUrl && bustUrl !== fullUrl ? `data-alt-src="${escHtml(fullUrl)}"` : ""} onerror="if(this.dataset.altSrc){this.src=this.dataset.altSrc;this.removeAttribute('data-alt-src');this.classList.add('is-full');}else{this.parentElement.style.display='none';this.closest('.squad-pill').classList.remove('has-art');}"></span>`
                         : ""
                     }
                     <span class="squad-pos-tag" data-no-i18n>0${m.slotIdx + 1}</span>
@@ -2561,7 +2562,7 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
       <div class="slot-hero-banner ${fullArtUrl ? "has-art" : ""}">
         ${
           fullArtUrl
-            ? `<div class="slot-portrait-wrap" data-no-i18n="1"><img class="slot-portrait-img" src="${escHtml(fullArtUrl)}" alt="${escHtml(ch.n)}" loading="eager" decoding="async" referrerpolicy="no-referrer" ${splashUrl && splashUrl !== fullArtUrl ? `data-alt-src="${escHtml(splashUrl)}"` : ""} onerror="if(this.dataset.altSrc){this.src=this.dataset.altSrc;this.removeAttribute('data-alt-src');this.classList.add('is-bust');}else{this.parentElement.style.display='none';this.closest('.slot-hero-banner').classList.remove('has-art');}"></div>`
+            ? `<div class="slot-portrait-wrap" data-no-i18n="1"><img class="slot-portrait-img" style="${getAgentPortraitStyleAttr(ch.id)}" src="${escHtml(fullArtUrl)}" alt="${escHtml(ch.n)}" loading="eager" decoding="async" referrerpolicy="no-referrer" ${splashUrl && splashUrl !== fullArtUrl ? `data-alt-src="${escHtml(splashUrl)}"` : ""} onerror="if(this.dataset.altSrc){this.src=this.dataset.altSrc;this.removeAttribute('data-alt-src');this.classList.add('is-bust');}else{this.parentElement.style.display='none';this.closest('.slot-hero-banner').classList.remove('has-art');}"></div>`
             : ""
         }
         <div class="slot-banner-top">

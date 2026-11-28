@@ -1,5 +1,6 @@
 import {
   getAgentFullArtUrl,
+  getAgentPortraitStyleAttr,
   getAgentSplashUrl,
   getElemAccentHex,
   renderDiscVinyl,
@@ -312,7 +313,7 @@ export function renderEnkaPanel(): void {
                 <div class="enka-hero-banner ${fullArtUrl ? "has-art" : ""}">
                   ${
                     fullArtUrl
-                      ? `<div class="enka-portrait-wrap" data-no-i18n="1"><img class="enka-portrait-img" src="${escHtml(fullArtUrl)}" alt="${escHtml(ch.n)}" loading="eager" decoding="async" referrerpolicy="no-referrer" ${splashUrl && splashUrl !== fullArtUrl ? `data-alt-src="${escHtml(splashUrl)}"` : ""} onerror="if(this.dataset.altSrc){this.src=this.dataset.altSrc;this.removeAttribute('data-alt-src');this.classList.add('is-bust');}else{this.parentElement.style.display='none';this.closest('.enka-hero-banner').classList.remove('has-art');}"></div>`
+                      ? `<div class="enka-portrait-wrap" data-no-i18n="1"><img class="enka-portrait-img" style="${getAgentPortraitStyleAttr(rec.cid)}" src="${escHtml(fullArtUrl)}" alt="${escHtml(ch.n)}" loading="eager" decoding="async" referrerpolicy="no-referrer" ${splashUrl && splashUrl !== fullArtUrl ? `data-alt-src="${escHtml(splashUrl)}"` : ""} onerror="if(this.dataset.altSrc){this.src=this.dataset.altSrc;this.removeAttribute('data-alt-src');this.classList.add('is-bust');}else{this.parentElement.style.display='none';this.closest('.enka-hero-banner').classList.remove('has-art');}"></div>`
                       : ""
                   }
                   <div class="enka-banner-top">
