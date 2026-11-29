@@ -111,6 +111,10 @@ export interface WorkbenchAppState {
   manualElemFilter: string;
   manualSearch: string;
   finderAnchor: string;
+  finderPickOpen: boolean;
+  finderSearch: string;
+  finderRoleFilter: string;
+  finderElemFilter: string;
   finderReqAA: boolean;
   finderF2PWep: boolean;
   finderUseVault: boolean;
@@ -152,6 +156,10 @@ export function makeInitialState(): WorkbenchAppState {
     manualElemFilter: "ALL",
     manualSearch: "",
     finderAnchor: "1091",
+    finderPickOpen: false,
+    finderSearch: "",
+    finderRoleFilter: "ALL",
+    finderElemFilter: "ALL",
     finderReqAA: true,
     finderF2PWep: false,
     finderUseVault: true,

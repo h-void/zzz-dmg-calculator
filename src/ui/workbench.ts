@@ -142,6 +142,8 @@ let finderLoading = false;
 let finderElapsedMs = 0;
 let finderCacheKey = "";
 let finderCachedTeams: any[] = [];
+/** One-time document listener that closes the anchor picker on outside click. */
+let finderAnchorOutsideBound = false;
 let physicsDrawerOpen = false;
 const EVAL_WEP_TOP_N = 8;
 let evalWepShowAll = false;
@@ -1247,16 +1249,65 @@ function renderSection01Picker() {
 
     const found = finderCachedTeams;
 
+    // Anchor picker: the native <select> was replaced with a searchable,
+    // filterable list (same UX as the manual roster in the previous tab).
+    const anchorChar = appStore.state.finderAnchor !== "ANY" ? CHAR_MAP[appStore.state.finderAnchor] : undefined;
+    const anchorLabel = anchorChar ? `[${anchorChar.r}·${anchorChar.p}] ${anchorChar.n}` : "不限主C · 全局搜最强队";
+    const pickOpen = Boolean(appStore.state.finderPickOpen);
+    const pickSearch = appStore.state.finderSearch || "";
+    const pickRole = appStore.state.finderRoleFilter || "ALL";
+    const pickElem = appStore.state.finderElemFilter || "ALL";
+    const pickQuery = pickSearch.trim().toLowerCase();
+    const anchorOptions = SC_CHARS.filter((c) => {
+      if (pickRole !== "ALL" && c.wt !== pickRole) return false;
+      if (pickElem !== "ALL" && c.eb !== pickElem) return false;
+      if (!pickQuery) return true;
+      return `${c.n} ${c.e} ${c.p} ${c.eb} ${c.r} ${c.camp}`.toLowerCase().includes(pickQuery);
+    });
+
     inner = `
       <div class="subbox" style="margin-bottom:10px;">
         <div class="row" style="gap:10px;justify-content:space-between;">
           <div class="row" style="gap:8px;">
-            <label style="font-size:12px;font-weight:700;">指定核心角色:
-              <select id="finderAnchorSel" style="width:180px;margin-left:4px;">
-                <option value="ANY" ${appStore.state.finderAnchor === "ANY" ? "selected" : ""}>不限主C (全局搜最强队)</option>
-                ${SC_CHARS.map(c => `<option value="${escHtml(c.id)}" ${appStore.state.finderAnchor === c.id ? "selected" : ""}>[${c.r}·${c.p}] ${escHtml(c.n)}</option>`).join("")}
-              </select>
-            </label>
+            <span style="font-size:12px;font-weight:700;">指定核心角色:</span>
+            <div class="anchor-picker ${pickOpen ? "open" : ""}" id="finderAnchorPicker">
+              <button type="button" class="anchor-trigger" id="finderAnchorBtn"
+                      aria-haspopup="listbox" aria-expanded="${pickOpen}" title="指定核心角色">
+                <span class="anchor-trigger-tag">核心</span>
+                <span class="anchor-trigger-label">${escHtml(anchorLabel)}</span>
+                <span class="anchor-trigger-caret" aria-hidden="true">▾</span>
+              </button>
+              <div class="anchor-panel" id="finderAnchorPanel">
+                <div class="anchor-panel-search">
+                  <input type="text" id="finderPickSearch" value="${escHtml(pickSearch)}"
+                         placeholder="搜索姓名 / 阵营 / 职业…" autocomplete="off">
+                  <button type="button" class="pill ${appStore.state.finderAnchor === "ANY" ? "active" : ""}" data-pick-anchor="ANY">不限主C</button>
+                </div>
+                <div class="pill-bar">
+                  <button type="button" class="pill ${pickRole === "ALL" ? "active" : ""}" data-anchor-role="ALL">全职业</button>
+                  ${ALL_SPECIALTIES.map(x => `<button type="button" class="pill ${pickRole === x.wt ? "active" : ""}" data-anchor-role="${escHtml(x.wt)}">${escHtml(x.zh)}</button>`).join("")}
+                </div>
+                <div class="pill-bar">
+                  <button type="button" class="pill ${pickElem === "ALL" ? "active" : ""}" data-anchor-elem="ALL">全属性</button>
+                  ${ALL_ELEMENTS.map(x => `<button type="button" class="pill ${pickElem === x.eb ? "active" : ""}" data-anchor-elem="${escHtml(x.eb)}">${escHtml(x.zh)}</button>`).join("")}
+                </div>
+                <div class="anchor-list" role="listbox" aria-label="核心角色列表">
+                  ${anchorOptions.length
+                    ? anchorOptions.map(c => `
+                      <button type="button" class="anchor-opt ${appStore.state.finderAnchor === c.id ? "active" : ""}"
+                              data-pick-anchor="${escHtml(c.id)}" role="option" aria-selected="${appStore.state.finderAnchor === c.id}">
+                        ${renderAgentAvatar(c.id, c.n, c.eb, "av-2xs")}
+                        <span class="anchor-opt-name"><span class="roster-rank rank-${c.r}" data-no-i18n>${c.r}</span> ${escHtml(c.n)}</span>
+                        <span class="anchor-opt-meta">${escHtml(c.e)}·${escHtml(c.p)}</span>
+                      </button>`).join("")
+                    : `<div class="muted anchor-empty">没有匹配的角色，试试清空搜索或切换筛选。</div>`}
+                </div>
+                <div class="anchor-panel-foot">
+                  <span class="muted">共 ${anchorOptions.length} / ${SC_CHARS.length} 名</span>
+                  <button type="button" class="btn" id="finderPickClose">关闭</button>
+                </div>
+              </div>
+            </div>
             <label style="font-size:12px;">限定金预算上限:
               <select id="finderGoldSel" style="width:120px;margin-left:4px;">
                 ${[[2, "平民 <=2金"], [4, "主流 <=4金"], [6, "毕业 <=6金"], [99, "不限金数"]].map(([v, t]) => `<option value="${v}" ${appStore.state.finderMaxGold === v ? "selected" : ""}>${t}</option>`).join("")}
@@ -1462,7 +1513,67 @@ function renderSection01Picker() {
     rerenderPickerStable(anchorEl, "#sec01Body");
   };
 
-  document.getElementById("finderAnchorSel")?.addEventListener("change", (e: any) => { appStore.state.finderAnchor = e.target.value; rerunFinder(e.target); });
+  const finderAnchorBtn = document.getElementById("finderAnchorBtn");
+  finderAnchorBtn?.addEventListener("click", (e: any) => {
+    appStore.state.finderPickOpen = !appStore.state.finderPickOpen;
+    rerenderPickerStable(e.currentTarget, "#finderAnchorBtn");
+    if (appStore.state.finderPickOpen) {
+      const si = document.getElementById("finderPickSearch") as HTMLInputElement | null;
+      si?.focus({ preventScroll: true });
+    }
+  });
+
+  const finderPickSearchEl = document.getElementById("finderPickSearch") as HTMLInputElement | null;
+  if (finderPickSearchEl) {
+    finderPickSearchEl.addEventListener("input", (e: any) => {
+      appStore.state.finderSearch = e.target.value;
+      rerenderPickerStable(e.currentTarget, "#finderPickSearch");
+      const ni = document.getElementById("finderPickSearch") as HTMLInputElement | null;
+      if (ni) {
+        ni.focus({ preventScroll: true });
+        ni.setSelectionRange(ni.value.length, ni.value.length);
+      }
+    });
+    finderPickSearchEl.addEventListener("keydown", (e: any) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        appStore.state.finderPickOpen = false;
+        rerenderPickerStable(null, "#finderAnchorBtn");
+      }
+    });
+  }
+
+  wrap.querySelectorAll<any>("[data-anchor-role]").forEach(b => b.addEventListener("click", () => {
+    appStore.state.finderRoleFilter = b.dataset.anchorRole;
+    rerenderPickerStable(b, `[data-anchor-role="${b.dataset.anchorRole}"]`);
+  }));
+  wrap.querySelectorAll<any>("[data-anchor-elem]").forEach(b => b.addEventListener("click", () => {
+    appStore.state.finderElemFilter = b.dataset.anchorElem;
+    rerenderPickerStable(b, `[data-anchor-elem="${b.dataset.anchorElem}"]`);
+  }));
+  wrap.querySelectorAll<any>("[data-pick-anchor]").forEach(b => b.addEventListener("click", (e: any) => {
+    appStore.state.finderAnchor = b.dataset.pickAnchor;
+    appStore.state.finderPickOpen = false;
+    saveWorkspaceToStorage();
+    rerunFinder(e.currentTarget);
+  }));
+  document.getElementById("finderPickClose")?.addEventListener("click", (e: any) => {
+    appStore.state.finderPickOpen = false;
+    rerenderPickerStable(e.currentTarget, "#finderAnchorBtn");
+  });
+
+  // Close the picker when clicking anywhere outside it (bound once per session).
+  if (!finderAnchorOutsideBound) {
+    finderAnchorOutsideBound = true;
+    document.addEventListener("pointerdown", (ev: any) => {
+      if (!appStore.state.finderPickOpen) return;
+      const picker = document.getElementById("finderAnchorPicker");
+      if (!picker || picker.contains(ev.target)) return;
+      appStore.state.finderPickOpen = false;
+      picker.classList.remove("open");
+      document.getElementById("finderAnchorBtn")?.setAttribute("aria-expanded", "false");
+    }, true);
+  }
   document.getElementById("finderGoldSel")?.addEventListener("change", (e: any) => { appStore.state.finderMaxGold = Number(e.target.value); rerunFinder(e.target); });
   document.getElementById("finderReqAAChk")?.addEventListener("change", (e: any) => { appStore.state.finderReqAA = e.target.checked; rerunFinder(e.target); });
   document.getElementById("finderF2PWepChk")?.addEventListener("change", (e: any) => { appStore.state.finderF2PWep = e.target.checked; rerunFinder(e.target); });
