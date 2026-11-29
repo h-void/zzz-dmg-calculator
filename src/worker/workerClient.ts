@@ -123,3 +123,31 @@ export function runWorkerOptimizeSlotFromPool(
     w.postMessage(req);
   });
 }
+
+export function runWorkerOptimizeTeamDiscsGlobal(
+  slots: Array<SlotConfig | null>,
+  env: EnvConfig
+): Promise<{ result: import("../types").GlobalDiscOptResult; elapsedMs: number }> {
+  const w = getWorker();
+  if (!w) {
+    return Promise.reject(new Error("当前环境不支持 Web Worker"));
+  }
+  const id = seqId++;
+  const req: WorkerRequest = {
+    id,
+    type: "OPTIMIZE_TEAM_DISCS_GLOBAL",
+    payload: {
+      slots,
+      env,
+      chars: CHAR_MAP,
+      weps: SC_WEPS,
+      discSets: DISC_SETS,
+      bangboos: BANGBOO_MAP,
+      stageBuffs: STAGE_BUFFS
+    }
+  };
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    w.postMessage(req);
+  });
+}
