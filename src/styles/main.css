@@ -3783,6 +3783,7 @@ html.light .disc-opt-close:hover {
 .anchor-opt.active { border-color: var(--primary); background: var(--primary-soft); }
 .anchor-opt-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 700; }
 .anchor-opt-meta { flex: 0 0 auto; font-size: 10.5px; color: var(--muted-foreground); white-space: nowrap; }
+.anchor-opt[hidden] { display: none; }
 .anchor-empty { grid-column: 1 / -1; padding: 10px 4px; font-size: 12px; }
 .anchor-panel-foot {
   display: flex;

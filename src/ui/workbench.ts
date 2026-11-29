@@ -1257,13 +1257,6 @@ function renderSection01Picker() {
     const pickSearch = appStore.state.finderSearch || "";
     const pickRole = appStore.state.finderRoleFilter || "ALL";
     const pickElem = appStore.state.finderElemFilter || "ALL";
-    const pickQuery = pickSearch.trim().toLowerCase();
-    const anchorOptions = SC_CHARS.filter((c) => {
-      if (pickRole !== "ALL" && c.wt !== pickRole) return false;
-      if (pickElem !== "ALL" && c.eb !== pickElem) return false;
-      if (!pickQuery) return true;
-      return `${c.n} ${c.e} ${c.p} ${c.eb} ${c.r} ${c.camp}`.toLowerCase().includes(pickQuery);
-    });
 
     inner = `
       <div class="subbox" style="margin-bottom:10px;">
@@ -1291,19 +1284,20 @@ function renderSection01Picker() {
                   <button type="button" class="pill ${pickElem === "ALL" ? "active" : ""}" data-anchor-elem="ALL">全属性</button>
                   ${ALL_ELEMENTS.map(x => `<button type="button" class="pill ${pickElem === x.eb ? "active" : ""}" data-anchor-elem="${escHtml(x.eb)}">${escHtml(x.zh)}</button>`).join("")}
                 </div>
-                <div class="anchor-list" role="listbox" aria-label="核心角色列表">
-                  ${anchorOptions.length
-                    ? anchorOptions.map(c => `
+                <div class="anchor-list" id="finderAnchorList" role="listbox" aria-label="核心角色列表">
+                  ${SC_CHARS.map(c => `
                       <button type="button" class="anchor-opt ${appStore.state.finderAnchor === c.id ? "active" : ""}"
-                              data-pick-anchor="${escHtml(c.id)}" role="option" aria-selected="${appStore.state.finderAnchor === c.id}">
+                              data-pick-anchor="${escHtml(c.id)}" role="option" aria-selected="${appStore.state.finderAnchor === c.id}"
+                              data-role="${escHtml(c.wt)}" data-elem="${escHtml(c.eb)}"
+                              data-search="${escHtml(`${c.n} ${c.e} ${c.p} ${c.eb} ${c.r} ${c.camp}`.toLowerCase())}">
                         ${renderAgentAvatar(c.id, c.n, c.eb, "av-2xs")}
                         <span class="anchor-opt-name"><span class="roster-rank rank-${c.r}" data-no-i18n>${c.r}</span> ${escHtml(c.n)}</span>
                         <span class="anchor-opt-meta">${escHtml(c.e)}·${escHtml(c.p)}</span>
-                      </button>`).join("")
-                    : `<div class="muted anchor-empty">没有匹配的角色，试试清空搜索或切换筛选。</div>`}
+                      </button>`).join("")}
+                  <div class="muted anchor-empty" id="finderAnchorEmpty" hidden>没有匹配的角色，试试清空搜索或切换筛选。</div>
                 </div>
                 <div class="anchor-panel-foot">
-                  <span class="muted">共 ${anchorOptions.length} / ${SC_CHARS.length} 名</span>
+                  <span class="muted" id="finderAnchorCount">共 ${SC_CHARS.length} / ${SC_CHARS.length} 名</span>
                   <button type="button" class="btn" id="finderPickClose">关闭</button>
                 </div>
               </div>
@@ -1523,19 +1517,47 @@ function renderSection01Picker() {
     }
   });
 
+  const anchorListEl = document.getElementById("finderAnchorList");
+  const anchorCountEl = document.getElementById("finderAnchorCount");
+  const anchorEmptyEl = document.getElementById("finderAnchorEmpty");
+
+  // Filtering happens in the DOM instead of re-rendering the section: rebuilding
+  // the <input> on every keystroke aborts IME composition, which makes Chinese /
+  // Japanese input impossible.
+  const applyAnchorFilter = () => {
+    if (!anchorListEl) return;
+    const q = (appStore.state.finderSearch || "").trim().toLowerCase();
+    const role = appStore.state.finderRoleFilter || "ALL";
+    const elem = appStore.state.finderElemFilter || "ALL";
+    let shown = 0;
+    anchorListEl.querySelectorAll<HTMLElement>(".anchor-opt").forEach((el) => {
+      const ok =
+        (role === "ALL" || el.dataset.role === role) &&
+        (elem === "ALL" || el.dataset.elem === elem) &&
+        (!q || (el.dataset.search || "").includes(q));
+      el.hidden = !ok;
+      if (ok) shown += 1;
+    });
+    if (anchorCountEl) anchorCountEl.textContent = `共 ${shown} / ${SC_CHARS.length} 名`;
+    if (anchorEmptyEl) anchorEmptyEl.hidden = shown > 0;
+  };
+  applyAnchorFilter();
+
   const finderPickSearchEl = document.getElementById("finderPickSearch") as HTMLInputElement | null;
   if (finderPickSearchEl) {
+    let imeComposing = false;
+    finderPickSearchEl.addEventListener("compositionstart", () => { imeComposing = true; });
+    finderPickSearchEl.addEventListener("compositionend", (e: any) => {
+      imeComposing = false;
+      appStore.state.finderSearch = e.target.value;
+      applyAnchorFilter();
+    });
     finderPickSearchEl.addEventListener("input", (e: any) => {
       appStore.state.finderSearch = e.target.value;
-      rerenderPickerStable(e.currentTarget, "#finderPickSearch");
-      const ni = document.getElementById("finderPickSearch") as HTMLInputElement | null;
-      if (ni) {
-        ni.focus({ preventScroll: true });
-        ni.setSelectionRange(ni.value.length, ni.value.length);
-      }
+      if (!imeComposing) applyAnchorFilter();
     });
     finderPickSearchEl.addEventListener("keydown", (e: any) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !imeComposing) {
         e.preventDefault();
         appStore.state.finderPickOpen = false;
         rerenderPickerStable(null, "#finderAnchorBtn");
@@ -1545,11 +1567,13 @@ function renderSection01Picker() {
 
   wrap.querySelectorAll<any>("[data-anchor-role]").forEach(b => b.addEventListener("click", () => {
     appStore.state.finderRoleFilter = b.dataset.anchorRole;
-    rerenderPickerStable(b, `[data-anchor-role="${b.dataset.anchorRole}"]`);
+    wrap.querySelectorAll<any>("[data-anchor-role]").forEach(x => x.classList.toggle("active", x === b));
+    applyAnchorFilter();
   }));
   wrap.querySelectorAll<any>("[data-anchor-elem]").forEach(b => b.addEventListener("click", () => {
     appStore.state.finderElemFilter = b.dataset.anchorElem;
-    rerenderPickerStable(b, `[data-anchor-elem="${b.dataset.anchorElem}"]`);
+    wrap.querySelectorAll<any>("[data-anchor-elem]").forEach(x => x.classList.toggle("active", x === b));
+    applyAnchorFilter();
   }));
   wrap.querySelectorAll<any>("[data-pick-anchor]").forEach(b => b.addEventListener("click", (e: any) => {
     appStore.state.finderAnchor = b.dataset.pickAnchor;
