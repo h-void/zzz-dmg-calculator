@@ -142,7 +142,9 @@ let finderLoading = false;
 let finderElapsedMs = 0;
 let finderCacheKey = "";
 let finderCachedTeams: any[] = [];
-/** One-time document listener that closes the anchor picker on outside click. */
+/** Ephemeral open state for the finder anchor picker popover (not persisted). */
+let finderPickOpen = false;
+/** One-time document listeners that close the anchor picker on outside click or Escape. */
 let finderAnchorOutsideBound = false;
 /** True while a browser IME composition is active anywhere on the page. */
 let imeComposing = false;
@@ -1068,9 +1070,117 @@ function renderQuickPresetRibbon() {
 // ============================================================================
 // Section 01: Team Builder, Universal Shells, Box Finder & Mechanics Guide
 // ============================================================================
+function buildRosterSearchMeta(c: any, lang: LangCode): { name: string; search: string } {
+  const zhName = c.n || "";
+  const zhCamp = c.camp || "";
+  const zhSpec = c.p || "";
+  const zhElem = c.e || "";
+  const names = [zhName];
+  const parts = [zhName, zhCamp, zhSpec, zhElem, c.eb || "", c.wt || "", c.r || ""];
+  if (lang !== "zh") {
+    const locName = translateText(zhName, lang);
+    const locCamp = zhCamp ? translateText(zhCamp, lang) : "";
+    const locSpec = translateText(zhSpec, lang);
+    const locElem = translateText(zhElem, lang);
+    if (locName && locName !== zhName) names.push(locName);
+    if (locCamp && locCamp !== zhCamp) parts.push(locCamp);
+    if (locSpec && locSpec !== zhSpec) parts.push(locSpec);
+    if (locElem && locElem !== zhElem) parts.push(locElem);
+  }
+  return {
+    name: names.join("|").toLowerCase(),
+    search: parts.join(" ").toLowerCase()
+  };
+}
+
+function filterRosterNodes(
+  container: HTMLElement | null,
+  itemSelector: string,
+  query: string,
+  role: string,
+  elem: string
+): number {
+  if (!container) return 0;
+  const q = (query || "").trim().toLowerCase();
+  const items = Array.from(container.querySelectorAll<HTMLElement>(itemSelector));
+  let shown = 0;
+  items.forEach((el, idx) => {
+    const allowed =
+      (role === "ALL" || el.dataset.role === role) &&
+      (elem === "ALL" || el.dataset.elem === elem);
+    // Rank name prefix > name substring > camp / specialty / element without
+    // hiding secondary hits (so e.g. searching "火" keeps all Fire agents visible
+    // and combined role/elem filters never yield false empty results).
+    let score = 0;
+    if (allowed && q) {
+      const names = (el.dataset.name || "").split("|");
+      const rest = el.dataset.search || "";
+      if (names.some((n) => n.startsWith(q))) score = 0;
+      else if (names.some((n) => n.includes(q))) score = 1;
+      else if (rest.includes(q)) score = 2;
+      else score = -1;
+    }
+    const ok = allowed && score >= 0;
+    el.hidden = !ok;
+    if (ok) {
+      el.style.order = String(score * 1000 + idx);
+      shown += 1;
+    }
+  });
+  return shown;
+}
+
+function renderFinderResultsHtml(found: any[], loading: boolean): string {
+  if (found.length === 0) {
+    return `<div class="muted" style="padding:12px;">${loading ? "Web Worker 正在后台高速推演全部可行三人配队与合轴化学反应..." : "当前 Box 与筛选条件下未找到满足要求的三人编队，请放宽金数限制或勾选更多角色。"}</div>`;
+  }
+  return found
+    .map((item, idx) => {
+      const trioAvs = (item.slots || [])
+        .map((s: any) => {
+          const fc = CHAR_MAP[s.cid];
+          return fc ? `<span class="preset-member-chip">${renderAgentAvatar(fc.id, fc.n, fc.eb, "av-2xs")}<span>${escHtml(fc.n)}</span></span>` : "";
+        })
+        .join("");
+      return `
+        <div class="preset-card" data-load-found="${idx}">
+          <div class="row" style="justify-content:space-between;">
+            <span class="badge b-ok">TOP ${idx + 1} · 额外能力 ${item.aaLitCount}/3</span>
+            <span class="badge">${item.limGold}限定金</span>
+          </div>
+          <div class="preset-title">${escHtml(item.names)}</div>
+          <div class="preset-trio">${trioAvs}</div>
+          <div class="mono" style="font-size:12px;font-weight:700;color:var(--primary);">预估主指标: ${fmtNum(item.teamDps)} (轴长 ${item.cycleSec.toFixed(1)}s)</div>
+          <div class="muted" style="font-size:11px;margin-top:4px;">分摊: ${item.shares.map((s: any) => `${s.n} ${Math.round(s.pct * 100)}%`).join(" / ")}</div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function bindFinderLoadCards(container: ParentNode, wrap: HTMLElement): void {
+  container.querySelectorAll<HTMLElement>("[data-load-found]").forEach((card) => {
+    card.addEventListener("click", () => {
+      const item = (wrap as any)._foundCache?.[Number(card.dataset.loadFound)];
+      if (!item) return;
+      appStore.state.slots = item.slots.map((s: any) => {
+        const vaultRec = appStore.state.finderUseVault ? enkaVault.agents[s.cid] : null;
+        if (vaultRec) {
+          const syncedSlot = syncedRecordToSlotConfig(vaultRec, makeDefaultSlot);
+          if (syncedSlot) return syncedSlot;
+        }
+        return makeDefaultSlot(s.cid, s.m, s.wid, s.ref, s.fourPc);
+      });
+      ensureTimelineInitialized(true);
+      refreshAllUI();
+    });
+  });
+}
+
 function renderSection01Picker() {
   const wrap = document.getElementById("sec01Body");
   if (!wrap) return;
+  const curLang: LangCode = appStore.state.lang || "zh";
 
   const tabs = [
     { id: "presets", label: `热门与自定义公式配队 (${PRESET_TEAMS.length})` },
@@ -1168,11 +1278,12 @@ function renderSection01Picker() {
         ${chars.map(c => {
           const inTeamIdx = appStore.state.slots.findIndex(s => s?.cid === c.id);
           const isMod = !!customDB.chars[c.id];
+          const sm = buildRosterSearchMeta(c, curLang);
           return `
             <button class="roster-chip ${activeCids.has(c.id) ? "in-team" : ""}" data-pick-roster="${escHtml(c.id)}"
                     data-role="${escHtml(c.wt)}" data-elem="${escHtml(c.eb)}"
-                    data-name="${escHtml(c.n.toLowerCase())}"
-                    data-search="${escHtml(`${c.n} ${c.camp || ""} ${c.p} ${c.e} ${c.eb} ${c.r}`.toLowerCase())}">
+                    data-name="${escHtml(sm.name)}"
+                    data-search="${escHtml(sm.search)}">
               ${renderAgentAvatar(c.id, c.n, c.eb, "av-sm")}
               <span class="roster-name"><span class="roster-rank rank-${c.r}" data-no-i18n>${c.r}</span> ${escHtml(c.n)}</span>
               <span class="roster-meta">${c.e}·${c.p}</span>
@@ -1215,10 +1326,37 @@ function renderSection01Picker() {
       const refreshFinderDone = () => {
         if (appStore.state.pickerTab !== "finder") return;
         const secWrap = document.getElementById("sec01Body");
+        if (!secWrap) return;
+        const lang: LangCode = appStore.state.lang || "zh";
+        const gridEl = document.getElementById("finderResultsGrid");
+        const statusEl = document.getElementById("finderStatusBadge");
+        // Update only the status badge and results grid in place so an open
+        // anchor picker, active IME composition, or expanded Box checklist is
+        // never disrupted when the background Worker resolves.
+        if (gridEl) {
+          runWithPreservedScroll(
+            () => {
+              (secWrap as any)._foundCache = finderCachedTeams;
+              if (statusEl) {
+                statusEl.textContent = finderLoading ? "Worker 后台搜队中..." : `Worker 耗时 ${finderElapsedMs} ms`;
+                if (lang !== "zh") localizeDOM(statusEl, lang);
+              }
+              gridEl.innerHTML = renderFinderResultsHtml(finderCachedTeams, finderLoading);
+              if (lang !== "zh") localizeDOM(gridEl, lang);
+              bindFinderLoadCards(gridEl, secWrap);
+            },
+            { lockEls: [secWrap] }
+          );
+          return;
+        }
+        if (imeComposing) {
+          imeDeferredPickerRerender = refreshFinderDone;
+          return;
+        }
         runWithPreservedScroll(
           () => {
             renderSection01Picker();
-            if (secWrap) localizeDOM(secWrap, appStore.state.lang || "zh");
+            localizeDOM(secWrap, lang);
           },
           { lockEls: [secWrap] }
         );
@@ -1254,7 +1392,7 @@ function renderSection01Picker() {
     // filterable list (same UX as the manual roster in the previous tab).
     const anchorChar = appStore.state.finderAnchor !== "ANY" ? CHAR_MAP[appStore.state.finderAnchor] : undefined;
     const anchorLabel = anchorChar ? `[${anchorChar.r}·${anchorChar.p}] ${anchorChar.n}` : "不限主C · 全局搜最强队";
-    const pickOpen = Boolean(appStore.state.finderPickOpen);
+    const pickOpen = finderPickOpen;
     const pickSearch = appStore.state.finderSearch || "";
     const pickRole = appStore.state.finderRoleFilter || "ALL";
     const pickElem = appStore.state.finderElemFilter || "ALL";
@@ -1286,16 +1424,19 @@ function renderSection01Picker() {
                   ${ALL_ELEMENTS.map(x => `<button type="button" class="pill ${pickElem === x.eb ? "active" : ""}" data-anchor-elem="${escHtml(x.eb)}">${escHtml(x.zh)}</button>`).join("")}
                 </div>
                 <div class="anchor-list" id="finderAnchorList" role="listbox" aria-label="核心角色列表">
-                  ${SC_CHARS.map(c => `
+                  ${SC_CHARS.map(c => {
+                    const sm = buildRosterSearchMeta(c, curLang);
+                    return `
                       <button type="button" class="anchor-opt ${appStore.state.finderAnchor === c.id ? "active" : ""}"
                               data-pick-anchor="${escHtml(c.id)}" role="option" aria-selected="${appStore.state.finderAnchor === c.id}"
                               data-role="${escHtml(c.wt)}" data-elem="${escHtml(c.eb)}"
-                              data-name="${escHtml(c.n.toLowerCase())}"
-                              data-search="${escHtml(`${c.n} ${c.e} ${c.p} ${c.eb} ${c.r} ${c.camp}`.toLowerCase())}">
+                              data-name="${escHtml(sm.name)}"
+                              data-search="${escHtml(sm.search)}">
                         ${renderAgentAvatar(c.id, c.n, c.eb, "av-2xs")}
                         <span class="anchor-opt-name"><span class="roster-rank rank-${c.r}" data-no-i18n>${c.r}</span> ${escHtml(c.n)}</span>
                         <span class="anchor-opt-meta">${escHtml(c.e)}·${escHtml(c.p)}</span>
-                      </button>`).join("")}
+                      </button>`;
+                  }).join("")}
                   <div class="muted anchor-empty" id="finderAnchorEmpty" hidden>没有匹配的角色，试试清空搜索或切换筛选。</div>
                 </div>
                 <div class="anchor-panel-foot">
@@ -1317,7 +1458,7 @@ function renderSection01Picker() {
             </label>
           </div>
           <div class="row" style="gap:6px;">
-            <span class="badge b-info mono">${finderLoading ? "Worker 后台搜队中..." : `Worker 耗时 ${finderElapsedMs} ms`}</span>
+            <span class="badge b-info mono" id="finderStatusBadge">${finderLoading ? "Worker 后台搜队中..." : `Worker 耗时 ${finderElapsedMs} ms`}</span>
             ${vaultAgentCount >= 3 ? `<button class="btn" id="boxVaultOnlyBtn">仅选练度柜角色</button>` : ""}
             <button class="btn" id="boxAllBtn">Box全选</button>
             <button class="btn" id="boxF2PBtn">仅A级+常驻S+佩佩</button>
@@ -1336,27 +1477,8 @@ function renderSection01Picker() {
         </details>
       </div>
 
-      <div class="preset-grid">
-        ${found.length > 0 ? found.map((item, idx) => {
-          const trioAvs = (item.slots || [])
-            .map((s: any) => {
-              const fc = CHAR_MAP[s.cid];
-              return fc ? `<span class="preset-member-chip">${renderAgentAvatar(fc.id, fc.n, fc.eb, "av-2xs")}<span>${escHtml(fc.n)}</span></span>` : "";
-            })
-            .join("");
-          return `
-          <div class="preset-card" data-load-found="${idx}">
-            <div class="row" style="justify-content:space-between;">
-              <span class="badge b-ok">TOP ${idx + 1} · 额外能力 ${item.aaLitCount}/3</span>
-              <span class="badge">${item.limGold}限定金</span>
-            </div>
-            <div class="preset-title">${escHtml(item.names)}</div>
-            <div class="preset-trio">${trioAvs}</div>
-            <div class="mono" style="font-size:12px;font-weight:700;color:var(--primary);">预估主指标: ${fmtNum(item.teamDps)} (轴长 ${item.cycleSec.toFixed(1)}s)</div>
-            <div class="muted" style="font-size:11px;margin-top:4px;">分摊: ${item.shares.map(s => `${s.n} ${Math.round(s.pct * 100)}%`).join(" / ")}</div>
-          </div>
-        `;
-        }).join("") : `<div class="muted" style="padding:12px;">${finderLoading ? "Web Worker 正在后台高速推演全部可行三人配队与合轴化学反应..." : "当前 Box 与筛选条件下未找到满足要求的三人编队，请放宽金数限制或勾选更多角色。"}</div>`}
+      <div class="preset-grid" id="finderResultsGrid">
+        ${renderFinderResultsHtml(found, finderLoading)}
       </div>
     `;
     (wrap as any)._foundCache = found;
@@ -1410,19 +1532,22 @@ function renderSection01Picker() {
 
   if (!imeGuardBound && typeof document !== "undefined") {
     imeGuardBound = true;
-    document.addEventListener("compositionstart", () => { imeComposing = true; }, true);
-    document.addEventListener("compositionend", () => {
+    const flushDeferredImeRerender = () => {
       imeComposing = false;
       const fn = imeDeferredPickerRerender;
       imeDeferredPickerRerender = null;
       // Defer one tick: per-input composition handlers must update the stored
       // query first, otherwise the rerender would use the pre-commit text.
       if (fn) setTimeout(fn, 0);
-    }, true);
+    };
+    document.addEventListener("compositionstart", () => { imeComposing = true; }, true);
+    document.addEventListener("compositionend", flushDeferredImeRerender, true);
+    document.addEventListener("compositioncancel", flushDeferredImeRerender, true);
   }
 
   wrap.querySelectorAll<any>("[data-ptab]").forEach(btn => {
     btn.addEventListener("click", () => {
+      finderPickOpen = false;
       appStore.state.pickerTab = btn.dataset.ptab;
       rerenderPickerStable(btn, `[data-ptab="${btn.dataset.ptab}"]`);
     });
@@ -1497,36 +1622,13 @@ function renderSection01Picker() {
 
   const manualGrid = document.getElementById("manualRosterGrid");
   const applyManualFilter = () => {
-    if (!manualGrid) return;
-    const q = (appStore.state.manualSearch || "").trim().toLowerCase();
-    const role = appStore.state.manualRoleFilter || "ALL";
-    const elem = appStore.state.manualElemFilter || "ALL";
-    const chips = Array.from(manualGrid.querySelectorAll<HTMLElement>(".roster-chip"));
-    const scored = chips.map((el, idx) => {
-      let score = 0;
-      if (q) {
-        const name = (el.dataset.name || "").toLowerCase();
-        const rest = el.dataset.search || "";
-        if (name.startsWith(q)) score = 0;
-        else if (name.includes(q)) score = 1;
-        else if (rest.includes(q)) score = 2;
-        else score = -1;
-      }
-      return {
-        el,
-        idx,
-        score,
-        allowed:
-          (role === "ALL" || el.dataset.role === role) &&
-          (elem === "ALL" || el.dataset.elem === elem),
-      };
-    });
-    const hasNameHit = scored.some((x) => x.score === 0 || x.score === 1);
-    scored.forEach((x) => {
-      const ok = x.allowed && x.score >= 0 && (!hasNameHit || x.score <= 1);
-      x.el.hidden = !ok;
-      if (ok) x.el.style.order = String(x.score * 1000 + x.idx);
-    });
+    filterRosterNodes(
+      manualGrid,
+      ".roster-chip",
+      appStore.state.manualSearch || "",
+      appStore.state.manualRoleFilter || "ALL",
+      appStore.state.manualElemFilter || "ALL"
+    );
   };
   applyManualFilter();
 
@@ -1567,19 +1669,28 @@ function renderSection01Picker() {
     });
   });
 
-  const rerunFinder = (anchorEl?: HTMLElement | null) => {
+  const rerunFinder = (anchorEl?: HTMLElement | null, anchorSelector = "#sec01Body") => {
     finderLoading = false;
-    rerenderPickerStable(anchorEl, "#sec01Body");
+    rerenderPickerStable(anchorEl, anchorSelector);
+  };
+
+  const setAnchorPickerOpen = (open: boolean, restoreBtnFocus = false) => {
+    finderPickOpen = open;
+    const picker = document.getElementById("finderAnchorPicker");
+    const btn = document.getElementById("finderAnchorBtn") as HTMLButtonElement | null;
+    picker?.classList.toggle("open", open);
+    btn?.setAttribute("aria-expanded", String(open));
+    if (open) {
+      const si = document.getElementById("finderPickSearch") as HTMLInputElement | null;
+      si?.focus({ preventScroll: true });
+    } else if (restoreBtnFocus) {
+      btn?.focus({ preventScroll: true });
+    }
   };
 
   const finderAnchorBtn = document.getElementById("finderAnchorBtn");
-  finderAnchorBtn?.addEventListener("click", (e: any) => {
-    appStore.state.finderPickOpen = !appStore.state.finderPickOpen;
-    rerenderPickerStable(e.currentTarget, "#finderAnchorBtn");
-    if (appStore.state.finderPickOpen) {
-      const si = document.getElementById("finderPickSearch") as HTMLInputElement | null;
-      si?.focus({ preventScroll: true });
-    }
+  finderAnchorBtn?.addEventListener("click", () => {
+    setAnchorPickerOpen(!finderPickOpen);
   });
 
   const anchorListEl = document.getElementById("finderAnchorList");
@@ -1591,66 +1702,32 @@ function renderSection01Picker() {
   // Japanese input impossible.
   const applyAnchorFilter = () => {
     if (!anchorListEl) return;
-    const q = (appStore.state.finderSearch || "").trim().toLowerCase();
-    const role = appStore.state.finderRoleFilter || "ALL";
-    const elem = appStore.state.finderElemFilter || "ALL";
-    const opts = Array.from(anchorListEl.querySelectorAll<HTMLElement>(".anchor-opt"));
-    // Relevance: name prefix > name contains > camp / specialty / element.
-    // When the query hits a character name, camp-only hits are dropped so a
-    // search like "维" does not also return every member of 维多利亚家政.
-    const scored = opts.map((el, idx) => {
-      let score = 0;
-      if (q) {
-        const name = (el.dataset.name || "").toLowerCase();
-        const rest = el.dataset.search || "";
-        if (name.startsWith(q)) score = 0;
-        else if (name.includes(q)) score = 1;
-        else if (rest.includes(q)) score = 2;
-        else score = -1;
-      }
-      return {
-        el,
-        idx,
-        score,
-        allowed:
-          (role === "ALL" || el.dataset.role === role) &&
-          (elem === "ALL" || el.dataset.elem === elem),
-      };
-    });
-    const hasNameHit = scored.some((x) => x.score === 0 || x.score === 1);
-    let shown = 0;
-    scored.forEach((x) => {
-      const ok = x.allowed && x.score >= 0 && (!hasNameHit || x.score <= 1);
-      x.el.hidden = !ok;
-      if (ok) {
-        x.el.style.order = String(x.score * 1000 + x.idx);
-        shown += 1;
-      }
-    });
-    if (anchorCountEl) anchorCountEl.textContent = `共 ${shown} / ${SC_CHARS.length} 名`;
+    const shown = filterRosterNodes(
+      anchorListEl,
+      ".anchor-opt",
+      appStore.state.finderSearch || "",
+      appStore.state.finderRoleFilter || "ALL",
+      appStore.state.finderElemFilter || "ALL"
+    );
+    if (anchorCountEl) {
+      anchorCountEl.textContent = `共 ${shown} / ${SC_CHARS.length} 名`;
+      const lang: LangCode = appStore.state.lang || "zh";
+      if (lang !== "zh") localizeDOM(anchorCountEl, lang);
+    }
     if (anchorEmptyEl) anchorEmptyEl.hidden = shown > 0;
   };
   applyAnchorFilter();
 
   const finderPickSearchEl = document.getElementById("finderPickSearch") as HTMLInputElement | null;
   if (finderPickSearchEl) {
-    let imeComposing = false;
-    finderPickSearchEl.addEventListener("compositionstart", () => { imeComposing = true; });
-    finderPickSearchEl.addEventListener("compositionend", (e: any) => {
-      imeComposing = false;
-      appStore.state.finderSearch = e.target.value;
-      applyAnchorFilter();
-    });
     finderPickSearchEl.addEventListener("input", (e: any) => {
       appStore.state.finderSearch = e.target.value;
-      if (!imeComposing) applyAnchorFilter();
+      if (e.isComposing || imeComposing) return;
+      applyAnchorFilter();
     });
-    finderPickSearchEl.addEventListener("keydown", (e: any) => {
-      if (e.key === "Escape" && !imeComposing) {
-        e.preventDefault();
-        appStore.state.finderPickOpen = false;
-        rerenderPickerStable(null, "#finderAnchorBtn");
-      }
+    finderPickSearchEl.addEventListener("compositionend", (e: any) => {
+      appStore.state.finderSearch = e.target.value;
+      applyAnchorFilter();
     });
   }
 
@@ -1664,28 +1741,41 @@ function renderSection01Picker() {
     wrap.querySelectorAll<any>("[data-anchor-elem]").forEach(x => x.classList.toggle("active", x === b));
     applyAnchorFilter();
   }));
-  wrap.querySelectorAll<any>("[data-pick-anchor]").forEach(b => b.addEventListener("click", (e: any) => {
+  wrap.querySelectorAll<any>("[data-pick-anchor]").forEach(b => b.addEventListener("click", () => {
     appStore.state.finderAnchor = b.dataset.pickAnchor;
-    appStore.state.finderPickOpen = false;
+    finderPickOpen = false;
     saveWorkspaceToStorage();
-    rerunFinder(e.currentTarget);
+    rerunFinder(finderAnchorBtn, "#finderAnchorBtn");
   }));
-  document.getElementById("finderPickClose")?.addEventListener("click", (e: any) => {
-    appStore.state.finderPickOpen = false;
-    rerenderPickerStable(e.currentTarget, "#finderAnchorBtn");
+  document.getElementById("finderPickClose")?.addEventListener("click", () => {
+    setAnchorPickerOpen(false, true);
   });
 
-  // Close the picker when clicking anywhere outside it (bound once per session).
-  if (!finderAnchorOutsideBound) {
+  // Close the picker on outside click or Escape anywhere while open (bound once per session).
+  if (!finderAnchorOutsideBound && typeof document !== "undefined") {
     finderAnchorOutsideBound = true;
     document.addEventListener("pointerdown", (ev: any) => {
-      if (!appStore.state.finderPickOpen) return;
+      if (!finderPickOpen) return;
       const picker = document.getElementById("finderAnchorPicker");
       if (!picker || picker.contains(ev.target)) return;
-      appStore.state.finderPickOpen = false;
+      finderPickOpen = false;
       picker.classList.remove("open");
       document.getElementById("finderAnchorBtn")?.setAttribute("aria-expanded", "false");
     }, true);
+    document.addEventListener("keydown", (ev: KeyboardEvent) => {
+      if (!finderPickOpen || ev.key !== "Escape" || imeComposing || ev.isComposing) return;
+      const picker = document.getElementById("finderAnchorPicker");
+      if (!picker) {
+        finderPickOpen = false;
+        return;
+      }
+      ev.preventDefault();
+      finderPickOpen = false;
+      picker.classList.remove("open");
+      const btn = document.getElementById("finderAnchorBtn") as HTMLButtonElement | null;
+      btn?.setAttribute("aria-expanded", "false");
+      btn?.focus({ preventScroll: true });
+    });
   }
   document.getElementById("finderGoldSel")?.addEventListener("change", (e: any) => { appStore.state.finderMaxGold = Number(e.target.value); rerunFinder(e.target); });
   document.getElementById("finderReqAAChk")?.addEventListener("change", (e: any) => { appStore.state.finderReqAA = e.target.checked; rerunFinder(e.target); });
@@ -1716,22 +1806,7 @@ function renderSection01Picker() {
       rerunFinder(btn);
     });
   });
-  wrap.querySelectorAll<any>("[data-load-found]").forEach(card => {
-    card.addEventListener("click", () => {
-      const item = (wrap as any)._foundCache?.[Number(card.dataset.loadFound)];
-      if (!item) return;
-      appStore.state.slots = item.slots.map((s: any) => {
-        const vaultRec = appStore.state.finderUseVault ? enkaVault.agents[s.cid] : null;
-        if (vaultRec) {
-          const syncedSlot = syncedRecordToSlotConfig(vaultRec, makeDefaultSlot);
-          if (syncedSlot) return syncedSlot;
-        }
-        return makeDefaultSlot(s.cid, s.m, s.wid, s.ref, s.fourPc);
-      });
-      ensureTimelineInitialized(true);
-      refreshAllUI();
-    });
-  });
+  bindFinderLoadCards(wrap, wrap);
 }
 
 // ============================================================================
@@ -5290,6 +5365,7 @@ export function initApp() {
 
   document.getElementById("togglePickerCollapseBtn")?.addEventListener("click", () => {
     appStore.state.pickerCollapsed = !appStore.state.pickerCollapsed;
+    if (appStore.state.pickerCollapsed) finderPickOpen = false;
     refreshAllUI();
   });
 

@@ -429,6 +429,11 @@ const EXACT_PHRASES: Record<string, LangPair> = {
   "全稀有度": { en: "All Ranks", ja: "全レア度" },
   "全职业": { en: "All Specialties", ja: "全特性" },
   "全属性": { en: "All Elements", ja: "全属性" },
+  "核心": { en: "Core", ja: "軸" },
+  "指定核心角色:": { en: "Anchor Agent:", ja: "軸キャラ指定:" },
+  "指定核心角色": { en: "Anchor Agent", ja: "軸キャラ指定" },
+  "核心角色列表": { en: "Anchor agent list", ja: "軸キャラ一覧" },
+  "不限主C · 全局搜最强队": { en: "Any Main DPS · Best Overall", ja: "メイン指定なし・最強探索" },
   "不限主C": { en: "Any Main DPS", ja: "メイン指定なし" },
   "搜索姓名 / 阵营 / 职业…": { en: "Search name / faction / specialty…", ja: "名前・陣営・特性で検索…" },
   "没有匹配的角色，试试清空搜索或切换筛选。": { en: "No agents match. Clear the search or change the filters.", ja: "該当なし。検索をクリアするかフィルタを変更してください。" },
@@ -1046,6 +1051,7 @@ export function translateText(raw: string, lang: LangCode = currentLang): string
   // Remaining micro units
   if (lang === "en") {
     s = s
+      .replace(/共\s*(\d+)\s*\/\s*(\d+)\s*名/g, "$1 / $2 agents")
       .replace(/展开全部\s*(\d+)\s*把音擎/g, "Show all $1 W-Engines")
       .replace(/合轴省\s*([\d.]+)s/g, "Swap saves $1s")
       .replace(/(\d+)\s*名角色/g, "$1 Agents")
@@ -1057,6 +1063,7 @@ export function translateText(raw: string, lang: LangCode = currentLang): string
       .replace(/当前/g, "Current ");
   } else {
     s = s
+      .replace(/共\s*(\d+)\s*\/\s*(\d+)\s*名/g, "計 $1 / $2 名")
       .replace(/展开全部\s*(\d+)\s*把音擎/g, "全$1件の音動機を表示")
       .replace(/合轴省\s*([\d.]+)s/g, "合軸で$1s短縮")
       .replace(/(\d+)\s*名角色/g, "$1名")
