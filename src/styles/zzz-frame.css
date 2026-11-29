@@ -2743,5 +2743,21 @@ html.light .enka-agent-title {
 }
 html.dark .anchor-panel { box-shadow: 6px 6px 0 #000; }
 .anchor-opt { border-radius: 0; }
-.anchor-opt.active { border-color: var(--frame-line); background: var(--zzz-yellow); color: #111; }
+.anchor-opt.active,
+.anchor-opt.active:hover {
+  border-color: var(--frame-line);
+  background: var(--zzz-yellow);
+  color: #111;
+}
+html.dark .anchor-opt.active,
+html.dark .anchor-opt.active:hover {
+  border-color: var(--zzz-yellow);
+}
+.anchor-opt.active .roster-rank,
+.anchor-opt.active .roster-rank.rank-A {
+  color: #111;
+}
+.anchor-opt.active .anchor-opt-meta {
+  color: rgba(17, 17, 17, 0.72);
+}
 .anchor-panel-foot { border-top-color: var(--frame-line); }
