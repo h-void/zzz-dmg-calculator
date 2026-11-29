@@ -144,6 +144,10 @@ let finderCacheKey = "";
 let finderCachedTeams: any[] = [];
 /** One-time document listener that closes the anchor picker on outside click. */
 let finderAnchorOutsideBound = false;
+/** True while a browser IME composition is active anywhere on the page. */
+let imeComposing = false;
+let imeGuardBound = false;
+let imeDeferredPickerRerender: (() => void) | null = null;
 let physicsDrawerOpen = false;
 const EVAL_WEP_TOP_N = 8;
 let evalWepShowAll = false;
@@ -1120,13 +1124,7 @@ function renderSection01Picker() {
       </div>
     `;
   } else if (appStore.state.pickerTab === "manual") {
-    const q = appStore.state.manualSearch.trim().toLowerCase();
-    const chars = SC_CHARS.filter(c => {
-      if (appStore.state.manualRoleFilter !== "ALL" && c.wt !== appStore.state.manualRoleFilter) return false;
-      if (appStore.state.manualElemFilter !== "ALL" && c.eb !== appStore.state.manualElemFilter) return false;
-      if (q && !c.n.toLowerCase().includes(q) && !(c.camp || "").toLowerCase().includes(q) && !c.p.includes(q) && !c.e.includes(q)) return false;
-      return true;
-    });
+    const chars = SC_CHARS;
     const activeCids = new Set(appStore.state.slots.map(s => s?.cid).filter(Boolean));
 
     inner = `
@@ -1166,12 +1164,14 @@ function renderSection01Picker() {
         </div>
       </div>
 
-      <div class="roster-grid">
+      <div class="roster-grid" id="manualRosterGrid">
         ${chars.map(c => {
           const inTeamIdx = appStore.state.slots.findIndex(s => s?.cid === c.id);
           const isMod = !!customDB.chars[c.id];
           return `
-            <button class="roster-chip ${activeCids.has(c.id) ? "in-team" : ""}" data-pick-roster="${escHtml(c.id)}">
+            <button class="roster-chip ${activeCids.has(c.id) ? "in-team" : ""}" data-pick-roster="${escHtml(c.id)}"
+                    data-role="${escHtml(c.wt)}" data-elem="${escHtml(c.eb)}"
+                    data-search="${escHtml(`${c.n} ${c.camp || ""} ${c.p} ${c.e} ${c.eb} ${c.r}`.toLowerCase())}">
               ${renderAgentAvatar(c.id, c.n, c.eb, "av-sm")}
               <span class="roster-name"><span class="roster-rank rank-${c.r}" data-no-i18n>${c.r}</span> ${escHtml(c.n)}</span>
               <span class="roster-meta">${c.e}·${c.p}</span>
@@ -1391,6 +1391,12 @@ function renderSection01Picker() {
   `;
 
   const rerenderPickerStable = (anchorEl?: HTMLElement | null, anchorSelector?: string) => {
+    // Rebuilding the DOM while an IME composition is active destroys the input
+    // element and aborts the composition, so defer until the text is committed.
+    if (imeComposing) {
+      imeDeferredPickerRerender = () => rerenderPickerStable(anchorEl, anchorSelector);
+      return;
+    }
     runWithPreservedScroll(
       () => {
         renderSection01Picker();
@@ -1399,6 +1405,19 @@ function renderSection01Picker() {
       { anchorEl, anchorSelector, lockEls: [wrap] }
     );
   };
+
+  if (!imeGuardBound && typeof document !== "undefined") {
+    imeGuardBound = true;
+    document.addEventListener("compositionstart", () => { imeComposing = true; }, true);
+    document.addEventListener("compositionend", () => {
+      imeComposing = false;
+      const fn = imeDeferredPickerRerender;
+      imeDeferredPickerRerender = null;
+      // Defer one tick: per-input composition handlers must update the stored
+      // query first, otherwise the rerender would use the pre-commit text.
+      if (fn) setTimeout(fn, 0);
+    }, true);
+  }
 
   wrap.querySelectorAll<any>("[data-ptab]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -1474,21 +1493,46 @@ function renderSection01Picker() {
     });
   });
 
+  const manualGrid = document.getElementById("manualRosterGrid");
+  const applyManualFilter = () => {
+    if (!manualGrid) return;
+    const q = (appStore.state.manualSearch || "").trim().toLowerCase();
+    const role = appStore.state.manualRoleFilter || "ALL";
+    const elem = appStore.state.manualElemFilter || "ALL";
+    manualGrid.querySelectorAll<HTMLElement>(".roster-chip").forEach((el) => {
+      const ok =
+        (role === "ALL" || el.dataset.role === role) &&
+        (elem === "ALL" || el.dataset.elem === elem) &&
+        (!q || (el.dataset.search || "").includes(q));
+      el.hidden = !ok;
+    });
+  };
+  applyManualFilter();
+
   const mSearch = document.getElementById("manualSearchInput");
   if (mSearch) {
+    // Filter in place: rebuilding the <input> per keystroke would abort IME composition.
     mSearch.addEventListener("input", (e: any) => {
       appStore.state.manualSearch = e.target.value;
-      rerenderPickerStable(mSearch, "#manualSearchInput");
-      const ni = document.getElementById("manualSearchInput") as HTMLInputElement | null;
-      if (ni) {
-        ni.focus({ preventScroll: true });
-        ni.setSelectionRange(ni.value.length, ni.value.length);
-      }
+      if (e.isComposing || imeComposing) return;
+      applyManualFilter();
+    });
+    mSearch.addEventListener("compositionend", (e: any) => {
+      appStore.state.manualSearch = e.target.value;
+      applyManualFilter();
     });
   }
 
-  wrap.querySelectorAll<any>("[data-mrf]").forEach(b => b.addEventListener("click", () => { appStore.state.manualRoleFilter = b.dataset.mrf; rerenderPickerStable(b, `[data-mrf="${b.dataset.mrf}"]`); }));
-  wrap.querySelectorAll<any>("[data-mef]").forEach(b => b.addEventListener("click", () => { appStore.state.manualElemFilter = b.dataset.mef; rerenderPickerStable(b, `[data-mef="${b.dataset.mef}"]`); }));
+  wrap.querySelectorAll<any>("[data-mrf]").forEach(b => b.addEventListener("click", () => {
+    appStore.state.manualRoleFilter = b.dataset.mrf;
+    wrap.querySelectorAll<any>("[data-mrf]").forEach(x => x.classList.toggle("active", x === b));
+    applyManualFilter();
+  }));
+  wrap.querySelectorAll<any>("[data-mef]").forEach(b => b.addEventListener("click", () => {
+    appStore.state.manualElemFilter = b.dataset.mef;
+    wrap.querySelectorAll<any>("[data-mef]").forEach(x => x.classList.toggle("active", x === b));
+    applyManualFilter();
+  }));
 
   wrap.querySelectorAll<any>("[data-pick-roster]").forEach(btn => {
     btn.addEventListener("click", () => {
