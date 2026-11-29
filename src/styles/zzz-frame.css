@@ -2716,3 +2716,32 @@ html.light .enka-agent-title {
   .sec-num { font-size: 42px; padding-right: 20px; }
   .sec-title { font-size: 20px; }
 }
+
+/* --------------------------------------------------------------------------
+   Finder anchor picker (theme aware)
+   -------------------------------------------------------------------------- */
+.anchor-trigger {
+  border-radius: 0;
+  border: 2px solid var(--frame-line);
+  background: var(--card);
+  color: var(--foreground);
+}
+.anchor-trigger:hover {
+  border-color: var(--frame-line);
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.anchor-trigger-tag,
+.anchor-trigger-caret { color: var(--muted-foreground); }
+.anchor-trigger:hover .anchor-trigger-tag,
+.anchor-trigger:hover .anchor-trigger-caret { color: var(--muted-foreground); }
+.anchor-panel {
+  border-radius: 0;
+  border: 2px solid var(--frame-line);
+  background: var(--card);
+  box-shadow: 6px 6px 0 rgba(17, 17, 17, 0.35);
+}
+html.dark .anchor-panel { box-shadow: 6px 6px 0 #000; }
+.anchor-opt { border-radius: 0; }
+.anchor-opt.active { border-color: var(--frame-line); background: var(--zzz-yellow); color: #111; }
+.anchor-panel-foot { border-top-color: var(--frame-line); }
