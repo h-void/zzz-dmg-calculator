@@ -1171,6 +1171,7 @@ function renderSection01Picker() {
           return `
             <button class="roster-chip ${activeCids.has(c.id) ? "in-team" : ""}" data-pick-roster="${escHtml(c.id)}"
                     data-role="${escHtml(c.wt)}" data-elem="${escHtml(c.eb)}"
+                    data-name="${escHtml(c.n.toLowerCase())}"
                     data-search="${escHtml(`${c.n} ${c.camp || ""} ${c.p} ${c.e} ${c.eb} ${c.r}`.toLowerCase())}">
               ${renderAgentAvatar(c.id, c.n, c.eb, "av-sm")}
               <span class="roster-name"><span class="roster-rank rank-${c.r}" data-no-i18n>${c.r}</span> ${escHtml(c.n)}</span>
@@ -1289,6 +1290,7 @@ function renderSection01Picker() {
                       <button type="button" class="anchor-opt ${appStore.state.finderAnchor === c.id ? "active" : ""}"
                               data-pick-anchor="${escHtml(c.id)}" role="option" aria-selected="${appStore.state.finderAnchor === c.id}"
                               data-role="${escHtml(c.wt)}" data-elem="${escHtml(c.eb)}"
+                              data-name="${escHtml(c.n.toLowerCase())}"
                               data-search="${escHtml(`${c.n} ${c.e} ${c.p} ${c.eb} ${c.r} ${c.camp}`.toLowerCase())}">
                         ${renderAgentAvatar(c.id, c.n, c.eb, "av-2xs")}
                         <span class="anchor-opt-name"><span class="roster-rank rank-${c.r}" data-no-i18n>${c.r}</span> ${escHtml(c.n)}</span>
@@ -1499,12 +1501,31 @@ function renderSection01Picker() {
     const q = (appStore.state.manualSearch || "").trim().toLowerCase();
     const role = appStore.state.manualRoleFilter || "ALL";
     const elem = appStore.state.manualElemFilter || "ALL";
-    manualGrid.querySelectorAll<HTMLElement>(".roster-chip").forEach((el) => {
-      const ok =
-        (role === "ALL" || el.dataset.role === role) &&
-        (elem === "ALL" || el.dataset.elem === elem) &&
-        (!q || (el.dataset.search || "").includes(q));
-      el.hidden = !ok;
+    const chips = Array.from(manualGrid.querySelectorAll<HTMLElement>(".roster-chip"));
+    const scored = chips.map((el, idx) => {
+      let score = 0;
+      if (q) {
+        const name = (el.dataset.name || "").toLowerCase();
+        const rest = el.dataset.search || "";
+        if (name.startsWith(q)) score = 0;
+        else if (name.includes(q)) score = 1;
+        else if (rest.includes(q)) score = 2;
+        else score = -1;
+      }
+      return {
+        el,
+        idx,
+        score,
+        allowed:
+          (role === "ALL" || el.dataset.role === role) &&
+          (elem === "ALL" || el.dataset.elem === elem),
+      };
+    });
+    const hasNameHit = scored.some((x) => x.score === 0 || x.score === 1);
+    scored.forEach((x) => {
+      const ok = x.allowed && x.score >= 0 && (!hasNameHit || x.score <= 1);
+      x.el.hidden = !ok;
+      if (ok) x.el.style.order = String(x.score * 1000 + x.idx);
     });
   };
   applyManualFilter();
@@ -1573,14 +1594,38 @@ function renderSection01Picker() {
     const q = (appStore.state.finderSearch || "").trim().toLowerCase();
     const role = appStore.state.finderRoleFilter || "ALL";
     const elem = appStore.state.finderElemFilter || "ALL";
+    const opts = Array.from(anchorListEl.querySelectorAll<HTMLElement>(".anchor-opt"));
+    // Relevance: name prefix > name contains > camp / specialty / element.
+    // When the query hits a character name, camp-only hits are dropped so a
+    // search like "维" does not also return every member of 维多利亚家政.
+    const scored = opts.map((el, idx) => {
+      let score = 0;
+      if (q) {
+        const name = (el.dataset.name || "").toLowerCase();
+        const rest = el.dataset.search || "";
+        if (name.startsWith(q)) score = 0;
+        else if (name.includes(q)) score = 1;
+        else if (rest.includes(q)) score = 2;
+        else score = -1;
+      }
+      return {
+        el,
+        idx,
+        score,
+        allowed:
+          (role === "ALL" || el.dataset.role === role) &&
+          (elem === "ALL" || el.dataset.elem === elem),
+      };
+    });
+    const hasNameHit = scored.some((x) => x.score === 0 || x.score === 1);
     let shown = 0;
-    anchorListEl.querySelectorAll<HTMLElement>(".anchor-opt").forEach((el) => {
-      const ok =
-        (role === "ALL" || el.dataset.role === role) &&
-        (elem === "ALL" || el.dataset.elem === elem) &&
-        (!q || (el.dataset.search || "").includes(q));
-      el.hidden = !ok;
-      if (ok) shown += 1;
+    scored.forEach((x) => {
+      const ok = x.allowed && x.score >= 0 && (!hasNameHit || x.score <= 1);
+      x.el.hidden = !ok;
+      if (ok) {
+        x.el.style.order = String(x.score * 1000 + x.idx);
+        shown += 1;
+      }
     });
     if (anchorCountEl) anchorCountEl.textContent = `共 ${shown} / ${SC_CHARS.length} 名`;
     if (anchorEmptyEl) anchorEmptyEl.hidden = shown > 0;
