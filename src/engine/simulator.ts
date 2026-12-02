@@ -126,7 +126,7 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (wid === "14156") { eff.init_ap += sInit(70); if (elem === "Wind") { eff.dmg_vortex += s(0.14); eff.t_ap += s(60); eff.c_ap += s(60); } }
   else if (wid === "14158") { eff.init_ap += sInit(96); if (prof.triggers_refringe || cid === "1581") { eff.dmg_anom += s(0.20); eff.t_dmg += s(0.30); eff.dmg_all += s(0.30); } }
   else if (wid === "14164") { eff.init_ap += sInit(90); if (elem === "Fire" && (prof.phoenix_crit || cid === "1641" || ctx.teamHasPhoenix || ctx.teamHasJane)) eff.dmg_all += s(0.40); }
-  else if (wid === "14165") { if (elem === "Electric") { eff.c_ap += s(90); eff.dmg_all += s(0.30); eff.dmg_disorder += s(0.20); } }
+  else if (wid === "14165") { if (elem === "Electric") { eff.c_ap += s(90); eff.dmg_all += s(0.35); eff.dmg_disorder += s(0.15); } }
   else if (wid === "13003") { eff.c_atk += s(0.04 * (["1221","1281","1561","1651"].includes(cid) ? 7.0 : 5.0)); }
   else if (wid === "13008") { eff.c_ap += s(144); }
   else if (wid === "13009") { eff.c_atk += s(0.16); eff.dmg_all += s(0.25); }
@@ -371,7 +371,7 @@ export function getFourPcSelfBonus(fourPc, ch, initStats, ctx, slotCfg = null) {
   else if (fourPc === "谶羽") { f.c_ap += u(50); if (eb === "Lumiflux") f.dmg_anom += u(0.15); }
   else if (fourPc === "荆棘") { f.dmg_all += 0.15; if (initStats.init_def >= 1800) f.c_cr += 0.16; else if (initStats.init_def >= 1000) f.c_cr += 0.08; }
   else if (fourPc === "星碑") { f.c_cr += 0.12; if (wt === "Armorer" && eb === "Fire") f.def_ign += u(0.20); }
-  else if (fourPc === "赤翼") { const crNow = initStats.init_cr + (prof.self_cr || 0); if (crNow >= 0.50) { f.c_cd += 0.30; f.daze_pct += 0.05; } }
+  else if (fourPc === "赤翼") { f.c_cd += 0.30; f.daze_pct += 0.05; }
   return f;
 }
 
@@ -409,7 +409,7 @@ export function applyEnterCombatStatConversions(ch, initStats, coreScale = 1.0, 
   if (ch.id === "1121") initStats.init_atk += 0.80 * coreScale * initStats.init_def;
   if (ch.id === "1341") initStats.init_cr += (initStats.init_hp / 1000.0) * 0.014 * coreScale;
   if (ch.id === "1391" && potOn && initStats.init_atk > 2800) {
-    initStats.init_imp += Math.min(21, Math.floor((initStats.init_atk - 2800) / 100) * 3.5) * coreScale;
+    initStats.init_imp += Math.min(20, Math.floor((initStats.init_atk - 2800) / 100) * 3.4) * coreScale;
   }
   if (ch.id === "1621" && initStats.init_er > 1.2) {
     initStats.init_atk += Math.min(960, (initStats.init_er - 1.2) * 500) * coreScale;
@@ -699,7 +699,7 @@ export function computePairBuff(src, dst, ctx, notes) {
       b.hp_pct += 0.05 * up;
     } else if (cid === "1661") {
       b.dmg += 0.20 * coreScale * up;
-      const robDef = Math.min(800, Math.max(0, st.init_hp - 16000) * 0.08) * (aa ? 1.25 : 1.15) * coreScale;
+      const robDef = Math.min(800, Math.max(0, st.init_hp - 16000) * 0.08) * 1.25 * coreScale;
       b.def_flat += robDef * up;
     } else if (cid === "1101") {
       if (aa) b.dmg_chain += 0.70 * up;
@@ -715,7 +715,7 @@ export function computePairBuff(src, dst, ctx, notes) {
     } else if (cid === "1251") {
       b.stun_mult += (0.80 * coreScale + (mods.tb_stun_mult || 0)) * up;
     } else if (cid === "1331") {
-      if (potOn) { b.dmg += 0.16 * up; b.disorder_dmg += 0.18 * up; }
+      if (potOn) { b.dmg += 0.21 * up; b.disorder_dmg += 0.15 * up; }
     } else if (cid === "1351") {
       if (aa) { if (mods.tb_pulchra_all) b.dmg += 0.30 * up; else b.dmg_aftershock += 0.30 * up; }
     } else if (cid === "1361") {
@@ -724,7 +724,7 @@ export function computePairBuff(src, dst, ctx, notes) {
       b.cd += (0.20 + (st.init_atk >= 2800 ? Math.min(0.30, Math.floor((st.init_atk - 2800) / 100) * 0.05) : 0)) * up * coreScale;
       b.dmg += 0.11 * up; b.stun_mult += (mods.tb_stun_mult || 0) * up;
       if (potOn) {
-        b.stun_mult += 0.20 * coreScale * up;
+        if (aa) b.stun_mult += 0.20 * coreScale * up;
         b.dmg_chain += 0.10 * up;
         const ultSh = dst.ch.prof?.shares?.ult || 0.25;
         b.extra_mult *= (1 + 0.25 * ultSh * up);
@@ -800,7 +800,7 @@ export function computePairBuff(src, dst, ctx, notes) {
     if (aa) b.dmg += (0.10 + Math.min(0.30, Math.max(0, st.init_hp - 15000) / 400 * 0.01)) * up;
   } else if (cid === "1661") {
     b.dmg += 0.20 * coreScale * up;
-    const robDef = Math.min(800, Math.max(0, st.init_hp - 16000) * 0.08) * (aa ? 1.25 : 1.15) * coreScale;
+    const robDef = Math.min(800, Math.max(0, st.init_hp - 16000) * 0.08) * 1.25 * coreScale;
     b.def_flat += robDef * up;
     if (aa && twt === "Stun") b.atk_flat += 800 * up;
   } else if (cid === "1421") {
@@ -841,7 +841,7 @@ export function computePairBuff(src, dst, ctx, notes) {
       b.extra_mult *= (1 + (0.035 + 0.14 * ultSh) * up);
     }
     if (potOn) {
-      b.stun_mult += 0.20 * coreScale * up;
+      if (aa) b.stun_mult += 0.20 * coreScale * up;
       b.dmg_chain += 0.10 * up;
       const ultSh = dst.ch.prof?.shares?.ult || 0.20;
       b.extra_mult *= (1 + 0.25 * ultSh * up);
@@ -882,7 +882,7 @@ export function computePairBuff(src, dst, ctx, notes) {
     if (aa) b.dmg += 0.18 * up;
   } else if (cid === "1331") {
     if (aa) { b.anom_dmg += 0.12 * up; b.disorder_dmg += 0.12 * up; }
-    if (potOn) { b.dmg += 0.16 * up; b.disorder_dmg += 0.18 * up; }
+    if (potOn) { b.dmg += 0.21 * up; b.disorder_dmg += 0.15 * up; }
   } else if (cid === "1651") {
     b.disorder_dmg += 0.20 * coreScale * up;
   } else if (cid === "1611" || cid === "1601") {
@@ -1049,7 +1049,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     else if (cid === "1221") { if (aaActive) aa_buildup += 0.35; }
     else if (cid === "1261") { if (aaActive) aa_buildup += 0.30; }
     else if (cid === "1281") { if (aaActive) aa_dmg += 0.18; }
-    else if (cid === "1331") { if (aaActive) aa_anom += 0.12; if (potOn) aa_buildup += 0.20; }
+    else if (cid === "1331") { if (aaActive) aa_anom += 0.12; if (potOn) aa_buildup += 0.28; }
     else if (cid === "1501") { if (aaActive && ctx.teamHasVeil) aa_proc *= 1.08; }
     else if (cid === "1541") { if (aaActive) aa_buildup += 0.30; }
     else if (cid === "1561") { if (aaActive) { aa_anom += 0.10; aa_buildup += 0.15; aa_proc *= 1.06; } }
@@ -1089,7 +1089,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   const c_am_extra = (cid === "1561" && init_er > 1.2) ? Math.min(84, (init_er - 1.2) * 50) * coreBuffScale : 0;
   const kafkaAmExtra = (cid === "1651" && aaActive && init_er > 1.2) ? Math.min(140, ((init_er - 1.2) / 0.12) * 10) * coreBuffScale : 0;
   const disorder_extra = ((w.id === "14122" && c_ap < 375) ? 0 : eff.dmg_disorder) + f4.dmg_disorder + tb.disorder_dmg + (stage.disorder_dmg || 0);
-  let combat_am = init_am + eff.c_am_flat + c_am_extra + kafkaAmExtra + (cid === "1331" && potOn ? 65 : 0);
+  let combat_am = init_am + eff.c_am_flat + c_am_extra + kafkaAmExtra + (cid === "1331" && potOn ? 18 : 0);
   let burn_pot_dmg = 0, vel_pot_dmg = 0;
   if (cid === "1171" && potOn && init_er >= 1.8) { combat_am += Math.min(25, ((init_er - 1.8) / 0.1) * 2.5); burn_pot_dmg = Math.min(0.20, ((init_er - 1.8) / 0.1) * 0.02); }
   if (cid === "1561" && init_er > 1.2) vel_pot_dmg = Math.min(0.35, (init_er - 1.2) * 0.21) * coreBuffScale;
@@ -1233,7 +1233,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     const disDmgM = anomDmgM + disorder_extra * miasmaMult;
     const disVal = combat_atk * (c_ap / 100) * anomLvMult * disDmgM * defM * resM * disStunMult * anomCrit * refringeM * amFactor * 0.45 * disDurM * disAvailM * (mods.yanagi_pol_mult || 1) * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop;
     const abDefM = calcDefMult(tb.def_ign_abloom || 0);
-    const abMult = 1 + eff.dmg_abloom + (cid === "1541" ? Math.max(0, init_am - 150) * 0.0035 : 0) + (cid === "1331" && potOn ? 0.25 : 0);
+    const abMult = 1 + eff.dmg_abloom + (cid === "1541" ? Math.max(0, init_am - 150) * 0.0035 : 0) + (cid === "1331" && potOn ? 0.65 : 0);
     const abScale = cid === "1501" ? (init_am / 150) : 1.0;
     const abFac = Math.pow(1 + Math.max(0, buildupBonus), 0.25);
     const abModMult = cid === "1641" ? (mods.phx_ab_mult || 1) : 1.0;
@@ -1813,9 +1813,10 @@ export function calcMemberTeamBuffUtil(m, st, activeMembers, ctx) {
     else u += Math.max(0, crNow / 0.50) * 0.020 * m.uptime;
   } else if (st.fourPc === "赤翼" && wt === "Stun") {
     const crNow = st.init_cr + (m.ch.prof?.self_cr || 0) + eff.c_cr;
-    if (hasArmMate) u += 0.072 * m.uptime;
-    if (crNow >= 0.50) u += 0.015 * m.uptime;
-    else u += Math.max(0, crNow / 0.50) * 0.008 * m.uptime;
+    if (hasArmMate) {
+      if (crNow >= 0.50) u += 0.072 * m.uptime;
+      else u += Math.max(0, crNow / 0.50) * 0.022 * m.uptime;
+    }
   }
 
   if (m.ch.customTeamBuff?.enabled && m.ch.customTeamBuff.convFrom && m.ch.customTeamBuff.convRate) {
@@ -1858,7 +1859,7 @@ export function calcMemberTeamBuffUtil(m, st, activeMembers, ctx) {
   } else if (cid === "1341") {
     if (aa) u += Math.min(0.30, Math.max(0, st.init_hp - 15000) / 400 * 0.01) * 0.55;
   } else if (cid === "1661") {
-    const robDef = Math.min(800, Math.max(0, st.init_hp - 16000) * 0.08) * (aa ? 1.25 : 1.15);
+    const robDef = Math.min(800, Math.max(0, st.init_hp - 16000) * 0.08) * 1.25;
     if (hasArmMate) {
       u += (robDef / 3000) * 1.15;
       if (st.init_hp >= 26000) u += 0.008;
@@ -1878,7 +1879,7 @@ export function calcMemberTeamBuffUtil(m, st, activeMembers, ctx) {
     const extraCd = st.init_atk >= 2800 ? Math.min(0.30, Math.floor((st.init_atk - 2800) / 100) * 0.05) : 0;
     u += extraCd * 0.48;
     if (potOn && st.init_atk >= 2800) {
-      u += Math.min(21, Math.floor((st.init_atk - 2800) / 100) * 3.5) * 0.0012;
+      u += Math.min(20, Math.floor((st.init_atk - 2800) / 100) * 3.4) * 0.0012;
     }
   } else if (cid === "1161" && aa && hasIceFireMate) {
     const cImp = (st.init_imp + eff.c_imp_flat) * (1 + 0.20 + eff.c_imp_pct);
@@ -2174,8 +2175,11 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     }
     else if (fp === "赤翼") {
       const crNow = m.sheet.init_cr + (m.ch.prof?.self_cr || 0) + m.sheet.eff.c_cr;
-      if (crNow < 0.50) notes.push(`[阈值未满] ${m.ch.n} 携带【赤翼夜曲4】当前暴击 ${(crNow * 100).toFixed(1)}% < 50%，未触发自身 +30% 暴伤与 +5% 失衡`);
-      squadSetBuff.sharp_mult += 0.08 * u;
+      if (crNow >= 0.50) {
+        squadSetBuff.sharp_mult += 0.08 * u;
+      } else {
+        notes.push(`[阈值未满] ${m.ch.n} 携带【赤翼夜曲4】当前暴击 ${(crNow * 100).toFixed(1)}% < 50%，未触发全队 +8% 锐化伤害（堆满50%暴击可触发）`);
+      }
     }
     else if (fp === "静听") {
       squadSetBuff.dmg += qaSwap.astralDmg * u;

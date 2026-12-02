@@ -1977,7 +1977,7 @@ function renderSection02KPIsAndDiag(sim) {
       const crPct = Number(((r.bd?.c_cr || 0) * 100).toFixed(1));
       threshItems.push({ who: r.ch.n, name: "局内暴击率二次撕裂满额(上限200%)", cur: crPct + "%", target: "190~200%", ok: crPct >= 180 && crPct <= 203 });
     }
-    if (cid === "1391") threshItems.push({ who: r.ch.n, name: "局外攻击转满50%暴伤/+21潜能冲击(需3400)", cur: Math.round(st.init_atk), target: 3400, ok: st.init_atk >= 3400 });
+    if (cid === "1391") threshItems.push({ who: r.ch.n, name: "局外攻击转满50%暴伤/+20潜能冲击(需3400)", cur: Math.round(st.init_atk), target: 3400, ok: st.init_atk >= 3400 });
     if (cid === "1161") {
       const cImp = Math.round((st.init_imp + st.eff.c_imp_flat) * (1 + 0.20 + st.eff.c_imp_pct));
       threshItems.push({ who: r.ch.n, name: "局内冲击转满75%冰火伤(需270冲击)", cur: cImp, target: 270, ok: cImp >= 270 });
@@ -1988,7 +1988,7 @@ function renderSection02KPIsAndDiag(sim) {
     }
     if (r.fourPc === "赤翼" && r.ch.wt === "Stun") {
       const crPct = Number(((st.init_cr + (r.ch.prof?.self_cr || 0) + st.eff.c_cr) * 100).toFixed(1));
-      threshItems.push({ who: r.ch.n, name: "赤翼夜曲4件套自身+30%暴伤/+5%失衡阈值(需50%暴击)", cur: crPct + "%", target: "50%", ok: crPct >= 50 });
+      threshItems.push({ who: r.ch.n, name: "赤翼夜曲4件套全队+8%锐化伤阈值(需50%暴击)", cur: crPct + "%", target: "50%", ok: crPct >= 50 });
     }
   });
 
@@ -3145,7 +3145,7 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
                   .join("")}
                 <span class="oc-label mono" data-no-i18n>R${sl.ref || 1}</span>
               </div>
-              <span class="wep-stat-chip mono">基础${curWep?.batk || 0}${wepSubShort ? ` · ${escHtml(wepSubShort)}` : ""}</span>
+              <span class="wep-stat-chip mono">${curWep?.bdef && !curWep?.batk ? `基防${curWep.bdef}` : `基础${curWep?.batk || 0}`}${wepSubShort ? ` · ${escHtml(wepSubShort)}` : ""}</span>
             </div>
           </div>
         </div>

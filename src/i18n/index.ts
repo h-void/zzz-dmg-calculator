@@ -511,7 +511,7 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["云岿如我", "Yunkui Tales", "雲巋が如く"],
   ["荆棘玫瑰", "Thorned Rose", "荊棘のローズ"],
   ["星之碑", "Monument of the Star", "星の碑"],
-  ["赤翼夜曲", "Bloodwing Nocturne", "赤翼の夜想曲"],
+  ["赤翼夜曲", "Bloodwing Nocturne", "紅き翼の夜想曲"],
   ["炎狱重金属", "Inferno Metal", "インフェルノ・メタル"],
   ["雷暴重金属", "Thunder Metal", "サンダー・メタル"],
   ["极地重金属", "Polar Metal", "ポーラー・メタル"],
@@ -534,10 +534,24 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["2+2+2散搭", "2+2+2 Rainbow", "2+2+2 キメラ"],
   ["山大王", "King of the Summit", "山の王"],
 
-  // v3.4 Signature W-Engines
-  ["蜃炎梦火", "Dragonfire Mirage", "蜃炎夢火"],
-  ["蛛蜕遗歌", "Requiem Araneae", "蛛蛻の遺歌"],
-  ["星韵流彩", "Iridescent Starsong", "星韻流彩"],
+  // v3.4 Official Live Signature W-Engines, Factions, Bosses & Terms
+  ["蜃炎梦火", "Dragonfire Mirage", "夢幻の黒炎"],
+  ["蛛蜕遗歌", "Requiem Araneae", "蜘蛛の遺せる楽章"],
+  ["星韵流彩", "Iridescent Starsong", "流麗なる星々の歌"],
+  ["异构·库萨里库", "Hetero-Kusarikku", "異構・クサリク"],
+  ["异构·基塔布鲁·滞变畸兽", "Hetero-Girtablilu", "異構・ギルタブリル"],
+  ["新生之结·？？？", "Newborn Knot ???", "新生の結び目・？？？"],
+  ["焚昼余火·法厄同", "Ashes of Daybreak: Phaethon", "昼焚の余燼・パエトーン"],
+  ["以太异体·特里薇亚", "Ether Variant: Trivia", "エーテル異体・トリヴィア"],
+  ["魇缚者·叶释渊", "Nightmare-Bound Ye Shiyuan", "魘縛者・葉釈淵"],
+  ["罗斯凯利法", "Roscalifa", "ロスカリファ"],
+  ["未知之域", "Unknown Realm", "未知の領域"],
+  ["燎源(火)", "Genesis Flare (Fire)", "燎源(炎)"],
+  ["燎源", "Genesis Flare", "燎源"],
+  ["基础防 ", "Base DEF ", "基礎防御 "],
+  ["基防", "Base DEF ", "基礎防"],
+  ["锐化伤", "Sharp DMG", "鋭化ダメ"],
+  ["锐暴伤", "Laceration DMG", "鋭暴ダメ"],
 
   // 65 Agents (Longest strings first to avoid partial collisions like 星徽·比利 vs 比利, 零号·安比 vs 安比)
   ["奥菲丝&「鬼火」", "Orphie & Magus", "オルフィス＆「鬼火」"],

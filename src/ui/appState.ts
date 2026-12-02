@@ -9,6 +9,7 @@ import {
   WEP_LIST,
   deepClone
 } from "../data/store";
+import { ENDGAME_BOSS_PRESETS } from "../engine/endgameBenchmarks";
 import { analyzeTimeline, generateSmartTimeline, makeDefaultSwapConfig } from "../engine/swapTimeline";
 import type { AgentDef, PresetTeamDef, SlotConfig } from "../types";
 
@@ -119,6 +120,7 @@ export interface WorkbenchAppState {
   finderUseVault: boolean;
   finderMaxGold: number;
   ownedChars: string[];
+  knownRosterIds?: string[];
   evalSlotIdx: number;
   evalTab: "weapons" | "mindscapes" | "roi" | "discs" | "matrix";
   evalARef: number;
@@ -141,6 +143,7 @@ export function makeInitialState(): WorkbenchAppState {
     slots[1].fourPc = "静听";
     slots[2].fourPc = "月光";
   }
+  const allRosterIds = SC_CHARS.map((c) => c.id);
   return {
     lang: "zh",
     theme: "light",
@@ -162,7 +165,8 @@ export function makeInitialState(): WorkbenchAppState {
     finderF2PWep: false,
     finderUseVault: true,
     finderMaxGold: 99,
-    ownedChars: SC_CHARS.map((c) => c.id),
+    ownedChars: allRosterIds,
+    knownRosterIds: [...allRosterIds],
     evalSlotIdx: 0,
     evalTab: "weapons",
     evalARef: 5,
@@ -200,7 +204,7 @@ export function makeInitialState(): WorkbenchAppState {
       potAwakening: true,
       er2pcCountsInit: true,
       daOpsScore: 4000,
-      activeEndgameId: "da_v33_cur_1"
+      activeEndgameId: "da_v34_cur_1"
     }
   };
 }
@@ -232,6 +236,15 @@ export function saveWorkspaceToStorage(): void {
   }
 }
 
+const LEGACY_ENDGAME_ID_MAP: Record<string, string> = {
+  da_v33_cur_1: "da_v34_cur_1",
+  da_v33_cur_2: "da_v34_cur_2",
+  da_v33_cur_3: "da_v34_cur_3",
+  shiyu_v33_p3_a: "shiyu_v34_p1_a",
+  shiyu_v33_p3_b: "shiyu_v34_p1_b",
+  da_v33_next_1: "da_v34_next_1"
+};
+
 export function loadWorkspaceFromStorage(): void {
   try {
     if (typeof localStorage === "undefined") return;
@@ -240,13 +253,40 @@ export function loadWorkspaceFromStorage(): void {
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.slots)) return;
     const base = makeInitialState();
+    const allRosterIds = SC_CHARS.map((c) => c.id);
+
+    // Migrate activeEndgameId from legacy v3.3 presets or invalid IDs
+    const rawEndgameId = String(parsed.env?.activeEndgameId || "");
+    const mappedEndgameId = LEGACY_ENDGAME_ID_MAP[rawEndgameId] || rawEndgameId;
+    const validEndgameId = ENDGAME_BOSS_PRESETS.some((p) => p.id === mappedEndgameId)
+      ? mappedEndgameId
+      : base.env.activeEndgameId;
+
+    // Migrate ownedChars for returning users so newly added patch agents are included
+    let mergedOwned = Array.isArray(parsed.ownedChars)
+      ? parsed.ownedChars.filter((id: unknown): id is string => typeof id === "string" && Boolean(CHAR_MAP[id]))
+      : [...allRosterIds];
+    if (Array.isArray(parsed.knownRosterIds)) {
+      const prevKnown = new Set<string>(parsed.knownRosterIds);
+      const newlyAdded = allRosterIds.filter((id) => !prevKnown.has(id));
+      if (newlyAdded.length > 0 && mergedOwned.length >= Math.floor(prevKnown.size * 0.8)) {
+        mergedOwned = Array.from(new Set([...mergedOwned, ...newlyAdded]));
+      }
+    } else if (mergedOwned.length >= Math.max(1, allRosterIds.length - 5)) {
+      // Pre-v3.4.1 full-roster saves (e.g. 62/62 v3.3 agents) automatically unlock new v3.4 agents
+      mergedOwned = Array.from(new Set([...mergedOwned, ...allRosterIds]));
+    }
+
     appStore.state = {
       ...base,
       ...parsed,
+      ownedChars: mergedOwned,
+      knownRosterIds: allRosterIds,
       outputRailPinned: Boolean(parsed.outputRailPinned),
       env: {
         ...base.env,
         ...(parsed.env || {}),
+        activeEndgameId: validEndgameId,
         elemResMap: { ...makeDefaultElemResMap(), ...(parsed.env?.elemResMap || {}) },
         swapConfig: {
           ...makeDefaultSwapConfig(parsed.env?.swapMode || "standard"),
@@ -340,7 +380,7 @@ export function preventDuplicateSupportAuraSets(): void {
     s1?.cid &&
     s2?.cid &&
     s1.fourPc === s2.fourPc &&
-    ["月光", "静听", "山大王", "摇摆"].includes(s1.fourPc)
+    ["月光", "静听", "山大王", "赤翼", "雪兔", "原始", "摇摆"].includes(s1.fourPc)
   ) {
     if (s1.cid === "1311") {
       s1.fourPc = "静听";
@@ -348,6 +388,10 @@ export function preventDuplicateSupportAuraSets(): void {
     } else if (s2.cid === "1311") {
       s2.fourPc = "静听";
       s1.fourPc = "月光";
+    } else if (s1.fourPc === "赤翼") {
+      s2.fourPc = CHAR_MAP[s2.cid]?.wt === "Stun" ? "山大王" : "摇摆";
+    } else if (s1.fourPc === "雪兔") {
+      s2.fourPc = "原始";
     }
   }
 }

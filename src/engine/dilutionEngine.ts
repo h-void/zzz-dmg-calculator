@@ -102,11 +102,11 @@ export function makeZeroElemResMap(fillVal = 0): Record<string, number> {
 
 export const STAGE_SHORT_META: StageShortMeta[] = [
   { id: "none", shortName: "无天气基准", tag: "纯面板基准" },
-  { id: "da_34_armorer", shortName: "3.4锋御危局", tag: "+20%防/-15%抗/+20%锐利" },
-  { id: "da_34_elec_anom", shortName: "3.4感电危局", tag: "+30%紊乱/-25%防/-10%抗" },
-  { id: "da_34_anom_ab", shortName: "3.4紊乱异放", tag: "+10%攻/+30精通/+40%紊乱" },
-  { id: "shiyu_33_3", shortName: "3.3.3式舆风", tag: "+20%伤/+40%暴伤/-20%抗" },
-  { id: "da_veil", shortName: "危局帷幕", tag: "+25%伤/+20%贯穿/+20%易伤" },
+  { id: "da_34_armorer", shortName: "3.4锋御危局", tag: "+20%防/+35%撕裂/+20%锐化/+15%伤" },
+  { id: "da_34_elec_anom", shortName: "3.4感电危局", tag: "-25%防/-10%抗/+80精通/+35%紊乱" },
+  { id: "da_34_anom_ab", shortName: "3.4紊乱异放", tag: "+10%伤/+60精通/+40%异常紊乱" },
+  { id: "shiyu_33_3", shortName: "3.4式舆剧变", tag: "+30%伤/+40%暴伤/-20%抗" },
+  { id: "da_veil", shortName: "危局帷幕", tag: "+25%伤/+35%暴伤/+20%贯穿/+20%易伤" },
   { id: "tower_high", shortName: "鏖战高塔", tag: "无Buff · 红光安全轴" }
 ];
 
