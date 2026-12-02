@@ -75,13 +75,13 @@ export const AGENT_ASSETS: Record<string, AgentVisualAsset> = {
   "1571": { s: "/ui/zzz/IconRole65.png", c: "/ui/zzz/IconRoleCircle65.png", a: "#d66556", f: [42, 23, 255] },
   "1581": { s: "/ui/zzz/IconRole67.png", c: "/ui/zzz/IconRoleCircle67.png", a: "#e0c167", f: [51, 12, 285] },
   "1591": { s: "/ui/zzz/IconRole66.png", c: "/ui/zzz/IconRoleCircle66.png", a: "#78b4d6", f: [33, 17, 290] },
-  "1601": { s: "/ui/zzz/IconRole1601.png", c: "/ui/zzz/IconRoleCircle1601.png", a: "#ff6d2e" },
+  "1601": { s: "/ui/zzz/IconRole1601.png", c: "/ui/zzz/IconRoleCircle1601.png", a: "#ff6d2e", f: [58, 19, 310] },
   "1611": { s: "/ui/zzz/IconRole1611.png", c: "/ui/zzz/IconRoleCircle1611.png", a: "#5789c7", f: [62, 25, 315] },
   "1621": { s: "/ui/zzz/IconRole68.png", c: "/ui/zzz/IconRoleCircle68.png", a: "#58b08c", f: [50, 13, 260] },
   "1631": { s: "/ui/zzz/IconRole1631.png", c: "/ui/zzz/IconRoleCircle1631.png", a: "#58b08c", f: [53, 11, 315] },
   "1641": { s: "/ui/zzz/IconRole1641.png", c: "/ui/zzz/IconRoleCircle1641.png", a: "#d66556", f: [32, 17, 290] },
-  "1651": { s: "/ui/zzz/IconRole1651.png", c: "/ui/zzz/IconRoleCircle1651.png", a: "#3a89d9" },
-  "1661": { s: "/ui/zzz/IconRole1661.png", c: "/ui/zzz/IconRoleCircle1661.png", a: "#e06b8b" }
+  "1651": { s: "/ui/zzz/IconRole1651.png", c: "/ui/zzz/IconRoleCircle1651.png", a: "#3a89d9", f: [51, 13, 300] },
+  "1661": { s: "/ui/zzz/IconRole1661.png", c: "/ui/zzz/IconRoleCircle1661.png", a: "#e06b8b", f: [56, 15, 255] }
 };
 
 /**

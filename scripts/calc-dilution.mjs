@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * Reproducible ZZZ v3.3 Multiplier Dilution, Environment & Boss Stress-Test Generator
+ * Reproducible ZZZ v3.4 Multiplier Dilution, Environment & Boss Stress-Test Generator
  *
  * Usage:
  *   npm run calc:dilution
  *
  * Requires Node.js >= 22.6 (native TypeScript stripping; Node 24 LTS recommended).
  * Outputs:
- *   - docs/dilution-analysis-v3.3.md
- *   - docs/reports/zzz-v3.3-dilution-data.json
+ *   - docs/dilution-analysis-v3.4.md
+ *   - docs/reports/zzz-v3.4-dilution-data.json
  */
 
 import { register } from "node:module";
@@ -233,7 +233,7 @@ function diagnoseCharDilution(ch, sr, mGains, d5Info, baseExpand) {
 // ============================================================================
 // Execute Full Simulation Pipeline
 // ============================================================================
-console.log("[1/5] Pre-optimizing 24 Meta Squad Presets & Auditing all 62 Agents...");
+console.log(`[1/5] Pre-optimizing ${PRESET_TEAMS.length} Meta Squad Presets & Auditing all ${SC_CHARS.length} Agents...`);
 const stdEnv = makeEnv();
 const presetCache = PRESET_TEAMS.map((p) => {
   const env = makeEnv({ bangbooId: p.bangboo || "b_snap" });
@@ -361,8 +361,15 @@ charRowsData.sort((a, b) => {
   return b.selfWeightedDps - a.selfWeightedDps;
 });
 
-console.log("[2/5] Computing 24 Meta Squads across 6 Stage Environments...");
-const STAGE_KEYS = ["none", "shiyu_33_p1", "shiyu_33_p2", "shiyu_33_p3", "da_veil", "tower_high"];
+console.log(`[2/5] Computing ${PRESET_TEAMS.length} Meta Squads across 6 v3.4 Stage Environments...`);
+const STAGE_KEYS = ["none", "da_34_armorer", "da_34_elec_anom", "da_34_anom_ab", "shiyu_33_3", "da_veil", "tower_high"];
+const STAGE_SHORT_MAP = {
+  da_34_armorer: "锋御危局",
+  da_34_elec_anom: "感电危局",
+  da_34_anom_ab: "紊乱异放",
+  shiyu_33_3: "式舆剧变",
+  da_veil: "危局帷幕"
+};
 const stageMatrixRows = [];
 
 for (const item of presetCache) {
@@ -385,8 +392,7 @@ for (const item of presetCache) {
     const sSim = simulateTeamV2(flexSlots, sEnv, CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
     const sD5Zh = DISC_MAIN_ZH[sSim.slotResults[0].st.d5] || sSim.slotResults[0].st.d5;
     if (sk !== "none" && sk !== "tower_high" && sD5Zh !== baseD5) {
-      const shortStage = sk === "shiyu_33_p1" ? "一期" : sk === "shiyu_33_p2" ? "二期" : sk === "shiyu_33_p3" ? "三期" : "危局";
-      discShifts.push(`${shortStage}:${baseD5}→${sD5Zh}`);
+      discShifts.push(`${STAGE_SHORT_MAP[sk] || sk}:${baseD5}→${sD5Zh}`);
     }
     const locked = lockSolvedSlotsForMarginal(flexSlots, sSim);
     const fastSim = simulateTeamV2(locked, sEnv, CHAR_MAP, SC_WEPS, { fastMode: true, skipSoloBaseline: true });
@@ -415,7 +421,7 @@ for (const item of presetCache) {
   });
 }
 
-console.log("[3/5] Computing 24 Meta Squads across 8 Boss Archetypes...");
+console.log(`[3/5] Computing ${PRESET_TEAMS.length} Meta Squads across 8 Boss Archetypes...`);
 const bossMatrixRows = [];
 for (const item of presetCache) {
   const { preset, optSlots: baseSlots, sim: baseSim } = item;
@@ -447,10 +453,10 @@ for (const item of presetCache) {
 console.log("[4/5] Computing 2D DEF Shred × PEN Cross-Dilution Matrix...");
 const SHRED_STEPS = [
   { shred: 0.00, label: "0% 减防 (无减防常规队)" },
-  { shred: 0.20, label: "20% 减防 (式舆三期 / 叶瞬光1影)" },
-  { shred: 0.25, label: "25% 减防 (扳机专武R1)" },
-  { shred: 0.40, label: "40% 减防 (满星妮可核心)" },
-  { shred: 0.60, label: "60% 减防 (妮可40% + 式舆三期20%)" },
+  { shred: 0.20, label: "20% 减防/无视防 (挽昼核心 / 星之碑4 / 知更鸟M1)" },
+  { shred: 0.25, label: "25% 减防 (v3.4感电危局 / 扳机专武R1)" },
+  { shred: 0.40, label: "40% 减防/无视防 (挽昼+星之碑4 / 满星妮可核心)" },
+  { shred: 0.60, label: "60% 减防/无视防 (挽昼+星碑4+知更鸟M1 / 妮可+20%)" },
   { shred: 0.65, label: "65% 减防 (妮可40% + 扳机专武25%)" },
   { shred: 0.82, label: "82% 减防 (妮可40% + 叶瞬光2影42%)" },
   { shred: 1.00, label: "100% 满额无视 (命破天生 / 减防叠满)" }
@@ -484,10 +490,13 @@ for (const enemyDef of [953, 1588, 600]) {
 
 console.log("[5/5] Computing Anomaly Snapshot Dilution & 8 Anomaly Bars Disorder Table...");
 const ANOMALY_TEST_PAIRINGS = [
+  { group: "电感电·卡芙卡", desc: "异色三异常极性紊乱 (0染色基准)", slots: ["1651", "1331", "1581"], bb: "b_prism" },
+  { group: "电感电·卡芙卡", desc: "双异常+柚叶 (甜吓免稀释)", slots: ["1651", "1331", "1411"], bb: "b_pompom" },
+  { group: "电感电·卡芙卡", desc: "同属性丽娜 (+3s感电 vs 染色)", slots: ["1651", "1331", "1211"], bb: "b_plugboo" },
   { group: "物理强击·简", desc: "异色标准紊乱 (0染色基准)", slots: ["1261", "1171", "1151"], bb: "b_redmoccus" },
-  { group: "物理强击·简", desc: "柚叶后台甜吓 (机制免稀释)", slots: ["1261", "1511", "1411"], bb: "b_bangvolver" },
-  { group: "物理强击·简", desc: "凯撒低精通同条分摊", slots: ["1261", "1271", "1071"], bb: "b_officer" },
-  { group: "物理强击·简", desc: "双物理击破+支援共条", slots: ["1261", "1351", "1491"], bb: "b_bangvolver" },
+  { group: "物理强击·简", desc: "柚叶后台甜吓 (机制免稀释)", slots: ["1261", "1511", "1411"], bb: "b_revolver" },
+  { group: "物理强击·简", desc: "凯撒低精通同条分摊", slots: ["1261", "1271", "1071"], bb: "b_cui" },
+  { group: "物理强击·简", desc: "双物理击破+支援共条", slots: ["1261", "1351", "1491"], bb: "b_revolver" },
   { group: "电感电·柳", desc: "异色冰电双核 (0染色基准)", slots: ["1221", "1091", "1311"], bb: "b_gulliver" },
   { group: "电感电·柳", desc: "同属性丽娜 (+3s感电 vs 染色)", slots: ["1221", "1171", "1211"], bb: "b_plugboo" },
   { group: "电感电·柳", desc: "纯色三电 (染色+DoT覆写)", slots: ["1221", "1251", "1211"], bb: "b_plugboo" },
@@ -558,12 +567,15 @@ const anomBarSpecRows = Object.values(ANOMALY_BAR_SPECS).map((sp) => ({
 const reportsDir = path.join(REPO_ROOT, "docs", "reports");
 fs.mkdirSync(reportsDir, { recursive: true });
 
-const jsonOut = path.join(reportsDir, "zzz-v3.3-dilution-data.json");
+const jsonOut = path.join(reportsDir, "zzz-v3.4-dilution-data.json");
 fs.writeFileSync(
   jsonOut,
   JSON.stringify(
     {
-      version: "3.3.0",
+      version: "3.4.1",
+      generatedAt: new Date().toISOString(),
+      agentCount: SC_CHARS.length,
+      presetCount: PRESET_TEAMS.length,
       charRowsData,
       stageMatrixRows,
       bossMatrixRows,
@@ -577,16 +589,16 @@ fs.writeFileSync(
 );
 
 const md = [];
-md.push("# 绝区零 v3.3 全环境 · 首领 Boss · 全 62 角色乘区伤害稀释与边际收益精算报告");
+md.push(`# 绝区零 v3.4 全环境 · 首领 Boss · 全 ${SC_CHARS.length} 角色乘区伤害稀释与边际收益精算报告`);
 md.push("");
-md.push("> 📐 **计算口径**：由本仓库实轴物理引擎（`dt=0.05s` 合轴状态机 + `anomalyEngine.ts` 真实 `t_rem` 紊乱与同属性染色模型）通过 `npm run calc:dilution` 自动生成。S 级默认 `0+1`、A 级默认 `6+5`、潜能激发 Lv.6、28 有效副词条自动寻优配平。");
-md.push("> 📊 **离线 Excel 完整 6 分页表格（含热力色阶与可视化柱状图）**：[`docs/reports/zzz-v3.3-dilution-analysis.xlsx`](./reports/zzz-v3.3-dilution-analysis.xlsx)");
+md.push("> 📐 **计算口径**：基于 v3.4 正式服（`2026/12/02` 长日终尽）解包数值，由本仓库实轴物理引擎（`dt=0.05s` 合轴状态机 + `anomalyEngine.ts` 真实 `t_rem` 紊乱与同属性染色模型）通过 `npm run calc:dilution` 自动生成。S 级默认 `0+1`、A 级默认 `6+5`、潜能激发 Lv.6、28 有效副词条自动寻优配平。");
+md.push("> 📊 **离线 Excel 完整 6 分页表格（含热力色阶与可视化柱状图）**：[`docs/reports/zzz-v3.4-dilution-analysis.xlsx`](./reports/zzz-v3.4-dilution-analysis.xlsx)");
 md.push("> 🌐 **在线实时自定义精算（03 伤害分析 → 实时乘区稀释体检）**：<https://h-void.github.io/zzz-dmg-calculator/>");
 md.push("");
 md.push("## 目录");
 md.push("1. [核心结论与七大乘区反稀释铁律](#一核心结论与七大乘区反稀释铁律)");
-md.push("2. [全 62 角色入队乘区饱和度、词条边际收益与 5 号盘最优解](#二全-62-角色入队乘区饱和度词条边际收益与-5-号盘最优解)");
-md.push("3. [6 大深渊 / 危局 / 高塔天气环境稀释与 5 号盘变阵矩阵](#三6-大深渊--危局--高塔天气环境稀释与-5-号盘变阵矩阵)");
+md.push(`2. [全 ${SC_CHARS.length} 角色入队乘区饱和度、词条边际收益与 5 号盘最优解](#二全-${SC_CHARS.length}-角色入队乘区饱和度词条边际收益与-5-号盘最优解)`);
+md.push("3. [6 大 v3.4 危局 / 式舆 / 高塔天气环境稀释与 5 号盘变阵矩阵](#三6-大-v34-危局--式舆--高塔天气环境稀释与-5-号盘变阵矩阵)");
 md.push("4. [8 类首领 Boss 防御 / 抗性 / 失衡 / 秽盾 / 积蓄抗压制表](#四8-类首领-boss-防御--抗性--失衡--秽盾--积蓄抗压制表)");
 md.push("5. [减防 × 穿透同区反稀释 vs 跨区互稀释二维精确速查表](#五减防--穿透同区反稀释-vs-跨区互稀释二维精确速查表)");
 md.push("6. [异常同属性染色稀释、单色覆写丢跳与 t_rem 紊乱底色专项表](#六异常同属性染色稀释单色覆写丢跳与-t_rem-紊乱底色专项表)");
@@ -596,16 +608,16 @@ md.push("## 一、核心结论与七大乘区反稀释铁律");
 md.push("");
 md.push("| 乘区维度 | 核心机制 / 饱和触发源 | 实测边际收益变化 | 反稀释破局与配装铁律 |");
 md.push("| :--- | :--- | :--- | :--- |");
-md.push("| **1. 攻击 / 贯穿基础区** | 嘉音/柚叶(+1200攻)、千夏(+1050攻)、卢西娅(+900贯穿) | `+1` 大攻词条从 2.2% 降至 1.2%~1.5% | 5/6号盘【局外攻击%】可吃静听/专武等局内攻%二次放大；**耀妮队 40% 减防压低穿透后，5 号【攻击%】常反超属伤与穿透** |");
-md.push("| **2. 双暴区 vs 二次撕裂** | 山大王4(+30%CD)、嘉音(+25%CD)、霜寒(+10%CD) | `+40%` 暴伤由单人 +22% 跌至入队 `+9.3%~11.4%` | 常规暴击超 100% 即 0 收益；**唯独【锋御·克拉蕾】暴击上限 200% 触发二次撕裂平方收益** |");
-md.push("| **3. 增伤乘区** | 莱特(+75%)、静听4+月光4(+42%)、琉音/照(+40%) | `+30%` 增伤普遍被稀释至 **`+8.5%~13.5%`** | 全游头号拥挤乘区！无减防队伍入队增伤常达 `2.6×~3.6×`，5 号盘换【穿透 24%】通常净赚 `1.5%~4.8%` |");
-md.push("| **4. 防御区（减防 × 穿透）** | 妮可 40% 减防、式舆三期 20% 减防 × 丽娜/5 号穿透盘 | 0 减防下 24% 穿透 `+15.1%`；60% 减防下骤降至 `+8.4%` | **同区单堆递增反稀释，减防 × 穿透混搭必互稀释**；命破天生 100% 无视防御与秽盾（穿透/减防恒 0%） |");
-md.push("| **5. 抗性乘区** | 顺弱点首领(-20%抗→1.20×) vs 逆抗首领(+20%抗→0.80×) | `+15%` 减抗：顺弱 `+12.5%` → 逆抗 **`+18.8%`** | 跨属性硬打 `+20%` 逆抗首领时，减抗含金量暴涨 **+50%**，是最稀缺的破防乘区 |");
-md.push("| **6. 失衡易伤与实轴覆盖** | 5800 韧性疯狗首领 + 8s 短失衡窗口大幅压缩 `sShare` | 纯失衡拐收益缩水 `25%~35%` | 短失衡环境优先上【以太帷幕（叶瞬光常驻 2.05×）】、【扳机常驻 35% 易伤】或【无击破三异常/双支援轮椅】 |");
+md.push("| **1. 攻击 / 防御 / 贯穿基础区** | 嘉音/柚叶(+1200攻)、千夏(+1050攻)、知更鸟(+1000防)、卢西娅(+900贯穿) | `+1` 大攻/大防词条从 2.2% 降至 1.2%~1.6% | 5/6号盘【局外百分比】可吃局内%二次放大；**耀妮队 40% 减防压低穿透后，5 号【攻击%】常反超属伤与穿透** |");
+md.push("| **2. 双暴区 vs 二次撕裂** | 山大王4(+30%CD)、嘉音(+25%CD)、霜寒(+10%CD) | `+40%` 暴伤由单人 +22% 跌至入队 `+9.3%~11.4%` | 常规暴击超 100% 即 0 收益；**唯独【锋御·挽昼 / 克拉蕾】暴击上限 200% 触发二次撕裂平方反稀释收益** |");
+md.push("| **3. 增伤乘区** | 莱特(+75%)、知更鸟+雪兔4(+55%)、静听4+月光4(+42%)、琉音/照(+40%) | `+30%` 增伤普遍被稀释至 **`+8.5%~13.5%`** | 全游头号拥挤乘区！无减防队伍入队增伤常达 `2.6×~3.6×`，5 号盘换【穿透 24%】通常净赚 `1.5%~4.8%` |");
+md.push("| **4. 防御区（减防 × 穿透）** | 挽昼+星之碑4(40%无视防)、知更鸟M1(20%减防)、妮可(40%减防) × 5 号穿透盘 | 0 减防下 24% 穿透 `+15.1%`；40% 无视防下骤降至 `+11.0%`，60% 下仅 `+8.4%` | **同区单堆递增反稀释，减防 × 穿透混搭必互稀释**；挽昼自带 40% 无视防时 5 号盘避开穿透，命破天生 100% 无视防御与秽盾 |");
+md.push("| **5. 抗性乘区** | 顺弱点首领(-20%抗→1.20×) vs 逆抗首领(+20%抗→0.80×) | `+15%` 减抗：顺弱 `+12.5%` → 逆抗 **`+18.8%`** | 跨属性硬打 `+20%` 逆抗首领时，减抗（挽昼M1/知更鸟M2/卡芙卡M1）含金量暴涨 **+50%** |");
+md.push("| **6. 失衡易伤与实轴覆盖** | 5800 韧性疯狗首领 + 8s 短失衡窗口大幅压缩 `sShare` | 纯失衡拐收益缩水 `25%~35%` | 短失衡环境优先上【以太帷幕（叶瞬光常驻 2.05×）】、【扳机常驻 35% 易伤】或【卡薇蕾/蕾菲维三异常轮椅】 |");
 md.push("| **7. 异常染色 & 紊乱底色** | 低精通同色队友分摊积蓄条；单色 DoT 高频覆写 | 三同色染色亏损 **`-14%~-23%`**，覆写再丢 **`45%~62%`** | 避开低精通同色工具人（**柚叶甜吓**与**雅独立霜灼条**免疫染色）；优先选流明/感电/侵蚀/灼烧作高倍率紊乱底色 |");
 md.push("");
 
-md.push("## 二、全 62 角色入队乘区饱和度、词条边际收益与 5 号盘最优解");
+md.push(`## 二、全 ${SC_CHARS.length} 角色入队乘区饱和度、词条边际收益与 5 号盘最优解`);
 md.push("");
 md.push("| 角色 | 配置 | 定位 | 属性 | 代表配队 | 最优配装 (4+2 / 4·5·6) | 局内主属 | 膨胀× | 双暴/精通区× | 增伤× | 防御× | 抗性× | 失衡× | +1暴击 | +1暴伤 | +1主属% | +30%增伤 | +24%穿透 | +20%减防 | 稀释诊断与 5 号盘最优解 |");
 md.push("| :--- | :---: | :---: | :---: | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |");
@@ -616,13 +628,13 @@ for (const c of charRowsData) {
 }
 md.push("");
 
-md.push("## 三、6 大深渊 / 危局 / 高塔天气环境稀释与 5 号盘变阵矩阵");
+md.push("## 三、6 大 v3.4 危局 / 式舆 / 高塔天气环境稀释与 5 号盘变阵矩阵");
 md.push("");
-md.push("| 体系分类 | 预设队伍 | 无Buff基准DPS | 基准5号盘 | 式舆一期(异常) | 式舆二期(锋御/减抗) | 式舆三期(强攻/减防) | 危局帷幕(命破/易伤) | 高塔高压(安全轴) | 三期后+24%穿透余量 | 跨天气 5 号盘变阵 |");
-md.push("| :--- | :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |");
+md.push("| 体系分类 | 预设队伍 | 无Buff基准DPS | 基准5号盘 | 3.4锋御危局 | 3.4感电危局 | 3.4紊乱异放 | 3.4式舆剧变 | 危局帷幕 | 高塔高压(安全轴) | 感电危局+24%穿透余量 | 跨天气 5 号盘变阵 |");
+md.push("| :--- | :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |");
 for (const s of stageMatrixRows) {
   md.push(
-    `| ${s.cat} | **${s.name}** | ${fmtInt(s.baseDps)} | ${s.baseD5} | ${fmtSignedPct(s.perStage.shiyu_33_p1.gainVsNone)} | ${fmtSignedPct(s.perStage.shiyu_33_p2.gainVsNone)} | ${fmtSignedPct(s.perStage.shiyu_33_p3.gainVsNone)} | ${fmtSignedPct(s.perStage.da_veil.gainVsNone)} | ${fmtSignedPct(s.perStage.tower_high.gainVsNone)} | ${fmtSignedPct(s.perStage.shiyu_33_p3.remPen24)} | ${s.shiftNote} |`
+    `| ${s.cat} | **${s.name}** | ${fmtInt(s.baseDps)} | ${s.baseD5} | ${fmtSignedPct(s.perStage.da_34_armorer.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_elec_anom.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_anom_ab.gainVsNone)} | ${fmtSignedPct(s.perStage.shiyu_33_3.gainVsNone)} | ${fmtSignedPct(s.perStage.da_veil.gainVsNone)} | ${fmtSignedPct(s.perStage.tower_high.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_elec_anom.remPen24)} | ${s.shiftNote} |`
   );
 }
 md.push("");
@@ -653,7 +665,7 @@ md.push("");
 
 md.push("## 六、异常同属性染色稀释、单色覆写丢跳与 `t_rem` 紊乱底色专项表");
 md.push("");
-md.push("### 6.1 17 组异常配队同条染色与单色覆写实测");
+md.push(`### 6.1 ${anomDilutionRows.length} 组异常配队同条染色与单色覆写实测`);
 md.push("");
 md.push("| 组别 | 测试场景 | 三人配队 | 异常条 | 同条分摊队友 | 主C积蓄纯度 | 快照稀释系数 | 染色亏损 | 紊乱底色 | 紊乱倍率 | 单色DoT覆写丢跳 | 全队实测DPS |");
 md.push("| :--- | :--- | :--- | :---: | :--- | ---: | ---: | ---: | :---: | ---: | ---: | ---: |");
@@ -675,7 +687,7 @@ for (const sp of anomBarSpecRows) {
 }
 md.push("");
 
-const mdOut = path.join(REPO_ROOT, "docs", "dilution-analysis-v3.3.md");
+const mdOut = path.join(REPO_ROOT, "docs", "dilution-analysis-v3.4.md");
 fs.writeFileSync(mdOut, md.join("\n"));
 
 console.log(`Done! Generated:\n  - ${path.relative(REPO_ROOT, mdOut)}\n  - ${path.relative(REPO_ROOT, jsonOut)}`);

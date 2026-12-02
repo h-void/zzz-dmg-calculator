@@ -1,0 +1,6641 @@
+{
+  "version": "3.4.1",
+  "generatedAt": "2026-12-02T13:08:59.235Z",
+  "agentCount": 65,
+  "presetCount": 31,
+  "charRowsData": [
+    {
+      "cid": "1291",
+      "name": "雨果",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "冰",
+      "teamLabel": "雨果 + 莱特 + 莱卡恩",
+      "setCombo": "激素4+极地2",
+      "bestDiscZh": "暴伤/攻击%/攻击%",
+      "combatBase": 4818,
+      "baseExpand": 2.95,
+      "critOrAnomStr": "99%/277%",
+      "effCritOrApMult": 3.73,
+      "dmgM": 2.4,
+      "defM": 0.518,
+      "resM": 1.4,
+      "stunMult": 1.79,
+      "teamDps": 162385,
+      "selfWeightedDps": 148401,
+      "subCr": 0.0104,
+      "subCd": 0.0127,
+      "subStat": 0.0127,
+      "subAp": 0,
+      "gDmg30": 0.1253,
+      "gCd40": 0.1058,
+      "gPen24": 0.1308,
+      "gShred20": 0.142,
+      "gRes15": 0.1071,
+      "gStun30": 0.1558,
+      "d5BestZh": "攻击%",
+      "diag": "暴伤饱和(277%)；补穿透/减抗优先于增伤，5号选【攻击%】(胜穿透% 0.8%)"
+    },
+    {
+      "cid": "1431",
+      "name": "叶瞬光",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "物理",
+      "teamLabel": "叶瞬光 + 千夏 + 照",
+      "setCombo": "沧浪4+河豚2",
+      "bestDiscZh": "暴伤/穿透%/攻击%",
+      "combatBase": 5353,
+      "baseExpand": 3.18,
+      "critOrAnomStr": "100%/275%",
+      "effCritOrApMult": 3.75,
+      "dmgM": 2.7,
+      "defM": 0.551,
+      "resM": 1.2,
+      "stunMult": 2.23,
+      "teamDps": 129698,
+      "selfWeightedDps": 115533,
+      "subCr": 0,
+      "subCd": 0.0128,
+      "subStat": 0.0123,
+      "subAp": 0,
+      "gDmg30": 0.1111,
+      "gCd40": 0.1066,
+      "gPen24": 0.1885,
+      "gShred20": 0.0988,
+      "gRes15": 0.125,
+      "gStun30": 0.0815,
+      "d5BestZh": "穿透%",
+      "diag": "暴率达顶(101%)+暴伤饱和(275%)+增伤严重稀释(2.70×)；补穿透/减抗优先于增伤，5号选【穿透%】(胜攻击% 3.1%)"
+    },
+    {
+      "cid": "1301",
+      "name": "奥菲丝&「鬼火」",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "火",
+      "teamLabel": "奥菲丝&「鬼火」 + 琉音 + 耀嘉音",
+      "setCombo": "炎狱4+折枝2",
+      "bestDiscZh": "暴伤/攻击%/攻击%",
+      "combatBase": 4653,
+      "baseExpand": 2.83,
+      "critOrAnomStr": "100%/285%",
+      "effCritOrApMult": 3.84,
+      "dmgM": 2.93,
+      "defM": 0.649,
+      "resM": 1,
+      "stunMult": 1.66,
+      "teamDps": 140484,
+      "selfWeightedDps": 111162,
+      "subCr": 0.003,
+      "subCd": 0.0124,
+      "subStat": 0.0106,
+      "subAp": 0,
+      "gDmg30": 0.1026,
+      "gCd40": 0.1037,
+      "gPen24": 0.0919,
+      "gShred20": 0.1846,
+      "gRes15": 0.15,
+      "gStun30": 0.1488,
+      "d5BestZh": "攻击%",
+      "diag": "暴伤饱和(285%)+增伤严重稀释(2.92×)+高减防压低穿透(55%)；续叠+20%减防反升至+18.5%，5号选【攻击%】"
+    },
+    {
+      "cid": "1461",
+      "name": "「席德」",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "电",
+      "teamLabel": "「席德」 + 雨果 + 「扳机」",
+      "setCombo": "雷暴4+折枝2",
+      "bestDiscZh": "暴击/攻击%/攻击%",
+      "combatBase": 4769,
+      "baseExpand": 2.9,
+      "critOrAnomStr": "99%/229%",
+      "effCritOrApMult": 3.27,
+      "dmgM": 2.26,
+      "defM": 0.579,
+      "resM": 1.18,
+      "stunMult": 1.76,
+      "teamDps": 185240,
+      "selfWeightedDps": 108009,
+      "subCr": 0.0056,
+      "subCd": 0.0145,
+      "subStat": 0.0132,
+      "subAp": 0,
+      "gDmg30": 0.1325,
+      "gCd40": 0.1212,
+      "gPen24": 0.1124,
+      "gShred20": 0.1614,
+      "gRes15": 0.1271,
+      "gStun30": 0.14,
+      "d5BestZh": "攻击%",
+      "diag": "攻击池膨胀(2.90×)；补穿透/减抗优先于增伤，5号选【攻击%】(胜属伤% 1.7%)"
+    },
+    {
+      "cid": "1591",
+      "name": "希格莉德",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "冰",
+      "teamLabel": "希格莉德 + 洛克茜 + 千夏",
+      "setCombo": "獠牙4+河豚2",
+      "bestDiscZh": "暴伤/穿透%/攻击%",
+      "combatBase": 5086,
+      "baseExpand": 3.08,
+      "critOrAnomStr": "100%/350%",
+      "effCritOrApMult": 4.49,
+      "dmgM": 2.3,
+      "defM": 0.551,
+      "resM": 1.2,
+      "stunMult": 2.07,
+      "teamDps": 132082,
+      "selfWeightedDps": 107911,
+      "subCr": 0.0016,
+      "subCd": 0.0107,
+      "subStat": 0.0107,
+      "subAp": 0,
+      "gDmg30": 0.1307,
+      "gCd40": 0.0889,
+      "gPen24": 0.1885,
+      "gShred20": 0.0988,
+      "gRes15": 0.125,
+      "gStun30": 0.1192,
+      "d5BestZh": "穿透%",
+      "diag": "暴伤饱和(350%)；补穿透/减抗优先于增伤，5号选【穿透%】(胜属伤% 2.4%)"
+    },
+    {
+      "cid": "1631",
+      "name": "赛维里安",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "风",
+      "teamLabel": "赛维里安 + 洛克茜 + 耀嘉音",
+      "setCombo": "拂晓4+河豚2",
+      "bestDiscZh": "暴击/穿透%/攻击%",
+      "combatBase": 4748,
+      "baseExpand": 2.88,
+      "critOrAnomStr": "99%/315%",
+      "effCritOrApMult": 4.14,
+      "dmgM": 2.86,
+      "defM": 0.551,
+      "resM": 1.15,
+      "stunMult": 1.64,
+      "teamDps": 121300,
+      "selfWeightedDps": 99302,
+      "subCr": 0.0057,
+      "subCd": 0.0115,
+      "subStat": 0.0114,
+      "subAp": 0,
+      "gDmg30": 0.105,
+      "gCd40": 0.0962,
+      "gPen24": 0.1885,
+      "gShred20": 0.0988,
+      "gRes15": 0.1304,
+      "gStun30": 0.1456,
+      "d5BestZh": "穿透%",
+      "diag": "暴伤饱和(315%)+增伤严重稀释(2.86×)；补穿透/减抗优先于增伤，5号选【穿透%】(胜攻击% 3.8%)"
+    },
+    {
+      "cid": "1321",
+      "name": "伊芙琳",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "火",
+      "teamLabel": "伊芙琳 + 耀嘉音 + 妮可",
+      "setCombo": "激素4+折枝2",
+      "bestDiscZh": "暴伤/攻击%/攻击%",
+      "combatBase": 5037,
+      "baseExpand": 3.07,
+      "critOrAnomStr": "100%/275%",
+      "effCritOrApMult": 3.75,
+      "dmgM": 2.33,
+      "defM": 0.581,
+      "resM": 1.17,
+      "stunMult": 1.33,
+      "teamDps": 119351,
+      "selfWeightedDps": 96904,
+      "subCr": 0,
+      "subCd": 0.0128,
+      "subStat": 0.0115,
+      "subAp": 0,
+      "gDmg30": 0.129,
+      "gCd40": 0.1066,
+      "gPen24": 0.1117,
+      "gShred20": 0.1622,
+      "gRes15": 0.1284,
+      "gStun30": 0.1505,
+      "d5BestZh": "攻击%",
+      "diag": "暴伤饱和(275%)+高减防压低穿透(40%)；续叠+20%减防反升至+16.2%，5号选【攻击%】"
+    },
+    {
+      "cid": "1201",
+      "name": "悠真",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "电",
+      "teamLabel": "悠真 + 琉音 + 耀嘉音",
+      "setCombo": "雷暴4+河豚2",
+      "bestDiscZh": "攻击%/穿透%/攻击%",
+      "combatBase": 5497,
+      "baseExpand": 3.37,
+      "critOrAnomStr": "100%/281%",
+      "effCritOrApMult": 3.81,
+      "dmgM": 2.86,
+      "defM": 0.551,
+      "resM": 1.12,
+      "stunMult": 1.7,
+      "teamDps": 118765,
+      "selfWeightedDps": 95419,
+      "subCr": 0,
+      "subCd": 0.0126,
+      "subStat": 0.0124,
+      "subAp": 0,
+      "gDmg30": 0.1049,
+      "gCd40": 0.1049,
+      "gPen24": 0.1885,
+      "gShred20": 0.0988,
+      "gRes15": 0.1339,
+      "gStun30": 0.1549,
+      "d5BestZh": "穿透%",
+      "diag": "暴伤饱和(281%)+增伤严重稀释(2.86×)；补穿透/减抗优先于增伤，5号选【穿透%】(胜攻击% 2.6%)"
+    },
+    {
+      "cid": "1521",
+      "name": "希希芙",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "电",
+      "teamLabel": "希希芙 + 「席德」 + 耀嘉音",
+      "setCombo": "雷暴4+摇摆2",
+      "bestDiscZh": "暴击/属伤%/攻击%",
+      "combatBase": 5353,
+      "baseExpand": 3.24,
+      "critOrAnomStr": "98%/242%",
+      "effCritOrApMult": 3.38,
+      "dmgM": 2.47,
+      "defM": 0.599,
+      "resM": 1,
+      "stunMult": 1.3,
+      "teamDps": 146520,
+      "selfWeightedDps": 80586,
+      "subCr": 0.0114,
+      "subCd": 0.014,
+      "subStat": 0.0118,
+      "subAp": 0,
+      "gDmg30": 0.1215,
+      "gCd40": 0.1165,
+      "gPen24": 0.1064,
+      "gShred20": 0.1681,
+      "gRes15": 0.15,
+      "gStun30": 0.1392,
+      "d5BestZh": "属伤%",
+      "diag": "暴伤饱和(242%)+高减防压低穿透(44%)；续叠+20%减防反升至+16.8%，5号选【属伤%】"
+    },
+    {
+      "cid": "1551",
+      "name": "佩洛伊斯",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "以太",
+      "teamLabel": "佩洛伊斯 + 耀嘉音 + 妮可",
+      "setCombo": "拂晓行纪4+啄木2",
+      "bestDiscZh": "暴伤/攻击%/攻击%",
+      "combatBase": 4971,
+      "baseExpand": 3.03,
+      "critOrAnomStr": "98%/255%",
+      "effCritOrApMult": 3.51,
+      "dmgM": 2.84,
+      "defM": 0.581,
+      "resM": 1.16,
+      "stunMult": 1.32,
+      "teamDps": 102616,
+      "selfWeightedDps": 80522,
+      "subCr": 0.0116,
+      "subCd": 0.0134,
+      "subStat": 0.0109,
+      "subAp": 0,
+      "gDmg30": 0.1058,
+      "gCd40": 0.112,
+      "gPen24": 0.1117,
+      "gShred20": 0.1622,
+      "gRes15": 0.1293,
+      "gStun30": 0.1465,
+      "d5BestZh": "攻击%",
+      "diag": "暴伤饱和(255%)+增伤严重稀释(2.83×)+高减防压低穿透(40%)；续叠+20%减防反升至+16.2%，5号选【攻击%】"
+    },
+    {
+      "cid": "1191",
+      "name": "艾莲",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "冰",
+      "teamLabel": "艾莲 + 雨果 + 琉音",
+      "setCombo": "啄木4+河豚2",
+      "bestDiscZh": "攻击%/穿透%/攻击%",
+      "combatBase": 4428,
+      "baseExpand": 2.68,
+      "critOrAnomStr": "100%/263%",
+      "effCritOrApMult": 3.63,
+      "dmgM": 2.04,
+      "defM": 0.551,
+      "resM": 1.1,
+      "stunMult": 1.62,
+      "teamDps": 137516,
+      "selfWeightedDps": 71835,
+      "subCr": 0,
+      "subCd": 0.0132,
+      "subStat": 0.0132,
+      "subAp": 0,
+      "gDmg30": 0.1474,
+      "gCd40": 0.1102,
+      "gPen24": 0.1885,
+      "gShred20": 0.0988,
+      "gRes15": 0.1364,
+      "gStun30": 0.1433,
+      "d5BestZh": "穿透%",
+      "diag": "暴伤饱和(263%)；补穿透/减抗优先于增伤，5号选【穿透%】(胜属伤% 1.0%)"
+    },
+    {
+      "cid": "1021",
+      "name": "猫又",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "物理",
+      "teamLabel": "猫又 + 琉音 + 千夏",
+      "setCombo": "沧浪4+河豚2",
+      "bestDiscZh": "暴伤/穿透%/攻击%",
+      "combatBase": 4253,
+      "baseExpand": 2.67,
+      "critOrAnomStr": "99%/256%",
+      "effCritOrApMult": 3.55,
+      "dmgM": 3.47,
+      "defM": 0.551,
+      "resM": 1,
+      "stunMult": 1.86,
+      "teamDps": 96108,
+      "selfWeightedDps": 70826,
+      "subCr": 0.0043,
+      "subCd": 0.0134,
+      "subStat": 0.0135,
+      "subAp": 0,
+      "gDmg30": 0.0863,
+      "gCd40": 0.112,
+      "gPen24": 0.1885,
+      "gShred20": 0.0988,
+      "gRes15": 0.15,
+      "gStun30": 0.1262,
+      "d5BestZh": "穿透%",
+      "diag": "暴伤饱和(256%)+增伤严重稀释(3.47×)；补穿透/减抗优先于增伤，5号选【穿透%】(胜攻击% 1.7%)"
+    },
+    {
+      "cid": "1241",
+      "name": "朱鸢",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "以太",
+      "teamLabel": "朱鸢 + 耀嘉音 + 妮可",
+      "setCombo": "拂晓行纪4+啄木2",
+      "bestDiscZh": "暴伤/攻击%/攻击%",
+      "combatBase": 4529,
+      "baseExpand": 2.77,
+      "critOrAnomStr": "99%/302%",
+      "effCritOrApMult": 4,
+      "dmgM": 3.22,
+      "defM": 0.581,
+      "resM": 1,
+      "stunMult": 1.35,
+      "teamDps": 87523,
+      "selfWeightedDps": 67560,
+      "subCr": 0.0045,
+      "subCd": 0.0119,
+      "subStat": 0.0119,
+      "subAp": 0,
+      "gDmg30": 0.0932,
+      "gCd40": 0.0994,
+      "gPen24": 0.1117,
+      "gShred20": 0.1622,
+      "gRes15": 0.15,
+      "gStun30": 0.1564,
+      "d5BestZh": "攻击%",
+      "diag": "暴伤饱和(302%)+增伤严重稀释(3.22×)+高减防压低穿透(40%)；续叠+20%减防反升至+16.2%，5号选【攻击%】"
+    },
+    {
+      "cid": "1061",
+      "name": "可琳",
+      "rankCfg": "A(6+5)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "物理",
+      "teamLabel": "可琳 + 琉音 + 千夏",
+      "setCombo": "沧浪4+啄木2",
+      "bestDiscZh": "暴击/穿透%/攻击%",
+      "combatBase": 4143,
+      "baseExpand": 2.89,
+      "critOrAnomStr": "98%/192%",
+      "effCritOrApMult": 2.87,
+      "dmgM": 3.11,
+      "defM": 0.523,
+      "resM": 1.15,
+      "stunMult": 1.97,
+      "teamDps": 80783,
+      "selfWeightedDps": 56372,
+      "subCr": 0.0147,
+      "subCd": 0.0163,
+      "subStat": 0.0124,
+      "subAp": 0,
+      "gDmg30": 0.0966,
+      "gCd40": 0.1361,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.1304,
+      "gStun30": 0.1341,
+      "d5BestZh": "穿透%",
+      "diag": "增伤严重稀释(3.11×)；补穿透/减抗优先于增伤，5号选【穿透%】(胜攻击% 2.3%)"
+    },
+    {
+      "cid": "1381",
+      "name": "零号·安比",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "电",
+      "teamLabel": "零号·安比 + 奥菲丝&「鬼火」 + 「扳机」",
+      "setCombo": "雷暴4+啄木2",
+      "bestDiscZh": "暴击/攻击%/攻击%",
+      "combatBase": 4480,
+      "baseExpand": 2.73,
+      "critOrAnomStr": "100%/236%",
+      "effCritOrApMult": 3.36,
+      "dmgM": 2.09,
+      "defM": 0.625,
+      "resM": 1,
+      "stunMult": 1.75,
+      "teamDps": 101489,
+      "selfWeightedDps": 56124,
+      "subCr": 0.0014,
+      "subCd": 0.0143,
+      "subStat": 0.0141,
+      "subAp": 0,
+      "gDmg30": 0.1439,
+      "gCd40": 0.119,
+      "gPen24": 0.0989,
+      "gShred20": 0.1765,
+      "gRes15": 0.15,
+      "gStun30": 0.1375,
+      "d5BestZh": "攻击%",
+      "diag": "暴伤饱和(236%)+高减防压低穿透(50%)；续叠+20%减防反升至+17.6%，5号选【攻击%】"
+    },
+    {
+      "cid": "1081",
+      "name": "比利",
+      "rankCfg": "A(6+5)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "物理",
+      "teamLabel": "比利 + 琉音 + 耀嘉音",
+      "setCombo": "啄木4+河豚2",
+      "bestDiscZh": "暴击/穿透%/攻击%",
+      "combatBase": 4155,
+      "baseExpand": 2.94,
+      "critOrAnomStr": "99%/207%",
+      "effCritOrApMult": 3.04,
+      "dmgM": 3.7,
+      "defM": 0.551,
+      "resM": 1,
+      "stunMult": 1.66,
+      "teamDps": 71092,
+      "selfWeightedDps": 47810,
+      "subCr": 0.0095,
+      "subCd": 0.0156,
+      "subStat": 0.012,
+      "subAp": 0,
+      "gDmg30": 0.081,
+      "gCd40": 0.1297,
+      "gPen24": 0.1885,
+      "gShred20": 0.0988,
+      "gRes15": 0.15,
+      "gStun30": 0.1488,
+      "d5BestZh": "穿透%",
+      "diag": "增伤严重稀释(3.70×)；补穿透/减抗优先于增伤，5号选【穿透%】(胜攻击% 3.3%)"
+    },
+    {
+      "cid": "1041",
+      "name": "「11号」",
+      "rankCfg": "S(0+1)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "火",
+      "teamLabel": "「11号」 + 「席德」 + 琉音",
+      "setCombo": "静听4+啄木2",
+      "bestDiscZh": "暴击/穿透%/攻击%",
+      "combatBase": 4721,
+      "baseExpand": 3,
+      "critOrAnomStr": "95%/236%",
+      "effCritOrApMult": 3.23,
+      "dmgM": 2.68,
+      "defM": 0.523,
+      "resM": 1,
+      "stunMult": 1.64,
+      "teamDps": 107827,
+      "selfWeightedDps": 40450,
+      "subCr": 0.0175,
+      "subCd": 0.014,
+      "subStat": 0.0124,
+      "subAp": 0,
+      "gDmg30": 0.1118,
+      "gCd40": 0.1171,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.15,
+      "gStun30": 0.1469,
+      "d5BestZh": "穿透%",
+      "diag": "暴伤饱和(236%)+增伤严重稀释(2.68×)；补穿透/减抗优先于增伤，5号选【穿透%】(胜攻击% 2.3%)"
+    },
+    {
+      "cid": "1111",
+      "name": "安东",
+      "rankCfg": "A(6+5)",
+      "wt": "Attack",
+      "wtZh": "强攻",
+      "elemZh": "电",
+      "teamLabel": "安东 + 「席德」 + 耀嘉音",
+      "setCombo": "静听4+啄木2",
+      "bestDiscZh": "暴击/穿透%/攻击%",
+      "combatBase": 4498,
+      "baseExpand": 3.18,
+      "critOrAnomStr": "90%/182%",
+      "effCritOrApMult": 2.64,
+      "dmgM": 2.98,
+      "defM": 0.523,
+      "resM": 1,
+      "stunMult": 1.3,
+      "teamDps": 86152,
+      "selfWeightedDps": 25982,
+      "subCr": 0.0165,
+      "subCd": 0.0164,
+      "subStat": 0.0094,
+      "subAp": 0,
+      "gDmg30": 0.1006,
+      "gCd40": 0.1367,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.15,
+      "gStun30": 0.1374,
+      "d5BestZh": "穿透%",
+      "diag": "增伤严重稀释(2.98×)；补穿透/减抗优先于增伤，5号选【穿透%】(胜属伤% 4.4%)"
+    },
+    {
+      "cid": "1091",
+      "name": "雅",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "冰",
+      "teamLabel": "雅 + 耀嘉音 + 妮可",
+      "setCombo": "折枝4+啄木2",
+      "bestDiscZh": "暴伤/攻击%/攻击%",
+      "combatBase": 4407,
+      "baseExpand": 2.71,
+      "critOrAnomStr": "100/262%·精238",
+      "effCritOrApMult": 3.62,
+      "dmgM": 2.81,
+      "defM": 0.581,
+      "resM": 1.22,
+      "stunMult": 1.29,
+      "teamDps": 143220,
+      "selfWeightedDps": 115873,
+      "subCr": 0,
+      "subCd": 0.011,
+      "subStat": 0.0111,
+      "subAp": 0.0064,
+      "gDmg30": 0.1068,
+      "gCd40": 0.0918,
+      "gPen24": 0.1117,
+      "gShred20": 0.1622,
+      "gRes15": 0.123,
+      "gStun30": 0.1354,
+      "d5BestZh": "攻击%",
+      "diag": "暴伤饱和(262%)+增伤严重稀释(2.81×)+高减防压低穿透(40%)；续叠+20%减防反升至+16.2%，5号选【攻击%】"
+    },
+    {
+      "cid": "1331",
+      "name": "薇薇安",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "以太",
+      "teamLabel": "薇薇安 + 蕾米埃尔 + 菲欧妮",
+      "setCombo": "法厄同4+河豚2",
+      "bestDiscZh": "精通/穿透%/攻击%",
+      "combatBase": 4466,
+      "baseExpand": 2.8,
+      "critOrAnomStr": "精609/掌174",
+      "effCritOrApMult": 8.53,
+      "dmgM": 2.11,
+      "defM": 0.551,
+      "resM": 1,
+      "stunMult": 1.27,
+      "teamDps": 189763,
+      "selfWeightedDps": 99763,
+      "subCr": 0.0003,
+      "subCd": 0.0001,
+      "subStat": 0.0113,
+      "subAp": 0.0144,
+      "gDmg30": 0.1421,
+      "gCd40": 0.0005,
+      "gPen24": 0.1885,
+      "gShred20": 0.0988,
+      "gRes15": 0.15,
+      "gStun30": 0.1262,
+      "d5BestZh": "穿透%",
+      "diag": "精通饱和(609)；双暴近0收益，避低精同色队友，5号选【穿透%】"
+    },
+    {
+      "cid": "1651",
+      "name": "卡芙卡",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "电",
+      "teamLabel": "卡芙卡 + 薇薇安 + 蕾米埃尔",
+      "setCombo": "雷暴4+摇摆2",
+      "bestDiscZh": "精通/穿透%/回能%",
+      "combatBase": 4644,
+      "baseExpand": 2.93,
+      "critOrAnomStr": "精632/掌252",
+      "effCritOrApMult": 6.32,
+      "dmgM": 2.26,
+      "defM": 0.523,
+      "resM": 1,
+      "stunMult": 1.28,
+      "teamDps": 171474,
+      "selfWeightedDps": 80181,
+      "subCr": 0.0001,
+      "subCd": 0,
+      "subStat": 0.0133,
+      "subAp": 0.0141,
+      "gDmg30": 0.1075,
+      "gCd40": 0.0002,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.15,
+      "gStun30": 0.1174,
+      "d5BestZh": "穿透%",
+      "diag": "精通饱和(632)；双暴近0收益，避低精同色队友，5号选【穿透%】"
+    },
+    {
+      "cid": "1501",
+      "name": "爱芮",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "以太",
+      "teamLabel": "爱芮 + 蕾米埃尔 + 维琳娜",
+      "setCombo": "法厄同4+河豚2",
+      "bestDiscZh": "精通/穿透%/掌控%",
+      "combatBase": 3966,
+      "baseExpand": 2.51,
+      "critOrAnomStr": "精685/掌254",
+      "effCritOrApMult": 6.85,
+      "dmgM": 2.02,
+      "defM": 0.551,
+      "resM": 1,
+      "stunMult": 1.3,
+      "teamDps": 149423,
+      "selfWeightedDps": 73187,
+      "subCr": 0.0004,
+      "subCd": 0.0001,
+      "subStat": 0.0127,
+      "subAp": 0.0126,
+      "gDmg30": 0.1492,
+      "gCd40": 0.0007,
+      "gPen24": 0.1885,
+      "gShred20": 0.0988,
+      "gRes15": 0.15,
+      "gStun30": 0.1387,
+      "d5BestZh": "穿透%",
+      "diag": "精通饱和(685)；双暴近0收益，避低精同色队友，5号选【穿透%】"
+    },
+    {
+      "cid": "1581",
+      "name": "蕾米埃尔",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "流明",
+      "teamLabel": "蕾米埃尔 + 菲欧妮 + 维琳娜",
+      "setCombo": "谶羽4+自由2",
+      "bestDiscZh": "精通/属伤%/掌控%",
+      "combatBase": 4517,
+      "baseExpand": 2.88,
+      "critOrAnomStr": "精720/掌150",
+      "effCritOrApMult": 10.08,
+      "dmgM": 2.27,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.27,
+      "teamDps": 168261,
+      "selfWeightedDps": 72475,
+      "subCr": 0.0004,
+      "subCd": 0.0001,
+      "subStat": 0.0161,
+      "subAp": 0.016,
+      "gDmg30": 0.1329,
+      "gCd40": 0.0007,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.1263,
+      "d5BestZh": "攻击%",
+      "diag": "精通饱和(720)；双暴近0收益，避低精同色队友，5号选【攻击%】"
+    },
+    {
+      "cid": "1221",
+      "name": "柳",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "电",
+      "teamLabel": "柳 + 薇薇安 + 蕾米埃尔",
+      "setCombo": "雷暴4+自由2",
+      "bestDiscZh": "精通/穿透%/掌控%",
+      "combatBase": 5253,
+      "baseExpand": 3.31,
+      "critOrAnomStr": "精473/掌192",
+      "effCritOrApMult": 4.73,
+      "dmgM": 2.27,
+      "defM": 0.558,
+      "resM": 1,
+      "stunMult": 1.28,
+      "teamDps": 153689,
+      "selfWeightedDps": 65567,
+      "subCr": 0.0007,
+      "subCd": 0.0001,
+      "subStat": 0.0117,
+      "subAp": 0.018,
+      "gDmg30": 0.1167,
+      "gCd40": 0.0011,
+      "gPen24": 0.1915,
+      "gShred20": 0.097,
+      "gRes15": 0.15,
+      "gStun30": 0.1303,
+      "d5BestZh": "穿透%",
+      "diag": "精通饱和(473)；双暴近0收益，避低精同色队友，5号选【穿透%】"
+    },
+    {
+      "cid": "1541",
+      "name": "普罗米娅",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "冰",
+      "teamLabel": "普罗米娅 + 蕾米埃尔 + 维琳娜",
+      "setCombo": "囚徒4+法厄同2",
+      "bestDiscZh": "精通/属伤%/掌控%",
+      "combatBase": 3978,
+      "baseExpand": 2.51,
+      "critOrAnomStr": "精654/掌249",
+      "effCritOrApMult": 6.54,
+      "dmgM": 2.44,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.28,
+      "teamDps": 142369,
+      "selfWeightedDps": 65357,
+      "subCr": 0.0004,
+      "subCd": 0.0001,
+      "subStat": 0.0127,
+      "subAp": 0.0133,
+      "gDmg30": 0.1232,
+      "gCd40": 0.0006,
+      "gPen24": 0.1218,
+      "gShred20": 0.1519,
+      "gRes15": 0.15,
+      "gStun30": 0.1304,
+      "d5BestZh": "属伤%",
+      "diag": "精通饱和(654)+增伤饱和(2.44×)；双暴近0收益，避低精同色队友，5号选【属伤%】"
+    },
+    {
+      "cid": "1261",
+      "name": "简",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "物理",
+      "teamLabel": "简 + 薇薇安 + 蕾米埃尔",
+      "setCombo": "獠牙4+自由2",
+      "bestDiscZh": "精通/穿透%/掌控%",
+      "combatBase": 3988,
+      "baseExpand": 2.5,
+      "critOrAnomStr": "精488/掌192",
+      "effCritOrApMult": 8.78,
+      "dmgM": 2.64,
+      "defM": 0.523,
+      "resM": 1,
+      "stunMult": 1.27,
+      "teamDps": 137084,
+      "selfWeightedDps": 52913,
+      "subCr": 0.0004,
+      "subCd": 0.0001,
+      "subStat": 0.0122,
+      "subAp": 0.0179,
+      "gDmg30": 0.1138,
+      "gCd40": 0.0006,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.15,
+      "gStun30": 0.1293,
+      "d5BestZh": "穿透%",
+      "diag": "精通饱和(488)+增伤饱和(2.64×)；双暴近0收益，避低精同色队友，5号选【穿透%】"
+    },
+    {
+      "cid": "1561",
+      "name": "维琳娜",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "风",
+      "teamLabel": "维琳娜 + 薇薇安 + 蕾米埃尔",
+      "setCombo": "摇摆4+河豚2",
+      "bestDiscZh": "精通/穿透%/回能%",
+      "combatBase": 3978,
+      "baseExpand": 2.51,
+      "critOrAnomStr": "精549/掌196",
+      "effCritOrApMult": 5.49,
+      "dmgM": 2.46,
+      "defM": 0.551,
+      "resM": 1,
+      "stunMult": 1.27,
+      "teamDps": 159858,
+      "selfWeightedDps": 50334,
+      "subCr": 0.0008,
+      "subCd": 0.0002,
+      "subStat": 0.0121,
+      "subAp": 0.0153,
+      "gDmg30": 0.1229,
+      "gCd40": 0.0013,
+      "gPen24": 0.1885,
+      "gShred20": 0.0988,
+      "gRes15": 0.15,
+      "gStun30": 0.1263,
+      "d5BestZh": "穿透%",
+      "diag": "精通饱和(549)+增伤饱和(2.46×)；双暴近0收益，避低精同色队友，5号选【穿透%】"
+    },
+    {
+      "cid": "1641",
+      "name": "菲欧妮",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "火",
+      "teamLabel": "菲欧妮 + 薇薇安 + 蕾米埃尔",
+      "setCombo": "摇摆4+法厄同2",
+      "bestDiscZh": "精通/穿透%/掌控%",
+      "combatBase": 3978,
+      "baseExpand": 2.51,
+      "critOrAnomStr": "精547/掌255",
+      "effCritOrApMult": 7.66,
+      "dmgM": 2.27,
+      "defM": 0.523,
+      "resM": 1,
+      "stunMult": 1.27,
+      "teamDps": 181619,
+      "selfWeightedDps": 47851,
+      "subCr": 0.0005,
+      "subCd": 0.0001,
+      "subStat": 0.0127,
+      "subAp": 0.0158,
+      "gDmg30": 0.1328,
+      "gCd40": 0.0008,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.15,
+      "gStun30": 0.1262,
+      "d5BestZh": "穿透%",
+      "diag": "精通饱和(547)；双暴近0收益，避低精同色队友，5号选【穿透%】"
+    },
+    {
+      "cid": "1401",
+      "name": "爱丽丝",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "物理",
+      "teamLabel": "爱丽丝 + 薇薇安 + 蕾米埃尔",
+      "setCombo": "摇摆4+法厄同2",
+      "bestDiscZh": "精通/穿透%/掌控%",
+      "combatBase": 4466,
+      "baseExpand": 2.8,
+      "critOrAnomStr": "精558/掌256",
+      "effCritOrApMult": 5.58,
+      "dmgM": 2.41,
+      "defM": 0.523,
+      "resM": 1,
+      "stunMult": 1.29,
+      "teamDps": 135112,
+      "selfWeightedDps": 45017,
+      "subCr": 0.0007,
+      "subCd": 0.0001,
+      "subStat": 0.0108,
+      "subAp": 0.0151,
+      "gDmg30": 0.1218,
+      "gCd40": 0.0012,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.15,
+      "gStun30": 0.1334,
+      "d5BestZh": "穿透%",
+      "diag": "精通饱和(558)+增伤饱和(2.41×)；双暴近0收益，避低精同色队友，5号选【穿透%】"
+    },
+    {
+      "cid": "1171",
+      "name": "柏妮思",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "火",
+      "teamLabel": "柏妮思 + 薇薇安 + 蕾米埃尔",
+      "setCombo": "摇摆4+自由2",
+      "bestDiscZh": "精通/穿透%/掌控%",
+      "combatBase": 4439,
+      "baseExpand": 2.81,
+      "critOrAnomStr": "精454/掌155",
+      "effCritOrApMult": 4.54,
+      "dmgM": 2.62,
+      "defM": 0.523,
+      "resM": 1,
+      "stunMult": 1.25,
+      "teamDps": 137475,
+      "selfWeightedDps": 43128,
+      "subCr": 0.0012,
+      "subCd": 0.0002,
+      "subStat": 0.0108,
+      "subAp": 0.0178,
+      "gDmg30": 0.1125,
+      "gCd40": 0.0019,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.15,
+      "gStun30": 0.1219,
+      "d5BestZh": "穿透%",
+      "diag": "增伤饱和(2.62×)；双暴近0收益，避低精同色队友，5号选【穿透%】"
+    },
+    {
+      "cid": "1181",
+      "name": "格莉丝",
+      "rankCfg": "S(0+1)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "电",
+      "teamLabel": "格莉丝 + 薇薇安 + 蕾米埃尔",
+      "setCombo": "摇摆4+自由2",
+      "bestDiscZh": "精通/穿透%/掌控%",
+      "combatBase": 4151,
+      "baseExpand": 2.75,
+      "critOrAnomStr": "精464/掌196",
+      "effCritOrApMult": 4.64,
+      "dmgM": 2.67,
+      "defM": 0.616,
+      "resM": 1,
+      "stunMult": 1.25,
+      "teamDps": 114347,
+      "selfWeightedDps": 28121,
+      "subCr": 0.0006,
+      "subCd": 0.0001,
+      "subStat": 0.0124,
+      "subAp": 0.0184,
+      "gDmg30": 0.1106,
+      "gCd40": 0.001,
+      "gPen24": 0.2156,
+      "gShred20": 0.0833,
+      "gRes15": 0.15,
+      "gStun30": 0.1202,
+      "d5BestZh": "穿透%",
+      "diag": "精通饱和(464)+增伤饱和(2.67×)；双暴近0收益，避低精同色队友，5号选【穿透%】"
+    },
+    {
+      "cid": "1281",
+      "name": "派派",
+      "rankCfg": "A(6+5)",
+      "wt": "Anomaly",
+      "wtZh": "异常",
+      "elemZh": "物理",
+      "teamLabel": "派派 + 薇薇安 + 蕾米埃尔",
+      "setCombo": "摇摆4+自由2",
+      "bestDiscZh": "精通/穿透%/掌控%",
+      "combatBase": 4327,
+      "baseExpand": 3.13,
+      "critOrAnomStr": "精456/掌151",
+      "effCritOrApMult": 4.56,
+      "dmgM": 2.4,
+      "defM": 0.523,
+      "resM": 1,
+      "stunMult": 1.28,
+      "teamDps": 121200,
+      "selfWeightedDps": 25892,
+      "subCr": 0.0009,
+      "subCd": 0.0002,
+      "subStat": 0.0108,
+      "subAp": 0.0182,
+      "gDmg30": 0.1244,
+      "gCd40": 0.0015,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.15,
+      "gStun30": 0.133,
+      "d5BestZh": "穿透%",
+      "diag": "增伤饱和(2.40×)；双暴近0收益，避低精同色队友，5号选【穿透%】"
+    },
+    {
+      "cid": "1531",
+      "name": "星徽·比利",
+      "rankCfg": "S(0+1)",
+      "wt": "Rupture",
+      "wtZh": "命破",
+      "elemZh": "物理",
+      "teamLabel": "星徽·比利 + 琉音 + 卢西娅",
+      "setCombo": "云岿4+折枝2",
+      "bestDiscZh": "暴击/属伤%/生命%",
+      "combatBase": 3528,
+      "baseExpand": 2.67,
+      "critOrAnomStr": "99%/332%",
+      "effCritOrApMult": 4.3,
+      "dmgM": 3.32,
+      "defM": 1,
+      "resM": 1,
+      "stunMult": 1.68,
+      "teamDps": 148605,
+      "selfWeightedDps": 133307,
+      "subCr": 0.0046,
+      "subCd": 0.0111,
+      "subStat": 0.0085,
+      "subAp": 0,
+      "gDmg30": 0.0995,
+      "gCd40": 0.0924,
+      "gPen24": 0,
+      "gShred20": 0,
+      "gRes15": 0.15,
+      "gStun30": 0.1513,
+      "d5BestZh": "属伤%",
+      "diag": "增伤高饱和(3.32×)+双暴饱和(4.30×)；天生无视防御/秽盾，5号选【属伤%】(胜生命% 2.1%)"
+    },
+    {
+      "cid": "1371",
+      "name": "仪玄",
+      "rankCfg": "S(0+1)",
+      "wt": "Rupture",
+      "wtZh": "命破",
+      "elemZh": "以太",
+      "teamLabel": "仪玄 + 橘福福 + 卢西娅",
+      "setCombo": "云岿4+啄木2",
+      "bestDiscZh": "暴伤/属伤%/生命%",
+      "combatBase": 3516,
+      "baseExpand": 2.66,
+      "critOrAnomStr": "100%/301%",
+      "effCritOrApMult": 4.01,
+      "dmgM": 3.51,
+      "defM": 1,
+      "resM": 1,
+      "stunMult": 1.57,
+      "teamDps": 142128,
+      "selfWeightedDps": 130611,
+      "subCr": 0,
+      "subCd": 0.012,
+      "subStat": 0.0085,
+      "subAp": 0,
+      "gDmg30": 0.0939,
+      "gCd40": 0.0998,
+      "gPen24": 0,
+      "gShred20": 0,
+      "gRes15": 0.15,
+      "gStun30": 0.1554,
+      "d5BestZh": "属伤%",
+      "diag": "增伤高饱和(3.51×)+双暴饱和(4.01×)；天生无视防御/秽盾，5号选【属伤%】(胜生命% 1.6%)"
+    },
+    {
+      "cid": "1051",
+      "name": "伊德海莉",
+      "rankCfg": "S(0+1)",
+      "wt": "Rupture",
+      "wtZh": "命破",
+      "elemZh": "冰",
+      "teamLabel": "伊德海莉 + 琉音 + 卢西娅",
+      "setCombo": "云岿4+折枝2",
+      "bestDiscZh": "暴击/属伤%/生命%",
+      "combatBase": 3463,
+      "baseExpand": 2.62,
+      "critOrAnomStr": "99%/270%",
+      "effCritOrApMult": 3.67,
+      "dmgM": 3.91,
+      "defM": 1,
+      "resM": 1,
+      "stunMult": 1.66,
+      "teamDps": 138039,
+      "selfWeightedDps": 122857,
+      "subCr": 0.0088,
+      "subCd": 0.0129,
+      "subStat": 0.0087,
+      "subAp": 0,
+      "gDmg30": 0.0845,
+      "gCd40": 0.1078,
+      "gPen24": 0,
+      "gShred20": 0,
+      "gRes15": 0.15,
+      "gStun30": 0.1494,
+      "d5BestZh": "属伤%",
+      "diag": "增伤高饱和(3.91×)+双暴饱和(3.67×)；天生无视防御/秽盾，5号选【属伤%】(胜生命% 0.4%)"
+    },
+    {
+      "cid": "1471",
+      "name": "般岳",
+      "rankCfg": "S(0+1)",
+      "wt": "Rupture",
+      "wtZh": "命破",
+      "elemZh": "火",
+      "teamLabel": "般岳 + 琉音 + 卢西娅",
+      "setCombo": "云岿4+啄木2",
+      "bestDiscZh": "暴伤/属伤%/生命%",
+      "combatBase": 3763,
+      "baseExpand": 2.85,
+      "critOrAnomStr": "100%/277%",
+      "effCritOrApMult": 3.77,
+      "dmgM": 3.44,
+      "defM": 1,
+      "resM": 1,
+      "stunMult": 1.66,
+      "teamDps": 121324,
+      "selfWeightedDps": 108058,
+      "subCr": 0,
+      "subCd": 0.0127,
+      "subStat": 0.008,
+      "subAp": 0,
+      "gDmg30": 0.0958,
+      "gCd40": 0.1062,
+      "gPen24": 0,
+      "gShred20": 0,
+      "gRes15": 0.15,
+      "gStun30": 0.1492,
+      "d5BestZh": "属伤%",
+      "diag": "增伤高饱和(3.44×)+双暴饱和(3.77×)；天生无视防御/秽盾，5号选【属伤%】(胜生命% 2.2%)"
+    },
+    {
+      "cid": "1441",
+      "name": "真斗",
+      "rankCfg": "A(6+5)",
+      "wt": "Rupture",
+      "wtZh": "命破",
+      "elemZh": "火",
+      "teamLabel": "真斗 + 琉音 + 卢西娅",
+      "setCombo": "云岿4+啄木2",
+      "bestDiscZh": "暴伤/属伤%/生命%",
+      "combatBase": 3442,
+      "baseExpand": 2.9,
+      "critOrAnomStr": "100%/276%",
+      "effCritOrApMult": 3.75,
+      "dmgM": 3.48,
+      "defM": 1,
+      "resM": 1.08,
+      "stunMult": 1.62,
+      "teamDps": 95696,
+      "selfWeightedDps": 81768,
+      "subCr": 0.0015,
+      "subCd": 0.0128,
+      "subStat": 0.0081,
+      "subAp": 0,
+      "gDmg30": 0.0949,
+      "gCd40": 0.1064,
+      "gPen24": 0,
+      "gShred20": 0,
+      "gRes15": 0.1389,
+      "gStun30": 0.1431,
+      "d5BestZh": "属伤%",
+      "diag": "增伤高饱和(3.48×)+双暴饱和(3.75×)；天生无视防御/秽盾，5号选【属伤%】(胜生命% 2.2%)"
+    },
+    {
+      "cid": "1601",
+      "name": "挽昼",
+      "rankCfg": "S(0+1)",
+      "wt": "Armorer",
+      "wtZh": "锋御",
+      "elemZh": "火",
+      "teamLabel": "挽昼 + 洛克茜 + 知更鸟",
+      "setCombo": "星碑4+啄木2",
+      "bestDiscZh": "暴击/属伤%/防御%",
+      "combatBase": 3740,
+      "baseExpand": 4.22,
+      "critOrAnomStr": "暴199%/撕+210%",
+      "effCritOrApMult": 9.51,
+      "dmgM": 2.79,
+      "defM": 0.581,
+      "resM": 1,
+      "stunMult": 1.67,
+      "teamDps": 158895,
+      "selfWeightedDps": 139129,
+      "subCr": 0.0103,
+      "subCd": 0.0103,
+      "subStat": 0.0114,
+      "subAp": 0,
+      "gDmg30": 0.1269,
+      "gCd40": 0,
+      "gPen24": 0.1117,
+      "gShred20": 0.1622,
+      "gRes15": 0.15,
+      "gStun30": 0.151,
+      "d5BestZh": "属伤%",
+      "diag": "二次撕裂池(199%暴/9.51×)；暴击上限200%平方反稀释，5号选【属伤%】"
+    },
+    {
+      "cid": "1611",
+      "name": "克拉蕾",
+      "rankCfg": "S(0+1)",
+      "wt": "Armorer",
+      "wtZh": "锋御",
+      "elemZh": "电",
+      "teamLabel": "克拉蕾 + 洛克茜 + 知更鸟",
+      "setCombo": "荆棘4+啄木2",
+      "bestDiscZh": "暴击/穿透%/防御%",
+      "combatBase": 3659,
+      "baseExpand": 4.2,
+      "critOrAnomStr": "暴199%/撕+210%",
+      "effCritOrApMult": 9.56,
+      "dmgM": 2.59,
+      "defM": 0.523,
+      "resM": 1,
+      "stunMult": 1.67,
+      "teamDps": 133229,
+      "selfWeightedDps": 113557,
+      "subCr": 0.0056,
+      "subCd": 0.0056,
+      "subStat": 0.0114,
+      "subAp": 0,
+      "gDmg30": 0.1366,
+      "gCd40": 0,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.15,
+      "gStun30": 0.1504,
+      "d5BestZh": "穿透%",
+      "diag": "二次撕裂池(199%暴/9.56×)；暴击上限200%平方反稀释，5号选【穿透%】"
+    },
+    {
+      "cid": "1481",
+      "name": "琉音",
+      "rankCfg": "S(0+1)",
+      "wt": "Stun",
+      "wtZh": "击破",
+      "elemZh": "物理",
+      "teamLabel": "叶瞬光 + 琉音 + 千夏",
+      "setCombo": "山大王4+啄木2",
+      "bestDiscZh": "暴击/攻击%/冲击%",
+      "combatBase": 3553,
+      "baseExpand": 2.41,
+      "critOrAnomStr": "99%/196%",
+      "effCritOrApMult": 3.21,
+      "dmgM": 1.92,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.79,
+      "teamDps": 153230,
+      "selfWeightedDps": 18238,
+      "subCr": 0.0047,
+      "subCd": 0.0149,
+      "subStat": 0.0137,
+      "subAp": 0,
+      "gDmg30": 0.1563,
+      "gCd40": 0.124,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.1201,
+      "d5BestZh": "攻击%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【攻击%】"
+    },
+    {
+      "cid": "1511",
+      "name": "南宫羽",
+      "rankCfg": "S(0+1)",
+      "wt": "Stun",
+      "wtZh": "击破",
+      "elemZh": "以太",
+      "teamLabel": "卡芙卡 + 南宫羽 + 柚叶",
+      "setCombo": "静听4+法厄同2",
+      "bestDiscZh": "精通/属伤%/掌控%",
+      "combatBase": 3960,
+      "baseExpand": 2.71,
+      "critOrAnomStr": "精605/掌212",
+      "effCritOrApMult": 6.05,
+      "dmgM": 2.61,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.55,
+      "teamDps": 134934,
+      "selfWeightedDps": 14440,
+      "subCr": 0.003,
+      "subCd": 0.0006,
+      "subStat": 0.0111,
+      "subAp": 0.0111,
+      "gDmg30": 0.1174,
+      "gCd40": 0.0049,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.1338,
+      "d5BestZh": "穿透%",
+      "diag": "精通饱和(605)+增伤饱和(2.61×)；双暴近0收益，避低精同色队友，5号选【穿透%】"
+    },
+    {
+      "cid": "1621",
+      "name": "洛克茜",
+      "rankCfg": "S(0+1)",
+      "wt": "Stun",
+      "wtZh": "击破",
+      "elemZh": "风",
+      "teamLabel": "挽昼 + 洛克茜 + 知更鸟",
+      "setCombo": "赤翼4+摇摆2",
+      "bestDiscZh": "暴击/穿透%/回能%",
+      "combatBase": 3531,
+      "baseExpand": 2.43,
+      "critOrAnomStr": "100%/187%",
+      "effCritOrApMult": 2.87,
+      "dmgM": 2.66,
+      "defM": 0.523,
+      "resM": 1.15,
+      "stunMult": 1.53,
+      "teamDps": 158895,
+      "selfWeightedDps": 13529,
+      "subCr": 0,
+      "subCd": 0.0167,
+      "subStat": 0.0124,
+      "subAp": 0,
+      "gDmg30": 0.1126,
+      "gCd40": 0.1393,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.1304,
+      "gStun30": 0.1298,
+      "d5BestZh": "穿透%",
+      "diag": "暴率达顶(101%)+增伤严重稀释(2.66×)；拐位先保核心阈值与光环，5号团队最优【穿透%】"
+    },
+    {
+      "cid": "1571",
+      "name": "诺姆",
+      "rankCfg": "S(0+1)",
+      "wt": "Stun",
+      "wtZh": "击破",
+      "elemZh": "火",
+      "teamLabel": "挽昼 + 诺姆 + 知更鸟",
+      "setCombo": "赤翼4+山大王2",
+      "bestDiscZh": "暴击/穿透%/冲击%",
+      "combatBase": 3462,
+      "baseExpand": 2.35,
+      "critOrAnomStr": "100%/232%",
+      "effCritOrApMult": 3.32,
+      "dmgM": 2,
+      "defM": 0.523,
+      "resM": 1.15,
+      "stunMult": 1.51,
+      "teamDps": 140862,
+      "selfWeightedDps": 10387,
+      "subCr": 0,
+      "subCd": 0.0144,
+      "subStat": 0.0128,
+      "subAp": 0,
+      "gDmg30": 0.1497,
+      "gCd40": 0.1204,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.1304,
+      "gStun30": 0.1268,
+      "d5BestZh": "穿透%",
+      "diag": "暴率达顶(101%)；拐位先保核心阈值与光环，5号团队最优【穿透%】"
+    },
+    {
+      "cid": "1361",
+      "name": "「扳机」",
+      "rankCfg": "S(0+1)",
+      "wt": "Stun",
+      "wtZh": "击破",
+      "elemZh": "电",
+      "teamLabel": "零号·安比 + 奥菲丝&「鬼火」 + 「扳机」",
+      "setCombo": "山大王4+震星2",
+      "bestDiscZh": "暴击/攻击%/冲击%",
+      "combatBase": 2803,
+      "baseExpand": 1.91,
+      "critOrAnomStr": "91%/138%",
+      "effCritOrApMult": 2.26,
+      "dmgM": 1.69,
+      "defM": 0.625,
+      "resM": 1,
+      "stunMult": 1.69,
+      "teamDps": 101489,
+      "selfWeightedDps": 8402,
+      "subCr": 0.0146,
+      "subCd": 0.0194,
+      "subStat": 0.0157,
+      "subAp": 0,
+      "gDmg30": 0.178,
+      "gCd40": 0.1619,
+      "gPen24": 0.0989,
+      "gShred20": 0.1765,
+      "gRes15": 0.15,
+      "gStun30": 0.1198,
+      "d5BestZh": "攻击%",
+      "diag": "高减防压低穿透(50%)；拐位先保核心阈值与光环，5号团队最优【攻击%】"
+    },
+    {
+      "cid": "1391",
+      "name": "橘福福",
+      "rankCfg": "S(0+1)",
+      "wt": "Stun",
+      "wtZh": "击破",
+      "elemZh": "火",
+      "teamLabel": "仪玄 + 橘福福 + 卢西娅",
+      "setCombo": "山大王4+震星2",
+      "bestDiscZh": "暴击/攻击%/攻击%",
+      "combatBase": 3570,
+      "baseExpand": 2.41,
+      "critOrAnomStr": "65%/203%",
+      "effCritOrApMult": 2.32,
+      "dmgM": 2.04,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.46,
+      "teamDps": 142128,
+      "selfWeightedDps": 8115,
+      "subCr": 0.021,
+      "subCd": 0.0134,
+      "subStat": 0.0124,
+      "subAp": 0,
+      "gDmg30": 0.1469,
+      "gCd40": 0.112,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.135,
+      "d5BestZh": "攻击%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【攻击%】"
+    },
+    {
+      "cid": "1141",
+      "name": "莱卡恩",
+      "rankCfg": "S(0+1)",
+      "wt": "Stun",
+      "wtZh": "击破",
+      "elemZh": "冰",
+      "teamLabel": "雨果 + 莱特 + 莱卡恩",
+      "setCombo": "摇摆4+啄木2",
+      "bestDiscZh": "暴击/攻击%/冲击%",
+      "combatBase": 2490,
+      "baseExpand": 1.76,
+      "critOrAnomStr": "71%/144%",
+      "effCritOrApMult": 2.02,
+      "dmgM": 2.08,
+      "defM": 0.454,
+      "resM": 1.4,
+      "stunMult": 1.58,
+      "teamDps": 162385,
+      "selfWeightedDps": 6745,
+      "subCr": 0.0171,
+      "subCd": 0.0168,
+      "subStat": 0.017,
+      "subAp": 0,
+      "gDmg30": 0.1439,
+      "gCd40": 0.14,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.1071,
+      "gStun30": 0.129,
+      "d5BestZh": "攻击%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【攻击%】"
+    },
+    {
+      "cid": "1351",
+      "name": "波可娜",
+      "rankCfg": "A(6+5)",
+      "wt": "Stun",
+      "wtZh": "击破",
+      "elemZh": "物理",
+      "teamLabel": "雨果 + 奥菲丝&「鬼火」 + 波可娜",
+      "setCombo": "山大王4+啄木2",
+      "bestDiscZh": "暴击/攻击%/冲击%",
+      "combatBase": 2714,
+      "baseExpand": 2.1,
+      "critOrAnomStr": "78%/154%",
+      "effCritOrApMult": 2.21,
+      "dmgM": 1.89,
+      "defM": 0.526,
+      "resM": 1,
+      "stunMult": 1.32,
+      "teamDps": 110929,
+      "selfWeightedDps": 6357,
+      "subCr": 0.0168,
+      "subCd": 0.017,
+      "subStat": 0.0157,
+      "subAp": 0,
+      "gDmg30": 0.1591,
+      "gCd40": 0.1417,
+      "gPen24": 0.1283,
+      "gShred20": 0.1446,
+      "gRes15": 0.15,
+      "gStun30": 0.1456,
+      "d5BestZh": "攻击%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【攻击%】"
+    },
+    {
+      "cid": "1161",
+      "name": "莱特",
+      "rankCfg": "S(0+1)",
+      "wt": "Stun",
+      "wtZh": "击破",
+      "elemZh": "火",
+      "teamLabel": "伊芙琳 + 莱特 + 耀嘉音",
+      "setCombo": "山大王4+震星2",
+      "bestDiscZh": "暴击/穿透%/冲击%",
+      "combatBase": 3027,
+      "baseExpand": 2,
+      "critOrAnomStr": "72%/183%",
+      "effCritOrApMult": 2.32,
+      "dmgM": 2.39,
+      "defM": 0.523,
+      "resM": 1.15,
+      "stunMult": 1.32,
+      "teamDps": 110356,
+      "selfWeightedDps": 6300,
+      "subCr": 0.0189,
+      "subCd": 0.0149,
+      "subStat": 0.015,
+      "subAp": 0,
+      "gDmg30": 0.1255,
+      "gCd40": 0.1244,
+      "gPen24": 0.1774,
+      "gShred20": 0.1055,
+      "gRes15": 0.1304,
+      "gStun30": 0.1457,
+      "d5BestZh": "穿透%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【穿透%】"
+    },
+    {
+      "cid": "1251",
+      "name": "青衣",
+      "rankCfg": "S(0+1)",
+      "wt": "Stun",
+      "wtZh": "击破",
+      "elemZh": "电",
+      "teamLabel": "雨果 + 奥菲丝&「鬼火」 + 青衣",
+      "setCombo": "山大王4+震星2",
+      "bestDiscZh": "暴击/属伤%/冲击%",
+      "combatBase": 2811,
+      "baseExpand": 1.91,
+      "critOrAnomStr": "70%/135%",
+      "effCritOrApMult": 1.94,
+      "dmgM": 1.74,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.73,
+      "teamDps": 137436,
+      "selfWeightedDps": 5712,
+      "subCr": 0.0167,
+      "subCd": 0.0172,
+      "subStat": 0.0157,
+      "subAp": 0,
+      "gDmg30": 0.1729,
+      "gCd40": 0.1437,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.0977,
+      "d5BestZh": "属伤%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【属伤%】"
+    },
+    {
+      "cid": "1011",
+      "name": "安比",
+      "rankCfg": "A(6+5)",
+      "wt": "Stun",
+      "wtZh": "击破",
+      "elemZh": "电",
+      "teamLabel": "雨果 + 安比 + 青衣",
+      "setCombo": "摇摆4+啄木2",
+      "bestDiscZh": "暴击/攻击%/冲击%",
+      "combatBase": 2292,
+      "baseExpand": 1.79,
+      "critOrAnomStr": "63%/126%",
+      "effCritOrApMult": 1.8,
+      "dmgM": 1.87,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.76,
+      "teamDps": 115775,
+      "selfWeightedDps": 4163,
+      "subCr": 0.0168,
+      "subCd": 0.0169,
+      "subStat": 0.0168,
+      "subAp": 0,
+      "gDmg30": 0.1608,
+      "gCd40": 0.1412,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.0999,
+      "d5BestZh": "攻击%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【攻击%】"
+    },
+    {
+      "cid": "1101",
+      "name": "珂蕾妲",
+      "rankCfg": "S(0+1)",
+      "wt": "Stun",
+      "wtZh": "击破",
+      "elemZh": "火",
+      "teamLabel": "挽昼 + 克拉蕾 + 珂蕾妲",
+      "setCombo": "赤翼4+山大王2",
+      "bestDiscZh": "暴击/属伤%/冲击%",
+      "combatBase": 2501,
+      "baseExpand": 1.76,
+      "critOrAnomStr": "53%/115%",
+      "effCritOrApMult": 1.61,
+      "dmgM": 1.59,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.31,
+      "teamDps": 88490,
+      "selfWeightedDps": 1761,
+      "subCr": 0.0171,
+      "subCd": 0.0158,
+      "subStat": 0.017,
+      "subAp": 0,
+      "gDmg30": 0.1892,
+      "gCd40": 0.1317,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.1404,
+      "d5BestZh": "属伤%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【属伤%】"
+    },
+    {
+      "cid": "1071",
+      "name": "凯撒",
+      "rankCfg": "S(0+1)",
+      "wt": "Defense",
+      "wtZh": "防护",
+      "elemZh": "物理",
+      "teamLabel": "雅 + 凯撒 + 耀嘉音",
+      "setCombo": "雪兔4+啄木2",
+      "bestDiscZh": "暴击/属伤%/回能%",
+      "combatBase": 3941,
+      "baseExpand": 2.77,
+      "critOrAnomStr": "73%/146%",
+      "effCritOrApMult": 2.07,
+      "dmgM": 2.64,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.25,
+      "teamDps": 134956,
+      "selfWeightedDps": 6375,
+      "subCr": 0.017,
+      "subCd": 0.0169,
+      "subStat": 0.0108,
+      "subAp": 0,
+      "gDmg30": 0.1139,
+      "gCd40": 0.1412,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.1193,
+      "d5BestZh": "穿透%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【穿透%】"
+    },
+    {
+      "cid": "1341",
+      "name": "照",
+      "rankCfg": "S(0+1)",
+      "wt": "Defense",
+      "wtZh": "防护",
+      "elemZh": "冰",
+      "teamLabel": "叶瞬光 + 千夏 + 照",
+      "setCombo": "雪兔4+折枝2",
+      "bestDiscZh": "暴击/生命%/生命%",
+      "combatBase": 4254,
+      "baseExpand": 2.88,
+      "critOrAnomStr": "69%/141%",
+      "effCritOrApMult": 1.98,
+      "dmgM": 2.1,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.42,
+      "teamDps": 129698,
+      "selfWeightedDps": 5693,
+      "subCr": 0.0172,
+      "subCd": 0.0168,
+      "subStat": 0.0125,
+      "subAp": 0,
+      "gDmg30": 0.1429,
+      "gCd40": 0.1399,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.1105,
+      "d5BestZh": "穿透%",
+      "diag": "攻击池膨胀(2.88×)；拐位先保核心阈值与光环，5号团队最优【穿透%】"
+    },
+    {
+      "cid": "1661",
+      "name": "知更鸟",
+      "rankCfg": "S(0+1)",
+      "wt": "Defense",
+      "wtZh": "防护",
+      "elemZh": "以太",
+      "teamLabel": "挽昼 + 洛克茜 + 知更鸟",
+      "setCombo": "静听4+云岿2",
+      "bestDiscZh": "暴击/生命%/生命%",
+      "combatBase": 3569,
+      "baseExpand": 2.44,
+      "critOrAnomStr": "48%/100%",
+      "effCritOrApMult": 1.48,
+      "dmgM": 1.86,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.53,
+      "teamDps": 158895,
+      "selfWeightedDps": 5360,
+      "subCr": 0.0162,
+      "subCd": 0.0156,
+      "subStat": 0.0037,
+      "subAp": 0,
+      "gDmg30": 0.1609,
+      "gCd40": 0.1303,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.1298,
+      "d5BestZh": "属伤%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【属伤%】"
+    },
+    {
+      "cid": "1421",
+      "name": "潘引壶",
+      "rankCfg": "A(6+5)",
+      "wt": "Defense",
+      "wtZh": "防护",
+      "elemZh": "物理",
+      "teamLabel": "仪玄 + 橘福福 + 潘引壶",
+      "setCombo": "静听4+啄木2",
+      "bestDiscZh": "暴击/攻击%/攻击%",
+      "combatBase": 3017,
+      "baseExpand": 2.35,
+      "critOrAnomStr": "78%/159%",
+      "effCritOrApMult": 2.24,
+      "dmgM": 2.17,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.43,
+      "teamDps": 114488,
+      "selfWeightedDps": 4651,
+      "subCr": 0.017,
+      "subCd": 0.0167,
+      "subStat": 0.0128,
+      "subAp": 0,
+      "gDmg30": 0.1381,
+      "gCd40": 0.1392,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.1288,
+      "d5BestZh": "攻击%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【攻击%】"
+    },
+    {
+      "cid": "1121",
+      "name": "本",
+      "rankCfg": "A(6+5)",
+      "wt": "Defense",
+      "wtZh": "防护",
+      "elemZh": "火",
+      "teamLabel": "仪玄 + 橘福福 + 本",
+      "setCombo": "雪兔4+啄木2",
+      "bestDiscZh": "暴击/攻击%/回能%",
+      "combatBase": 2935,
+      "baseExpand": 2.3,
+      "critOrAnomStr": "94%/183%",
+      "effCritOrApMult": 2.71,
+      "dmgM": 2.03,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.41,
+      "teamDps": 76337,
+      "selfWeightedDps": 3951,
+      "subCr": 0.0157,
+      "subCd": 0.0161,
+      "subStat": 0.0127,
+      "subAp": 0,
+      "gDmg30": 0.1432,
+      "gCd40": 0.134,
+      "gPen24": 0.1461,
+      "gShred20": 0.1187,
+      "gRes15": 0.1455,
+      "gStun30": 0.1211,
+      "d5BestZh": "穿透%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【穿透%】"
+    },
+    {
+      "cid": "1271",
+      "name": "赛斯",
+      "rankCfg": "A(6+5)",
+      "wt": "Defense",
+      "wtZh": "防护",
+      "elemZh": "电",
+      "teamLabel": "叶瞬光 + 「席德」 + 赛斯",
+      "setCombo": "雪兔4+雷暴2",
+      "bestDiscZh": "暴击/属伤%/回能%",
+      "combatBase": 2586,
+      "baseExpand": 2.04,
+      "critOrAnomStr": "精190/掌86",
+      "effCritOrApMult": 1.9,
+      "dmgM": 1.83,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.24,
+      "teamDps": 79886,
+      "selfWeightedDps": 2482,
+      "subCr": 0.0146,
+      "subCd": 0.014,
+      "subStat": 0.0142,
+      "subAp": 0.0043,
+      "gDmg30": 0.1641,
+      "gCd40": 0.117,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.1157,
+      "d5BestZh": "属伤%",
+      "diag": "染色稀释(-11.9%)；双暴近0收益，避低精同色队友，5号选【属伤%】"
+    },
+    {
+      "cid": "1131",
+      "name": "苍角",
+      "rankCfg": "A(6+5)",
+      "wt": "Support",
+      "wtZh": "支援",
+      "elemZh": "冰",
+      "teamLabel": "雨果 + 莱卡恩 + 苍角",
+      "setCombo": "月光4+摇摆2",
+      "bestDiscZh": "暴击/攻击%/攻击%",
+      "combatBase": 4031,
+      "baseExpand": 3.12,
+      "critOrAnomStr": "78%/155%",
+      "effCritOrApMult": 2.2,
+      "dmgM": 2.16,
+      "defM": 0.454,
+      "resM": 1.35,
+      "stunMult": 1.51,
+      "teamDps": 164466,
+      "selfWeightedDps": 17518,
+      "subCr": 0.0169,
+      "subCd": 0.0169,
+      "subStat": 0.0108,
+      "subAp": 0,
+      "gDmg30": 0.1392,
+      "gCd40": 0.1411,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.1111,
+      "gStun30": 0.1194,
+      "d5BestZh": "穿透%",
+      "diag": "攻击池膨胀(3.12×)；拐位先保核心阈值与光环，5号团队最优【穿透%】"
+    },
+    {
+      "cid": "1031",
+      "name": "妮可",
+      "rankCfg": "A(6+5)",
+      "wt": "Support",
+      "wtZh": "支援",
+      "elemZh": "以太",
+      "teamLabel": "佩洛伊斯 + 耀嘉音 + 妮可",
+      "setCombo": "静听4+折枝2",
+      "bestDiscZh": "暴击/攻击%/回能%",
+      "combatBase": 3300,
+      "baseExpand": 2.59,
+      "critOrAnomStr": "78%/158%",
+      "effCritOrApMult": 2.23,
+      "dmgM": 2.41,
+      "defM": 0.581,
+      "resM": 1,
+      "stunMult": 1.24,
+      "teamDps": 102616,
+      "selfWeightedDps": 15436,
+      "subCr": 0.0162,
+      "subCd": 0.0159,
+      "subStat": 0.0116,
+      "subAp": 0.0047,
+      "gDmg30": 0.1246,
+      "gCd40": 0.1326,
+      "gPen24": 0.1117,
+      "gShred20": 0.1622,
+      "gRes15": 0.15,
+      "gStun30": 0.1152,
+      "d5BestZh": "攻击%",
+      "diag": "高减防压低穿透(40%)；拐位先保核心阈值与光环，5号团队最优【攻击%】"
+    },
+    {
+      "cid": "1151",
+      "name": "露西",
+      "rankCfg": "A(6+5)",
+      "wt": "Support",
+      "wtZh": "支援",
+      "elemZh": "火",
+      "teamLabel": "雅 + 莱特 + 露西",
+      "setCombo": "静听4+啄木2",
+      "bestDiscZh": "暴击/攻击%/攻击%",
+      "combatBase": 3477,
+      "baseExpand": 2.71,
+      "critOrAnomStr": "80%/177%",
+      "effCritOrApMult": 2.42,
+      "dmgM": 2.06,
+      "defM": 0.454,
+      "resM": 1.15,
+      "stunMult": 1.34,
+      "teamDps": 111822,
+      "selfWeightedDps": 9383,
+      "subCr": 0.0176,
+      "subCd": 0.0159,
+      "subStat": 0.0128,
+      "subAp": 0,
+      "gDmg30": 0.1455,
+      "gCd40": 0.1326,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.1304,
+      "gStun30": 0.1528,
+      "d5BestZh": "穿透%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【穿透%】"
+    },
+    {
+      "cid": "1491",
+      "name": "千夏",
+      "rankCfg": "S(0+1)",
+      "wt": "Support",
+      "wtZh": "支援",
+      "elemZh": "物理",
+      "teamLabel": "叶瞬光 + 千夏 + 照",
+      "setCombo": "静听4+啄木2",
+      "bestDiscZh": "暴击/攻击%/攻击%",
+      "combatBase": 6309,
+      "baseExpand": 4.31,
+      "critOrAnomStr": "61%/125%",
+      "effCritOrApMult": 1.77,
+      "dmgM": 2.1,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.4,
+      "teamDps": 129698,
+      "selfWeightedDps": 7520,
+      "subCr": 0.0171,
+      "subCd": 0.0166,
+      "subStat": 0.0084,
+      "subAp": 0,
+      "gDmg30": 0.1429,
+      "gCd40": 0.1382,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.1071,
+      "d5BestZh": "攻击%",
+      "diag": "攻击池膨胀(4.31×)；拐位先保核心阈值与光环，5号团队最优【攻击%】"
+    },
+    {
+      "cid": "1311",
+      "name": "耀嘉音",
+      "rankCfg": "S(0+1)",
+      "wt": "Support",
+      "wtZh": "支援",
+      "elemZh": "以太",
+      "teamLabel": "佩洛伊斯 + 耀嘉音 + 妮可",
+      "setCombo": "月光4+摇摆2",
+      "bestDiscZh": "攻击%/攻击%/攻击%",
+      "combatBase": 4660,
+      "baseExpand": 3.26,
+      "critOrAnomStr": "63%/123%",
+      "effCritOrApMult": 1.78,
+      "dmgM": 2.34,
+      "defM": 0.581,
+      "resM": 1,
+      "stunMult": 1.24,
+      "teamDps": 102616,
+      "selfWeightedDps": 5956,
+      "subCr": 0.0166,
+      "subCd": 0.0171,
+      "subStat": 0.0092,
+      "subAp": 0,
+      "gDmg30": 0.1285,
+      "gCd40": 0.1422,
+      "gPen24": 0.1117,
+      "gShred20": 0.1622,
+      "gRes15": 0.15,
+      "gStun30": 0.1152,
+      "d5BestZh": "攻击%",
+      "diag": "高减防压低穿透(40%)；拐位先保核心阈值与光环，5号团队最优【攻击%】"
+    },
+    {
+      "cid": "1211",
+      "name": "丽娜",
+      "rankCfg": "S(0+1)",
+      "wt": "Support",
+      "wtZh": "支援",
+      "elemZh": "电",
+      "teamLabel": "克拉蕾 + 洛克茜 + 丽娜",
+      "setCombo": "静听4+河豚2",
+      "bestDiscZh": "暴击/穿透%/回能%",
+      "combatBase": 2475,
+      "baseExpand": 1.77,
+      "critOrAnomStr": "70%/138%",
+      "effCritOrApMult": 1.96,
+      "dmgM": 1.82,
+      "defM": 1,
+      "resM": 1,
+      "stunMult": 1.5,
+      "teamDps": 123573,
+      "selfWeightedDps": 4642,
+      "subCr": 0.0169,
+      "subCd": 0.0171,
+      "subStat": 0.017,
+      "subAp": 0,
+      "gDmg30": 0.1651,
+      "gCd40": 0.1422,
+      "gPen24": 0,
+      "gShred20": 0,
+      "gRes15": 0.15,
+      "gStun30": 0.1257,
+      "d5BestZh": "穿透%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【穿透%】"
+    },
+    {
+      "cid": "1411",
+      "name": "柚叶",
+      "rankCfg": "S(0+1)",
+      "wt": "Support",
+      "wtZh": "支援",
+      "elemZh": "物理",
+      "teamLabel": "卡芙卡 + 薇薇安 + 柚叶",
+      "setCombo": "月光4+法厄同2",
+      "bestDiscZh": "精通/攻击%/掌控%",
+      "combatBase": 4224,
+      "baseExpand": 2.87,
+      "critOrAnomStr": "精335/掌201",
+      "effCritOrApMult": 3.35,
+      "dmgM": 1.86,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.25,
+      "teamDps": 121860,
+      "selfWeightedDps": 2911,
+      "subCr": 0.0049,
+      "subCd": 0.001,
+      "subStat": 0.0105,
+      "subAp": 0.0156,
+      "gDmg30": 0.1753,
+      "gCd40": 0.0082,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.119,
+      "d5BestZh": "攻击%",
+      "diag": "攻精均衡；双暴近0收益，避低精同色队友，5号选【攻击%】"
+    },
+    {
+      "cid": "1451",
+      "name": "卢西娅",
+      "rankCfg": "S(0+1)",
+      "wt": "Support",
+      "wtZh": "支援",
+      "elemZh": "以太",
+      "teamLabel": "仪玄 + 橘福福 + 卢西娅",
+      "setCombo": "静听4+云岿2",
+      "bestDiscZh": "生命%/生命%/生命%",
+      "combatBase": 1979,
+      "baseExpand": 1.34,
+      "critOrAnomStr": "46%/160%",
+      "effCritOrApMult": 1.73,
+      "dmgM": 2.02,
+      "defM": 0.454,
+      "resM": 1,
+      "stunMult": 1.44,
+      "teamDps": 142128,
+      "selfWeightedDps": 2445,
+      "subCr": 0.0222,
+      "subCd": 0.0127,
+      "subStat": 0.0223,
+      "subAp": 0,
+      "gDmg30": 0.1483,
+      "gCd40": 0.1057,
+      "gPen24": 0.1506,
+      "gShred20": 0.1225,
+      "gRes15": 0.15,
+      "gStun30": 0.1318,
+      "d5BestZh": "攻击%",
+      "diag": "温和稀释；拐位先保核心阈值与光环，5号团队最优【攻击%】"
+    }
+  ],
+  "stageMatrixRows": [
+    {
+      "id": "p_sun_rox_rob",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【挽洛知】挽昼 + 洛克茜 + 知更鸟",
+      "baseDps": 158895,
+      "baseD5": "属伤%",
+      "perStage": {
+        "none": {
+          "dps": 158895,
+          "gainVsNone": 0,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1269,
+          "remCd40": 0,
+          "remPen24": 0.1117
+        },
+        "da_34_armorer": {
+          "dps": 263687,
+          "gainVsNone": 0.6595,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1193,
+          "remCd40": 0,
+          "remPen24": 0.1117
+        },
+        "da_34_elec_anom": {
+          "dps": 209903,
+          "gainVsNone": 0.321,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1269,
+          "remCd40": 0,
+          "remPen24": 0.0764
+        },
+        "da_34_anom_ab": {
+          "dps": 165575,
+          "gainVsNone": 0.042,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1217,
+          "remCd40": 0,
+          "remPen24": 0.1117
+        },
+        "shiyu_33_3": {
+          "dps": 217669,
+          "gainVsNone": 0.3699,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1126,
+          "remCd40": 0,
+          "remPen24": 0.1117
+        },
+        "da_veil": {
+          "dps": 195659,
+          "gainVsNone": 0.2314,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1148,
+          "remCd40": 0,
+          "remPen24": 0.1117
+        },
+        "tower_high": {
+          "dps": 144651,
+          "gainVsNone": -0.0896,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1274,
+          "remCd40": 0,
+          "remPen24": 0.1117
+        }
+      },
+      "shiftNote": "全天气锁【属伤%】"
+    },
+    {
+      "id": "p_sun_nor_rob",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【挽诺知】挽昼 + 诺姆 + 知更鸟",
+      "baseDps": 140862,
+      "baseD5": "属伤%",
+      "perStage": {
+        "none": {
+          "dps": 140862,
+          "gainVsNone": 0,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1198,
+          "remCd40": 0,
+          "remPen24": 0.1117
+        },
+        "da_34_armorer": {
+          "dps": 237129,
+          "gainVsNone": 0.6834,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.113,
+          "remCd40": 0,
+          "remPen24": 0.1117
+        },
+        "da_34_elec_anom": {
+          "dps": 186345,
+          "gainVsNone": 0.3229,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1198,
+          "remCd40": 0,
+          "remPen24": 0.0764
+        },
+        "da_34_anom_ab": {
+          "dps": 146575,
+          "gainVsNone": 0.0406,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1152,
+          "remCd40": 0,
+          "remPen24": 0.1117
+        },
+        "shiyu_33_3": {
+          "dps": 191767,
+          "gainVsNone": 0.3614,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.107,
+          "remCd40": 0,
+          "remPen24": 0.1117
+        },
+        "da_veil": {
+          "dps": 172225,
+          "gainVsNone": 0.2226,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1089,
+          "remCd40": 0,
+          "remPen24": 0.1117
+        },
+        "tower_high": {
+          "dps": 127490,
+          "gainVsNone": -0.0949,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1203,
+          "remCd40": 0,
+          "remPen24": 0.1117
+        }
+      },
+      "shiftNote": "全天气锁【属伤%】"
+    },
+    {
+      "id": "p_cla_rox_rob",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【克洛知】克拉蕾 + 洛克茜 + 知更鸟",
+      "baseDps": 133229,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 133229,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1366,
+          "remCd40": 0,
+          "remPen24": 0.1774
+        },
+        "da_34_armorer": {
+          "dps": 219650,
+          "gainVsNone": 0.6487,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1278,
+          "remCd40": 0,
+          "remPen24": 0.1774
+        },
+        "da_34_elec_anom": {
+          "dps": 167302,
+          "gainVsNone": 0.2557,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1201,
+          "remCd40": 0,
+          "remPen24": 0.1283
+        },
+        "da_34_anom_ab": {
+          "dps": 139183,
+          "gainVsNone": 0.0447,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1306,
+          "remCd40": 0,
+          "remPen24": 0.1774
+        },
+        "shiyu_33_3": {
+          "dps": 184278,
+          "gainVsNone": 0.3832,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1201,
+          "remCd40": 0,
+          "remPen24": 0.1774
+        },
+        "da_veil": {
+          "dps": 165365,
+          "gainVsNone": 0.2412,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1226,
+          "remCd40": 0,
+          "remPen24": 0.1774
+        },
+        "tower_high": {
+          "dps": 121243,
+          "gainVsNone": -0.09,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1372,
+          "remCd40": 0,
+          "remPen24": 0.1774
+        }
+      },
+      "shiftNote": "变阵[感电危局:穿透%→属伤%]"
+    },
+    {
+      "id": "p_kaf_viv_rem",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【卡薇蕾】卡芙卡 + 薇薇安 + 蕾米埃尔",
+      "baseDps": 171474,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 171474,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1075,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "da_34_armorer": {
+          "dps": 182462,
+          "gainVsNone": 0.0641,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.102,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "da_34_elec_anom": {
+          "dps": 269576,
+          "gainVsNone": 0.5721,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0926,
+          "remCd40": 0.0001,
+          "remPen24": 0.1283
+        },
+        "da_34_anom_ab": {
+          "dps": 238082,
+          "gainVsNone": 0.3884,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0826,
+          "remCd40": 0.0001,
+          "remPen24": 0.1774
+        },
+        "shiyu_33_3": {
+          "dps": 232115,
+          "gainVsNone": 0.3536,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0971,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "da_veil": {
+          "dps": 204520,
+          "gainVsNone": 0.1927,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0987,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "tower_high": {
+          "dps": 169529,
+          "gainVsNone": -0.0113,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1075,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        }
+      },
+      "shiftNote": "变阵[感电危局:穿透%→攻击%]"
+    },
+    {
+      "id": "p_kaf_viv_yuz",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【卡薇柚】卡芙卡 + 薇薇安 + 柚叶",
+      "baseDps": 121860,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 121860,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1001,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "da_34_armorer": {
+          "dps": 129057,
+          "gainVsNone": 0.0591,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0954,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "da_34_elec_anom": {
+          "dps": 190410,
+          "gainVsNone": 0.5625,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0872,
+          "remCd40": 0.0001,
+          "remPen24": 0.1283
+        },
+        "da_34_anom_ab": {
+          "dps": 167034,
+          "gainVsNone": 0.3707,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0784,
+          "remCd40": 0.0001,
+          "remPen24": 0.1774
+        },
+        "shiyu_33_3": {
+          "dps": 163481,
+          "gainVsNone": 0.3416,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.091,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "da_veil": {
+          "dps": 144648,
+          "gainVsNone": 0.187,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0925,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "tower_high": {
+          "dps": 120598,
+          "gainVsNone": -0.0104,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1001,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        }
+      },
+      "shiftNote": "变阵[感电危局:穿透%→攻击%]"
+    },
+    {
+      "id": "p_kaf_nan_yuz",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【卡南柚】卡芙卡 + 南宫羽 + 柚叶",
+      "baseDps": 134934,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 134934,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0932,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "da_34_armorer": {
+          "dps": 141456,
+          "gainVsNone": 0.0483,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.089,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "da_34_elec_anom": {
+          "dps": 214191,
+          "gainVsNone": 0.5874,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0818,
+          "remCd40": 0.0001,
+          "remPen24": 0.1283
+        },
+        "da_34_anom_ab": {
+          "dps": 183148,
+          "gainVsNone": 0.3573,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.074,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "shiyu_33_3": {
+          "dps": 177612,
+          "gainVsNone": 0.3163,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0852,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "da_veil": {
+          "dps": 159032,
+          "gainVsNone": 0.1786,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0865,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        },
+        "tower_high": {
+          "dps": 124547,
+          "gainVsNone": -0.077,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0934,
+          "remCd40": 0.0002,
+          "remPen24": 0.1774
+        }
+      },
+      "shiftNote": "变阵[感电危局:穿透%→攻击%]"
+    },
+    {
+      "id": "p_yix_fuf_luc",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【仪橘卢】仪玄 + 橘福福 + 卢西娅",
+      "baseDps": 142128,
+      "baseD5": "属伤%",
+      "perStage": {
+        "none": {
+          "dps": 142128,
+          "gainVsNone": 0,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0939,
+          "remCd40": 0.0998,
+          "remPen24": 0
+        },
+        "da_34_armorer": {
+          "dps": 149037,
+          "gainVsNone": 0.0486,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0897,
+          "remCd40": 0.0998,
+          "remPen24": 0
+        },
+        "da_34_elec_anom": {
+          "dps": 158079,
+          "gainVsNone": 0.1122,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0939,
+          "remCd40": 0.0998,
+          "remPen24": 0
+        },
+        "da_34_anom_ab": {
+          "dps": 146734,
+          "gainVsNone": 0.0324,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.091,
+          "remCd40": 0.0998,
+          "remPen24": 0
+        },
+        "shiyu_33_3": {
+          "dps": 205671,
+          "gainVsNone": 0.4471,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0858,
+          "remCd40": 0.0907,
+          "remPen24": 0
+        },
+        "da_veil": {
+          "dps": 214851,
+          "gainVsNone": 0.5117,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0871,
+          "remCd40": 0.0918,
+          "remPen24": 0
+        },
+        "tower_high": {
+          "dps": 128842,
+          "gainVsNone": -0.0935,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0944,
+          "remCd40": 0.0998,
+          "remPen24": 0
+        }
+      },
+      "shiftNote": "全天气锁【属伤%】"
+    },
+    {
+      "id": "p_pyr_ast_nic",
+      "cat": "耀妮·万能轮椅",
+      "name": "【佩耀妮】佩洛伊斯 + 耀嘉音 + 妮可",
+      "baseDps": 102616,
+      "baseD5": "攻击%",
+      "perStage": {
+        "none": {
+          "dps": 102616,
+          "gainVsNone": 0,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1058,
+          "remCd40": 0.112,
+          "remPen24": 0.1117
+        },
+        "da_34_armorer": {
+          "dps": 108221,
+          "gainVsNone": 0.0546,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1005,
+          "remCd40": 0.112,
+          "remPen24": 0.1117
+        },
+        "da_34_elec_anom": {
+          "dps": 136125,
+          "gainVsNone": 0.3265,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1058,
+          "remCd40": 0.112,
+          "remPen24": 0.0764
+        },
+        "da_34_anom_ab": {
+          "dps": 107066,
+          "gainVsNone": 0.0434,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1022,
+          "remCd40": 0.112,
+          "remPen24": 0.1117
+        },
+        "shiyu_33_3": {
+          "dps": 149879,
+          "gainVsNone": 0.4606,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0957,
+          "remCd40": 0.1007,
+          "remPen24": 0.1117
+        },
+        "da_veil": {
+          "dps": 134964,
+          "gainVsNone": 0.3152,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0972,
+          "remCd40": 0.102,
+          "remPen24": 0.1117
+        },
+        "tower_high": {
+          "dps": 101274,
+          "gainVsNone": -0.0131,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1058,
+          "remCd40": 0.112,
+          "remPen24": 0.1117
+        }
+      },
+      "shiftNote": "全天气锁【攻击%】"
+    },
+    {
+      "id": "p_miy_ast_nic",
+      "cat": "耀妮·万能轮椅",
+      "name": "【雅耀妮】雅 + 耀嘉音 + 妮可",
+      "baseDps": 143220,
+      "baseD5": "攻击%",
+      "perStage": {
+        "none": {
+          "dps": 143220,
+          "gainVsNone": 0,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1068,
+          "remCd40": 0.0918,
+          "remPen24": 0.1117
+        },
+        "da_34_armorer": {
+          "dps": 151004,
+          "gainVsNone": 0.0544,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1014,
+          "remCd40": 0.0918,
+          "remPen24": 0.1117
+        },
+        "da_34_elec_anom": {
+          "dps": 207348,
+          "gainVsNone": 0.4478,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1042,
+          "remCd40": 0.0884,
+          "remPen24": 0.0764
+        },
+        "da_34_anom_ab": {
+          "dps": 164949,
+          "gainVsNone": 0.1517,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0989,
+          "remCd40": 0.0881,
+          "remPen24": 0.1117
+        },
+        "shiyu_33_3": {
+          "dps": 201190,
+          "gainVsNone": 0.4048,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0965,
+          "remCd40": 0.0876,
+          "remPen24": 0.1117
+        },
+        "da_veil": {
+          "dps": 182055,
+          "gainVsNone": 0.2712,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.098,
+          "remCd40": 0.0886,
+          "remPen24": 0.1117
+        },
+        "tower_high": {
+          "dps": 141276,
+          "gainVsNone": -0.0136,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1068,
+          "remCd40": 0.0918,
+          "remPen24": 0.1117
+        }
+      },
+      "shiftNote": "全天气锁【攻击%】"
+    },
+    {
+      "id": "p_eve_ast_nic",
+      "cat": "耀妮·万能轮椅",
+      "name": "【伊耀妮】伊芙琳 + 耀嘉音 + 妮可",
+      "baseDps": 119351,
+      "baseD5": "攻击%",
+      "perStage": {
+        "none": {
+          "dps": 119351,
+          "gainVsNone": 0,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.129,
+          "remCd40": 0.1066,
+          "remPen24": 0.1117
+        },
+        "da_34_armorer": {
+          "dps": 126970,
+          "gainVsNone": 0.0638,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1212,
+          "remCd40": 0.1066,
+          "remPen24": 0.1117
+        },
+        "da_34_elec_anom": {
+          "dps": 158443,
+          "gainVsNone": 0.3275,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.129,
+          "remCd40": 0.1066,
+          "remPen24": 0.0764
+        },
+        "da_34_anom_ab": {
+          "dps": 125412,
+          "gainVsNone": 0.0508,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1237,
+          "remCd40": 0.1066,
+          "remPen24": 0.1117
+        },
+        "shiyu_33_3": {
+          "dps": 176084,
+          "gainVsNone": 0.4753,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1143,
+          "remCd40": 0.0963,
+          "remPen24": 0.1117
+        },
+        "da_veil": {
+          "dps": 158895,
+          "gainVsNone": 0.3313,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1165,
+          "remCd40": 0.0975,
+          "remPen24": 0.1117
+        },
+        "tower_high": {
+          "dps": 117772,
+          "gainVsNone": -0.0132,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.129,
+          "remCd40": 0.1066,
+          "remPen24": 0.1117
+        }
+      },
+      "shiftNote": "全天气锁【攻击%】"
+    },
+    {
+      "id": "p_zhu_ast_nic",
+      "cat": "耀妮·万能轮椅",
+      "name": "【朱耀妮】朱鸢 + 耀嘉音 + 妮可",
+      "baseDps": 87523,
+      "baseD5": "攻击%",
+      "perStage": {
+        "none": {
+          "dps": 87523,
+          "gainVsNone": 0,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0932,
+          "remCd40": 0.0994,
+          "remPen24": 0.1117
+        },
+        "da_34_armorer": {
+          "dps": 91929,
+          "gainVsNone": 0.0503,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0891,
+          "remCd40": 0.0994,
+          "remPen24": 0.1117
+        },
+        "da_34_elec_anom": {
+          "dps": 117313,
+          "gainVsNone": 0.3404,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0932,
+          "remCd40": 0.0994,
+          "remPen24": 0.0764
+        },
+        "da_34_anom_ab": {
+          "dps": 91137,
+          "gainVsNone": 0.0413,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0904,
+          "remCd40": 0.0994,
+          "remPen24": 0.1117
+        },
+        "shiyu_33_3": {
+          "dps": 128272,
+          "gainVsNone": 0.4656,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0853,
+          "remCd40": 0.0945,
+          "remPen24": 0.1117
+        },
+        "da_veil": {
+          "dps": 114104,
+          "gainVsNone": 0.3037,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0865,
+          "remCd40": 0.0956,
+          "remPen24": 0.1117
+        },
+        "tower_high": {
+          "dps": 86440,
+          "gainVsNone": -0.0124,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.0932,
+          "remCd40": 0.0994,
+          "remPen24": 0.1117
+        }
+      },
+      "shiftNote": "全天气锁【攻击%】"
+    },
+    {
+      "id": "p_rem_phx_vel",
+      "cat": "三异常·紊乱公式",
+      "name": "【蕾菲维】蕾米埃尔 + 菲欧妮 + 维琳娜",
+      "baseDps": 168261,
+      "baseD5": "属伤%",
+      "perStage": {
+        "none": {
+          "dps": 168261,
+          "gainVsNone": 0,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1329,
+          "remCd40": 0.0007,
+          "remPen24": 0.1506
+        },
+        "da_34_armorer": {
+          "dps": 180606,
+          "gainVsNone": 0.0734,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1424,
+          "remCd40": 0.0007,
+          "remPen24": 0.1774
+        },
+        "da_34_elec_anom": {
+          "dps": 256531,
+          "gainVsNone": 0.5246,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1248,
+          "remCd40": 0.0006,
+          "remPen24": 0.1283
+        },
+        "da_34_anom_ab": {
+          "dps": 229439,
+          "gainVsNone": 0.3636,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1227,
+          "remCd40": 0.0005,
+          "remPen24": 0.1774
+        },
+        "shiyu_33_3": {
+          "dps": 231748,
+          "gainVsNone": 0.3773,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1329,
+          "remCd40": 0.0007,
+          "remPen24": 0.1774
+        },
+        "da_veil": {
+          "dps": 204123,
+          "gainVsNone": 0.2131,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1359,
+          "remCd40": 0.0007,
+          "remPen24": 0.1774
+        },
+        "tower_high": {
+          "dps": 162762,
+          "gainVsNone": -0.0327,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1351,
+          "remCd40": 0.0007,
+          "remPen24": 0.1506
+        }
+      },
+      "shiftNote": "变阵[锋御危局:属伤%→穿透%；紊乱异放:属伤%→穿透%；式舆剧变:属伤%→穿透%；危局帷幕:属伤%→穿透%]"
+    },
+    {
+      "id": "p_rem_ari_vel",
+      "cat": "三异常·紊乱公式",
+      "name": "【爱蕾维】爱芮 + 蕾米埃尔 + 维琳娜",
+      "baseDps": 149423,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 149423,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1492,
+          "remCd40": 0.0007,
+          "remPen24": 0.1885
+        },
+        "da_34_armorer": {
+          "dps": 160311,
+          "gainVsNone": 0.0729,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1388,
+          "remCd40": 0.0007,
+          "remPen24": 0.1885
+        },
+        "da_34_elec_anom": {
+          "dps": 228218,
+          "gainVsNone": 0.5273,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1221,
+          "remCd40": 0.0006,
+          "remPen24": 0.134
+        },
+        "da_34_anom_ab": {
+          "dps": 204987,
+          "gainVsNone": 0.3719,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1202,
+          "remCd40": 0.0006,
+          "remPen24": 0.1885
+        },
+        "shiyu_33_3": {
+          "dps": 206070,
+          "gainVsNone": 0.3791,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1298,
+          "remCd40": 0.0007,
+          "remPen24": 0.1885
+        },
+        "da_veil": {
+          "dps": 182136,
+          "gainVsNone": 0.2189,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1327,
+          "remCd40": 0.0007,
+          "remPen24": 0.1885
+        },
+        "tower_high": {
+          "dps": 147085,
+          "gainVsNone": -0.0156,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1492,
+          "remCd40": 0.0007,
+          "remPen24": 0.1885
+        }
+      },
+      "shiftNote": "变阵[感电危局:穿透%→属伤%]"
+    },
+    {
+      "id": "p_rem_pro_vel",
+      "cat": "三异常·紊乱公式",
+      "name": "【普蕾维】普罗米娅 + 蕾米埃尔 + 维琳娜",
+      "baseDps": 142369,
+      "baseD5": "属伤%",
+      "perStage": {
+        "none": {
+          "dps": 142369,
+          "gainVsNone": 0,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1232,
+          "remCd40": 0.0006,
+          "remPen24": 0.1218
+        },
+        "da_34_armorer": {
+          "dps": 151693,
+          "gainVsNone": 0.0655,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1161,
+          "remCd40": 0.0006,
+          "remPen24": 0.1218
+        },
+        "da_34_elec_anom": {
+          "dps": 223150,
+          "gainVsNone": 0.5674,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1162,
+          "remCd40": 0.0005,
+          "remPen24": 0.0892
+        },
+        "da_34_anom_ab": {
+          "dps": 193217,
+          "gainVsNone": 0.3572,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1144,
+          "remCd40": 0.0005,
+          "remPen24": 0.1391
+        },
+        "shiyu_33_3": {
+          "dps": 194029,
+          "gainVsNone": 0.3629,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1097,
+          "remCd40": 0.0006,
+          "remPen24": 0.1218
+        },
+        "da_veil": {
+          "dps": 171267,
+          "gainVsNone": 0.203,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1118,
+          "remCd40": 0.0006,
+          "remPen24": 0.1218
+        },
+        "tower_high": {
+          "dps": 140134,
+          "gainVsNone": -0.0157,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1232,
+          "remCd40": 0.0006,
+          "remPen24": 0.1218
+        }
+      },
+      "shiftNote": "变阵[紊乱异放:属伤%→穿透%]"
+    },
+    {
+      "id": "p_miy_nan_yuz",
+      "cat": "三异常·紊乱公式",
+      "name": "【雅南柚】雅 + 南宫羽 + 柚叶",
+      "baseDps": 127743,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 127743,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1003,
+          "remCd40": 0.0959,
+          "remPen24": 0.1885
+        },
+        "da_34_armorer": {
+          "dps": 134334,
+          "gainVsNone": 0.0516,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0955,
+          "remCd40": 0.096,
+          "remPen24": 0.1885
+        },
+        "da_34_elec_anom": {
+          "dps": 176549,
+          "gainVsNone": 0.3821,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0962,
+          "remCd40": 0.0851,
+          "remPen24": 0.1548
+        },
+        "da_34_anom_ab": {
+          "dps": 150617,
+          "gainVsNone": 0.1791,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0899,
+          "remCd40": 0.0798,
+          "remPen24": 0.1885
+        },
+        "shiyu_33_3": {
+          "dps": 178745,
+          "gainVsNone": 0.3992,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0914,
+          "remCd40": 0.0952,
+          "remPen24": 0.1885
+        },
+        "da_veil": {
+          "dps": 163303,
+          "gainVsNone": 0.2784,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0927,
+          "remCd40": 0.0963,
+          "remPen24": 0.1885
+        },
+        "tower_high": {
+          "dps": 116816,
+          "gainVsNone": -0.0855,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1007,
+          "remCd40": 0.0959,
+          "remPen24": 0.1885
+        }
+      },
+      "shiftNote": "全天气锁【穿透%】"
+    },
+    {
+      "id": "p_miy_yan_yuz",
+      "cat": "三异常·紊乱公式",
+      "name": "【雅柳柚】雅 + 柳 + 柚叶",
+      "baseDps": 97672,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 97672,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1262,
+          "remCd40": 0.1012,
+          "remPen24": 0.1885
+        },
+        "da_34_armorer": {
+          "dps": 104017,
+          "gainVsNone": 0.065,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1187,
+          "remCd40": 0.1014,
+          "remPen24": 0.1885
+        },
+        "da_34_elec_anom": {
+          "dps": 143278,
+          "gainVsNone": 0.4669,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1194,
+          "remCd40": 0.0909,
+          "remPen24": 0.1548
+        },
+        "da_34_anom_ab": {
+          "dps": 126189,
+          "gainVsNone": 0.292,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1082,
+          "remCd40": 0.0637,
+          "remPen24": 0.1885
+        },
+        "shiyu_33_3": {
+          "dps": 138459,
+          "gainVsNone": 0.4176,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1123,
+          "remCd40": 0.0982,
+          "remPen24": 0.1885
+        },
+        "da_veil": {
+          "dps": 124856,
+          "gainVsNone": 0.2783,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1144,
+          "remCd40": 0.0982,
+          "remPen24": 0.1885
+        },
+        "tower_high": {
+          "dps": 95668,
+          "gainVsNone": -0.0205,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1267,
+          "remCd40": 0.1012,
+          "remPen24": 0.1885
+        }
+      },
+      "shiftNote": "全天气锁【穿透%】"
+    },
+    {
+      "id": "p_ysg_sun_zhao",
+      "cat": "强攻·琉千/千照公式",
+      "name": "【叶千照】叶瞬光 + 千夏 + 照",
+      "baseDps": 129698,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 129698,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1111,
+          "remCd40": 0.1066,
+          "remPen24": 0.1885
+        },
+        "da_34_armorer": {
+          "dps": 137060,
+          "gainVsNone": 0.0568,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1053,
+          "remCd40": 0.1066,
+          "remPen24": 0.1885
+        },
+        "da_34_elec_anom": {
+          "dps": 158783,
+          "gainVsNone": 0.2243,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1111,
+          "remCd40": 0.1066,
+          "remPen24": 0.1548
+        },
+        "da_34_anom_ab": {
+          "dps": 134606,
+          "gainVsNone": 0.0378,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1071,
+          "remCd40": 0.1066,
+          "remPen24": 0.1885
+        },
+        "shiyu_33_3": {
+          "dps": 187683,
+          "gainVsNone": 0.4471,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1,
+          "remCd40": 0.0986,
+          "remPen24": 0.1885
+        },
+        "da_veil": {
+          "dps": 164469,
+          "gainVsNone": 0.2681,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1017,
+          "remCd40": 0.0998,
+          "remPen24": 0.1885
+        },
+        "tower_high": {
+          "dps": 128625,
+          "gainVsNone": -0.0083,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1114,
+          "remCd40": 0.1066,
+          "remPen24": 0.1885
+        }
+      },
+      "shiftNote": "全天气锁【穿透%】"
+    },
+    {
+      "id": "p_ysg_dia_sun",
+      "cat": "强攻·琉千/千照公式",
+      "name": "【叶琉千】叶瞬光 + 琉音 + 千夏",
+      "baseDps": 153230,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 153230,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.119,
+          "remCd40": 0.1097,
+          "remPen24": 0.1885
+        },
+        "da_34_armorer": {
+          "dps": 162781,
+          "gainVsNone": 0.0623,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1124,
+          "remCd40": 0.1097,
+          "remPen24": 0.1885
+        },
+        "da_34_elec_anom": {
+          "dps": 188479,
+          "gainVsNone": 0.23,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.119,
+          "remCd40": 0.1029,
+          "remPen24": 0.134
+        },
+        "da_34_anom_ab": {
+          "dps": 159597,
+          "gainVsNone": 0.0416,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1145,
+          "remCd40": 0.1097,
+          "remPen24": 0.1885
+        },
+        "shiyu_33_3": {
+          "dps": 225282,
+          "gainVsNone": 0.4702,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1064,
+          "remCd40": 0.1038,
+          "remPen24": 0.1885
+        },
+        "da_veil": {
+          "dps": 198729,
+          "gainVsNone": 0.2969,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1083,
+          "remCd40": 0.1052,
+          "remPen24": 0.1885
+        },
+        "tower_high": {
+          "dps": 142560,
+          "gainVsNone": -0.0696,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1193,
+          "remCd40": 0.1097,
+          "remPen24": 0.1885
+        }
+      },
+      "shiftNote": "变阵[感电危局:穿透%→攻击%]"
+    },
+    {
+      "id": "p_pyr_dia_sun",
+      "cat": "强攻·琉千/千照公式",
+      "name": "【佩琉千】佩洛伊斯 + 琉音 + 千夏",
+      "baseDps": 129074,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 129074,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1212,
+          "remCd40": 0.1166,
+          "remPen24": 0.1885
+        },
+        "da_34_armorer": {
+          "dps": 137257,
+          "gainVsNone": 0.0634,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1143,
+          "remCd40": 0.1166,
+          "remPen24": 0.1885
+        },
+        "da_34_elec_anom": {
+          "dps": 159099,
+          "gainVsNone": 0.2326,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1212,
+          "remCd40": 0.1166,
+          "remPen24": 0.1548
+        },
+        "da_34_anom_ab": {
+          "dps": 134529,
+          "gainVsNone": 0.0423,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1165,
+          "remCd40": 0.1166,
+          "remPen24": 0.1885
+        },
+        "shiyu_33_3": {
+          "dps": 191731,
+          "gainVsNone": 0.4854,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1081,
+          "remCd40": 0.1058,
+          "remPen24": 0.1885
+        },
+        "da_veil": {
+          "dps": 171267,
+          "gainVsNone": 0.3269,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1101,
+          "remCd40": 0.1058,
+          "remPen24": 0.1885
+        },
+        "tower_high": {
+          "dps": 117888,
+          "gainVsNone": -0.0867,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1213,
+          "remCd40": 0.1166,
+          "remPen24": 0.1885
+        }
+      },
+      "shiftNote": "全天气锁【穿透%】"
+    },
+    {
+      "id": "p_ari_nan_sun",
+      "cat": "强攻·琉千/千照公式",
+      "name": "【爱南千】爱芮 + 南宫羽 + 千夏",
+      "baseDps": 131905,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 131905,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1091,
+          "remCd40": 0.001,
+          "remPen24": 0.1885
+        },
+        "da_34_armorer": {
+          "dps": 139225,
+          "gainVsNone": 0.0555,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1035,
+          "remCd40": 0.001,
+          "remPen24": 0.1885
+        },
+        "da_34_elec_anom": {
+          "dps": 192990,
+          "gainVsNone": 0.4631,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1037,
+          "remCd40": 0.0009,
+          "remPen24": 0.134
+        },
+        "da_34_anom_ab": {
+          "dps": 167607,
+          "gainVsNone": 0.2707,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0929,
+          "remCd40": 0.0008,
+          "remPen24": 0.1885
+        },
+        "shiyu_33_3": {
+          "dps": 177238,
+          "gainVsNone": 0.3437,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0984,
+          "remCd40": 0.001,
+          "remPen24": 0.1885
+        },
+        "da_veil": {
+          "dps": 157310,
+          "gainVsNone": 0.1926,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1,
+          "remCd40": 0.001,
+          "remPen24": 0.1885
+        },
+        "tower_high": {
+          "dps": 119821,
+          "gainVsNone": -0.0916,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1095,
+          "remCd40": 0.001,
+          "remPen24": 0.1885
+        }
+      },
+      "shiftNote": "变阵[感电危局:穿透%→攻击%]"
+    },
+    {
+      "id": "p_sev_rox_ast",
+      "cat": "强攻·专拐击破公式",
+      "name": "【赛洛耀】赛维里安 + 洛克茜 + 耀嘉音",
+      "baseDps": 121300,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 121300,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.105,
+          "remCd40": 0.0962,
+          "remPen24": 0.1885
+        },
+        "da_34_armorer": {
+          "dps": 127769,
+          "gainVsNone": 0.0533,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0997,
+          "remCd40": 0.0962,
+          "remPen24": 0.1885
+        },
+        "da_34_elec_anom": {
+          "dps": 148748,
+          "gainVsNone": 0.2263,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.105,
+          "remCd40": 0.0962,
+          "remPen24": 0.1548
+        },
+        "da_34_anom_ab": {
+          "dps": 125612,
+          "gainVsNone": 0.0356,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1014,
+          "remCd40": 0.0962,
+          "remPen24": 0.1885
+        },
+        "shiyu_33_3": {
+          "dps": 173846,
+          "gainVsNone": 0.4332,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.095,
+          "remCd40": 0.0916,
+          "remPen24": 0.1885
+        },
+        "da_veil": {
+          "dps": 157570,
+          "gainVsNone": 0.299,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.0965,
+          "remCd40": 0.0916,
+          "remPen24": 0.1885
+        },
+        "tower_high": {
+          "dps": 110586,
+          "gainVsNone": -0.0883,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1049,
+          "remCd40": 0.0962,
+          "remPen24": 0.1885
+        }
+      },
+      "shiftNote": "全天气锁【穿透%】"
+    },
+    {
+      "id": "p_sig_rox_sun",
+      "cat": "强攻·专拐击破公式",
+      "name": "【希洛千】希格莉德 + 洛克茜 + 千夏",
+      "baseDps": 132082,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 132082,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1307,
+          "remCd40": 0.0889,
+          "remPen24": 0.1885
+        },
+        "da_34_armorer": {
+          "dps": 140651,
+          "gainVsNone": 0.0649,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1227,
+          "remCd40": 0.0889,
+          "remPen24": 0.1885
+        },
+        "da_34_elec_anom": {
+          "dps": 161602,
+          "gainVsNone": 0.2235,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1307,
+          "remCd40": 0.0889,
+          "remPen24": 0.1548
+        },
+        "da_34_anom_ab": {
+          "dps": 137794,
+          "gainVsNone": 0.0433,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1252,
+          "remCd40": 0.0889,
+          "remPen24": 0.1885
+        },
+        "shiyu_33_3": {
+          "dps": 191667,
+          "gainVsNone": 0.4511,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1156,
+          "remCd40": 0.085,
+          "remPen24": 0.1885
+        },
+        "da_veil": {
+          "dps": 171521,
+          "gainVsNone": 0.2986,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1179,
+          "remCd40": 0.0859,
+          "remPen24": 0.1885
+        },
+        "tower_high": {
+          "dps": 119485,
+          "gainVsNone": -0.0954,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1313,
+          "remCd40": 0.0889,
+          "remPen24": 0.1885
+        }
+      },
+      "shiftNote": "全天气锁【穿透%】"
+    },
+    {
+      "id": "p_pyr_nor_ast",
+      "cat": "强攻·专拐击破公式",
+      "name": "【佩诺耀】佩洛伊斯 + 诺姆 + 耀嘉音",
+      "baseDps": 87201,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 87201,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1121,
+          "remCd40": 0.1183,
+          "remPen24": 0.1885
+        },
+        "da_34_armorer": {
+          "dps": 92292,
+          "gainVsNone": 0.0584,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1062,
+          "remCd40": 0.1183,
+          "remPen24": 0.1885
+        },
+        "da_34_elec_anom": {
+          "dps": 107081,
+          "gainVsNone": 0.228,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1121,
+          "remCd40": 0.1183,
+          "remPen24": 0.1548
+        },
+        "da_34_anom_ab": {
+          "dps": 90595,
+          "gainVsNone": 0.0389,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1081,
+          "remCd40": 0.1183,
+          "remPen24": 0.1885
+        },
+        "shiyu_33_3": {
+          "dps": 127741,
+          "gainVsNone": 0.4649,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1008,
+          "remCd40": 0.1058,
+          "remPen24": 0.1885
+        },
+        "da_veil": {
+          "dps": 115631,
+          "gainVsNone": 0.326,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1026,
+          "remCd40": 0.1072,
+          "remPen24": 0.1885
+        },
+        "tower_high": {
+          "dps": 79023,
+          "gainVsNone": -0.0938,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1121,
+          "remCd40": 0.1183,
+          "remPen24": 0.1885
+        }
+      },
+      "shiftNote": "全天气锁【穿透%】"
+    },
+    {
+      "id": "p_eve_lig_ast",
+      "cat": "强攻·专拐击破公式",
+      "name": "【伊莱耀】伊芙琳 + 莱特 + 耀嘉音",
+      "baseDps": 110356,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 110356,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1099,
+          "remCd40": 0.0973,
+          "remPen24": 0.1885
+        },
+        "da_34_armorer": {
+          "dps": 116534,
+          "gainVsNone": 0.056,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1042,
+          "remCd40": 0.0973,
+          "remPen24": 0.1885
+        },
+        "da_34_elec_anom": {
+          "dps": 134079,
+          "gainVsNone": 0.215,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1099,
+          "remCd40": 0.0973,
+          "remPen24": 0.1548
+        },
+        "da_34_anom_ab": {
+          "dps": 114473,
+          "gainVsNone": 0.0373,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.106,
+          "remCd40": 0.0973,
+          "remPen24": 0.1885
+        },
+        "shiyu_33_3": {
+          "dps": 156080,
+          "gainVsNone": 0.4143,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.099,
+          "remCd40": 0.0926,
+          "remPen24": 0.1885
+        },
+        "da_veil": {
+          "dps": 147151,
+          "gainVsNone": 0.3334,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1007,
+          "remCd40": 0.0937,
+          "remPen24": 0.1885
+        },
+        "tower_high": {
+          "dps": 103902,
+          "gainVsNone": -0.0585,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1099,
+          "remCd40": 0.0973,
+          "remPen24": 0.1885
+        }
+      },
+      "shiftNote": "全天气锁【穿透%】"
+    },
+    {
+      "id": "p_yix_dia_luc",
+      "cat": "命破&锋御公式",
+      "name": "【仪琉卢】仪玄 + 琉音 + 卢西娅",
+      "baseDps": 163342,
+      "baseD5": "属伤%",
+      "perStage": {
+        "none": {
+          "dps": 163342,
+          "gainVsNone": 0,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0909,
+          "remCd40": 0.105,
+          "remPen24": 0
+        },
+        "da_34_armorer": {
+          "dps": 171107,
+          "gainVsNone": 0.0475,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.087,
+          "remCd40": 0.105,
+          "remPen24": 0
+        },
+        "da_34_elec_anom": {
+          "dps": 182219,
+          "gainVsNone": 0.1156,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0909,
+          "remCd40": 0.105,
+          "remPen24": 0
+        },
+        "da_34_anom_ab": {
+          "dps": 168519,
+          "gainVsNone": 0.0317,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0883,
+          "remCd40": 0.105,
+          "remPen24": 0
+        },
+        "shiyu_33_3": {
+          "dps": 237459,
+          "gainVsNone": 0.4537,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0834,
+          "remCd40": 0.0951,
+          "remPen24": 0
+        },
+        "da_veil": {
+          "dps": 246902,
+          "gainVsNone": 0.5116,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0845,
+          "remCd40": 0.0962,
+          "remPen24": 0
+        },
+        "tower_high": {
+          "dps": 149497,
+          "gainVsNone": -0.0848,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0914,
+          "remCd40": 0.105,
+          "remPen24": 0
+        }
+      },
+      "shiftNote": "全天气锁【属伤%】"
+    },
+    {
+      "id": "p_sbi_dia_luc",
+      "cat": "命破&锋御公式",
+      "name": "【星琉卢】星徽·比利 + 琉音 + 卢西娅",
+      "baseDps": 148605,
+      "baseD5": "属伤%",
+      "perStage": {
+        "none": {
+          "dps": 148605,
+          "gainVsNone": 0,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0995,
+          "remCd40": 0.0924,
+          "remPen24": 0
+        },
+        "da_34_armorer": {
+          "dps": 156343,
+          "gainVsNone": 0.0521,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0948,
+          "remCd40": 0.0924,
+          "remPen24": 0
+        },
+        "da_34_elec_anom": {
+          "dps": 165953,
+          "gainVsNone": 0.1167,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0995,
+          "remCd40": 0.0924,
+          "remPen24": 0
+        },
+        "da_34_anom_ab": {
+          "dps": 153792,
+          "gainVsNone": 0.0349,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0963,
+          "remCd40": 0.0924,
+          "remPen24": 0
+        },
+        "shiyu_33_3": {
+          "dps": 215519,
+          "gainVsNone": 0.4503,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0905,
+          "remCd40": 0.0846,
+          "remPen24": 0
+        },
+        "da_veil": {
+          "dps": 223607,
+          "gainVsNone": 0.5047,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0919,
+          "remCd40": 0.0855,
+          "remPen24": 0
+        },
+        "tower_high": {
+          "dps": 136546,
+          "gainVsNone": -0.0812,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.0998,
+          "remCd40": 0.0924,
+          "remPen24": 0
+        }
+      },
+      "shiftNote": "全天气锁【属伤%】"
+    },
+    {
+      "id": "p_cla_rox_rin",
+      "cat": "命破&锋御公式",
+      "name": "【克洛丽】克拉蕾 + 洛克茜 + 丽娜",
+      "baseDps": 123573,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 123573,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1418,
+          "remCd40": 0,
+          "remPen24": 0.2462
+        },
+        "da_34_armorer": {
+          "dps": 208246,
+          "gainVsNone": 0.6852,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1324,
+          "remCd40": 0,
+          "remPen24": 0.2462
+        },
+        "da_34_elec_anom": {
+          "dps": 147055,
+          "gainVsNone": 0.19,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1418,
+          "remCd40": 0,
+          "remPen24": 0.1916
+        },
+        "da_34_anom_ab": {
+          "dps": 129415,
+          "gainVsNone": 0.0473,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1354,
+          "remCd40": 0,
+          "remPen24": 0.2462
+        },
+        "shiyu_33_3": {
+          "dps": 171947,
+          "gainVsNone": 0.3915,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1242,
+          "remCd40": 0,
+          "remPen24": 0.2462
+        },
+        "da_veil": {
+          "dps": 154124,
+          "gainVsNone": 0.2472,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1268,
+          "remCd40": 0,
+          "remPen24": 0.2462
+        },
+        "tower_high": {
+          "dps": 112543,
+          "gainVsNone": -0.0893,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1425,
+          "remCd40": 0,
+          "remPen24": 0.2462
+        }
+      },
+      "shiftNote": "全天气锁【穿透%】"
+    },
+    {
+      "id": "p_cla_nor_rin",
+      "cat": "命破&锋御公式",
+      "name": "【克诺丽】克拉蕾 + 诺姆 + 丽娜",
+      "baseDps": 101193,
+      "baseD5": "穿透%",
+      "perStage": {
+        "none": {
+          "dps": 101193,
+          "gainVsNone": 0,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1351,
+          "remCd40": 0,
+          "remPen24": 0.2462
+        },
+        "da_34_armorer": {
+          "dps": 173284,
+          "gainVsNone": 0.7124,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1265,
+          "remCd40": 0,
+          "remPen24": 0.2462
+        },
+        "da_34_elec_anom": {
+          "dps": 120426,
+          "gainVsNone": 0.1901,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1351,
+          "remCd40": 0,
+          "remPen24": 0.1916
+        },
+        "da_34_anom_ab": {
+          "dps": 105853,
+          "gainVsNone": 0.046,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1293,
+          "remCd40": 0,
+          "remPen24": 0.2462
+        },
+        "shiyu_33_3": {
+          "dps": 140342,
+          "gainVsNone": 0.3869,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.119,
+          "remCd40": 0,
+          "remPen24": 0.2462
+        },
+        "da_veil": {
+          "dps": 125583,
+          "gainVsNone": 0.241,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1214,
+          "remCd40": 0,
+          "remPen24": 0.2462
+        },
+        "tower_high": {
+          "dps": 91533,
+          "gainVsNone": -0.0955,
+          "d5Zh": "穿透%",
+          "remDmg30": 0.1357,
+          "remCd40": 0,
+          "remPen24": 0.2462
+        }
+      },
+      "shiftNote": "全天气锁【穿透%】"
+    },
+    {
+      "id": "p_cis_see_ast",
+      "cat": "双强攻&双击破公式",
+      "name": "【希席耀】希希芙 + 「席德」 + 耀嘉音",
+      "baseDps": 146520,
+      "baseD5": "属伤%",
+      "perStage": {
+        "none": {
+          "dps": 146520,
+          "gainVsNone": 0,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1215,
+          "remCd40": 0.1165,
+          "remPen24": 0.1064
+        },
+        "da_34_armorer": {
+          "dps": 155098,
+          "gainVsNone": 0.0585,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1145,
+          "remCd40": 0.1165,
+          "remPen24": 0.1064
+        },
+        "da_34_elec_anom": {
+          "dps": 192777,
+          "gainVsNone": 0.3157,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1215,
+          "remCd40": 0.1165,
+          "remPen24": 0.069
+        },
+        "da_34_anom_ab": {
+          "dps": 152238,
+          "gainVsNone": 0.039,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1167,
+          "remCd40": 0.1165,
+          "remPen24": 0.1064
+        },
+        "shiyu_33_3": {
+          "dps": 216445,
+          "gainVsNone": 0.4772,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1083,
+          "remCd40": 0.1044,
+          "remPen24": 0.1064
+        },
+        "da_veil": {
+          "dps": 192655,
+          "gainVsNone": 0.3149,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1103,
+          "remCd40": 0.1058,
+          "remPen24": 0.1064
+        },
+        "tower_high": {
+          "dps": 144599,
+          "gainVsNone": -0.0131,
+          "d5Zh": "属伤%",
+          "remDmg30": 0.1215,
+          "remCd40": 0.1165,
+          "remPen24": 0.1064
+        }
+      },
+      "shiftNote": "全天气锁【属伤%】"
+    },
+    {
+      "id": "p_s0a_orp_tri",
+      "cat": "双强攻&双击破公式",
+      "name": "【安奥扳】零号·安比 + 奥菲丝&「鬼火」 + 「扳机」",
+      "baseDps": 101489,
+      "baseD5": "攻击%",
+      "perStage": {
+        "none": {
+          "dps": 101489,
+          "gainVsNone": 0,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1439,
+          "remCd40": 0.119,
+          "remPen24": 0.0989
+        },
+        "da_34_armorer": {
+          "dps": 108580,
+          "gainVsNone": 0.0699,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1342,
+          "remCd40": 0.119,
+          "remPen24": 0.0989
+        },
+        "da_34_elec_anom": {
+          "dps": 137491,
+          "gainVsNone": 0.3547,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1439,
+          "remCd40": 0.119,
+          "remPen24": 0.0586
+        },
+        "da_34_anom_ab": {
+          "dps": 106190,
+          "gainVsNone": 0.0463,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1373,
+          "remCd40": 0.119,
+          "remPen24": 0.0989
+        },
+        "shiyu_33_3": {
+          "dps": 156846,
+          "gainVsNone": 0.5454,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1258,
+          "remCd40": 0.112,
+          "remPen24": 0.0989
+        },
+        "da_veil": {
+          "dps": 137210,
+          "gainVsNone": 0.352,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1285,
+          "remCd40": 0.1121,
+          "remPen24": 0.0989
+        },
+        "tower_high": {
+          "dps": 94047,
+          "gainVsNone": -0.0733,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1439,
+          "remCd40": 0.119,
+          "remPen24": 0.0989
+        }
+      },
+      "shiftNote": "全天气锁【攻击%】"
+    },
+    {
+      "id": "p_hug_lig_lyc",
+      "cat": "双强攻&双击破公式",
+      "name": "【雨莱狼】雨果 + 莱特 + 莱卡恩",
+      "baseDps": 162385,
+      "baseD5": "攻击%",
+      "perStage": {
+        "none": {
+          "dps": 162385,
+          "gainVsNone": 0,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1253,
+          "remCd40": 0.1058,
+          "remPen24": 0.1308
+        },
+        "da_34_armorer": {
+          "dps": 172634,
+          "gainVsNone": 0.0631,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1179,
+          "remCd40": 0.1058,
+          "remPen24": 0.1308
+        },
+        "da_34_elec_anom": {
+          "dps": 205449,
+          "gainVsNone": 0.2652,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1253,
+          "remCd40": 0.1058,
+          "remPen24": 0.1023
+        },
+        "da_34_anom_ab": {
+          "dps": 169217,
+          "gainVsNone": 0.0421,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1202,
+          "remCd40": 0.1058,
+          "remPen24": 0.1308
+        },
+        "shiyu_33_3": {
+          "dps": 232362,
+          "gainVsNone": 0.4309,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1113,
+          "remCd40": 0.1003,
+          "remPen24": 0.1308
+        },
+        "da_veil": {
+          "dps": 216899,
+          "gainVsNone": 0.3357,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1134,
+          "remCd40": 0.1016,
+          "remPen24": 0.1308
+        },
+        "tower_high": {
+          "dps": 157850,
+          "gainVsNone": -0.0279,
+          "d5Zh": "攻击%",
+          "remDmg30": 0.1253,
+          "remCd40": 0.1058,
+          "remPen24": 0.1308
+        }
+      },
+      "shiftNote": "全天气锁【攻击%】"
+    }
+  ],
+  "bossMatrixRows": [
+    {
+      "id": "p_sun_rox_rob",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【挽洛知】挽昼 + 洛克茜 + 知更鸟",
+      "baseDps": 158895,
+      "perBoss": {
+        "b1_std": {
+          "dps": 158895,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.842
+        },
+        "b2_weak": {
+          "dps": 186721,
+          "ratio": 1.1751,
+          "d5Zh": "属伤%",
+          "sShare": 0.842
+        },
+        "b3_res": {
+          "dps": 127644,
+          "ratio": 0.8033,
+          "d5Zh": "属伤%",
+          "sShare": 0.842
+        },
+        "b4_highdef": {
+          "dps": 124126,
+          "ratio": 0.7812,
+          "d5Zh": "穿透%",
+          "sShare": 0.842
+        },
+        "b5_fragile": {
+          "dps": 235502,
+          "ratio": 1.4821,
+          "d5Zh": "属伤%",
+          "sShare": 0.842
+        },
+        "b6_aggro": {
+          "dps": 143849,
+          "ratio": 0.9053,
+          "d5Zh": "属伤%",
+          "sShare": 0.679
+        },
+        "b7_miasma": {
+          "dps": 109672,
+          "ratio": 0.6902,
+          "d5Zh": "属伤%",
+          "sShare": 0.842
+        },
+        "b8_anomres": {
+          "dps": 158895,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.842
+        }
+      }
+    },
+    {
+      "id": "p_sun_nor_rob",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【挽诺知】挽昼 + 诺姆 + 知更鸟",
+      "baseDps": 140862,
+      "perBoss": {
+        "b1_std": {
+          "dps": 140862,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.819
+        },
+        "b2_weak": {
+          "dps": 167611,
+          "ratio": 1.1899,
+          "d5Zh": "属伤%",
+          "sShare": 0.819
+        },
+        "b3_res": {
+          "dps": 113127,
+          "ratio": 0.8031,
+          "d5Zh": "属伤%",
+          "sShare": 0.819
+        },
+        "b4_highdef": {
+          "dps": 110865,
+          "ratio": 0.787,
+          "d5Zh": "穿透%",
+          "sShare": 0.819
+        },
+        "b5_fragile": {
+          "dps": 208408,
+          "ratio": 1.4795,
+          "d5Zh": "属伤%",
+          "sShare": 0.819
+        },
+        "b6_aggro": {
+          "dps": 123646,
+          "ratio": 0.8778,
+          "d5Zh": "属伤%",
+          "sShare": 0.656
+        },
+        "b7_miasma": {
+          "dps": 97247,
+          "ratio": 0.6904,
+          "d5Zh": "属伤%",
+          "sShare": 0.819
+        },
+        "b8_anomres": {
+          "dps": 140862,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.819
+        }
+      }
+    },
+    {
+      "id": "p_cla_rox_rob",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【克洛知】克拉蕾 + 洛克茜 + 知更鸟",
+      "baseDps": 133229,
+      "perBoss": {
+        "b1_std": {
+          "dps": 133229,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.837
+        },
+        "b2_weak": {
+          "dps": 155940,
+          "ratio": 1.1705,
+          "d5Zh": "穿透%",
+          "sShare": 0.837
+        },
+        "b3_res": {
+          "dps": 107089,
+          "ratio": 0.8038,
+          "d5Zh": "穿透%",
+          "sShare": 0.837
+        },
+        "b4_highdef": {
+          "dps": 100939,
+          "ratio": 0.7576,
+          "d5Zh": "穿透%",
+          "sShare": 0.837
+        },
+        "b5_fragile": {
+          "dps": 205074,
+          "ratio": 1.5393,
+          "d5Zh": "属伤%",
+          "sShare": 0.837
+        },
+        "b6_aggro": {
+          "dps": 120340,
+          "ratio": 0.9033,
+          "d5Zh": "穿透%",
+          "sShare": 0.675
+        },
+        "b7_miasma": {
+          "dps": 91071,
+          "ratio": 0.6836,
+          "d5Zh": "穿透%",
+          "sShare": 0.837
+        },
+        "b8_anomres": {
+          "dps": 133229,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.837
+        }
+      }
+    },
+    {
+      "id": "p_kaf_viv_rem",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【卡薇蕾】卡芙卡 + 薇薇安 + 蕾米埃尔",
+      "baseDps": 171474,
+      "perBoss": {
+        "b1_std": {
+          "dps": 171474,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.555
+        },
+        "b2_weak": {
+          "dps": 187510,
+          "ratio": 1.0935,
+          "d5Zh": "穿透%",
+          "sShare": 0.555
+        },
+        "b3_res": {
+          "dps": 136681,
+          "ratio": 0.7971,
+          "d5Zh": "穿透%",
+          "sShare": 0.555
+        },
+        "b4_highdef": {
+          "dps": 129465,
+          "ratio": 0.755,
+          "d5Zh": "穿透%",
+          "sShare": 0.555
+        },
+        "b5_fragile": {
+          "dps": 262102,
+          "ratio": 1.5285,
+          "d5Zh": "攻击%",
+          "sShare": 0.555
+        },
+        "b6_aggro": {
+          "dps": 166003,
+          "ratio": 0.9681,
+          "d5Zh": "穿透%",
+          "sShare": 0.419
+        },
+        "b7_miasma": {
+          "dps": 116665,
+          "ratio": 0.6804,
+          "d5Zh": "穿透%",
+          "sShare": 0.555
+        },
+        "b8_anomres": {
+          "dps": 143215,
+          "ratio": 0.8352,
+          "d5Zh": "穿透%",
+          "sShare": 0.555
+        }
+      }
+    },
+    {
+      "id": "p_kaf_viv_yuz",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【卡薇柚】卡芙卡 + 薇薇安 + 柚叶",
+      "baseDps": 121860,
+      "perBoss": {
+        "b1_std": {
+          "dps": 121860,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.577
+        },
+        "b2_weak": {
+          "dps": 136060,
+          "ratio": 1.1165,
+          "d5Zh": "穿透%",
+          "sShare": 0.577
+        },
+        "b3_res": {
+          "dps": 97612,
+          "ratio": 0.801,
+          "d5Zh": "穿透%",
+          "sShare": 0.577
+        },
+        "b4_highdef": {
+          "dps": 92888,
+          "ratio": 0.7622,
+          "d5Zh": "穿透%",
+          "sShare": 0.577
+        },
+        "b5_fragile": {
+          "dps": 189098,
+          "ratio": 1.5518,
+          "d5Zh": "攻击%",
+          "sShare": 0.577
+        },
+        "b6_aggro": {
+          "dps": 118308,
+          "ratio": 0.9709,
+          "d5Zh": "穿透%",
+          "sShare": 0.44
+        },
+        "b7_miasma": {
+          "dps": 83468,
+          "ratio": 0.685,
+          "d5Zh": "穿透%",
+          "sShare": 0.577
+        },
+        "b8_anomres": {
+          "dps": 101991,
+          "ratio": 0.8369,
+          "d5Zh": "穿透%",
+          "sShare": 0.575
+        }
+      }
+    },
+    {
+      "id": "p_kaf_nan_yuz",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【卡南柚】卡芙卡 + 南宫羽 + 柚叶",
+      "baseDps": 134934,
+      "perBoss": {
+        "b1_std": {
+          "dps": 134934,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.762
+        },
+        "b2_weak": {
+          "dps": 158001,
+          "ratio": 1.1709,
+          "d5Zh": "穿透%",
+          "sShare": 0.762
+        },
+        "b3_res": {
+          "dps": 108086,
+          "ratio": 0.801,
+          "d5Zh": "穿透%",
+          "sShare": 0.762
+        },
+        "b4_highdef": {
+          "dps": 101891,
+          "ratio": 0.7551,
+          "d5Zh": "穿透%",
+          "sShare": 0.762
+        },
+        "b5_fragile": {
+          "dps": 211862,
+          "ratio": 1.5701,
+          "d5Zh": "攻击%",
+          "sShare": 0.762
+        },
+        "b6_aggro": {
+          "dps": 128033,
+          "ratio": 0.9489,
+          "d5Zh": "穿透%",
+          "sShare": 0.601
+        },
+        "b7_miasma": {
+          "dps": 92103,
+          "ratio": 0.6826,
+          "d5Zh": "穿透%",
+          "sShare": 0.762
+        },
+        "b8_anomres": {
+          "dps": 104286,
+          "ratio": 0.7729,
+          "d5Zh": "穿透%",
+          "sShare": 0.76
+        }
+      }
+    },
+    {
+      "id": "p_yix_fuf_luc",
+      "cat": "v3.4新星·锋御&极性紊乱",
+      "name": "【仪橘卢】仪玄 + 橘福福 + 卢西娅",
+      "baseDps": 142128,
+      "perBoss": {
+        "b1_std": {
+          "dps": 142128,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.813
+        },
+        "b2_weak": {
+          "dps": 168739,
+          "ratio": 1.1872,
+          "d5Zh": "属伤%",
+          "sShare": 0.813
+        },
+        "b3_res": {
+          "dps": 113894,
+          "ratio": 0.8013,
+          "d5Zh": "属伤%",
+          "sShare": 0.813
+        },
+        "b4_highdef": {
+          "dps": 139058,
+          "ratio": 0.9784,
+          "d5Zh": "属伤%",
+          "sShare": 0.813
+        },
+        "b5_fragile": {
+          "dps": 181838,
+          "ratio": 1.2794,
+          "d5Zh": "属伤%",
+          "sShare": 0.813
+        },
+        "b6_aggro": {
+          "dps": 128698,
+          "ratio": 0.9055,
+          "d5Zh": "属伤%",
+          "sShare": 0.636
+        },
+        "b7_miasma": {
+          "dps": 138589,
+          "ratio": 0.9751,
+          "d5Zh": "属伤%",
+          "sShare": 0.813
+        },
+        "b8_anomres": {
+          "dps": 142128,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.813
+        }
+      }
+    },
+    {
+      "id": "p_pyr_ast_nic",
+      "cat": "耀妮·万能轮椅",
+      "name": "【佩耀妮】佩洛伊斯 + 耀嘉音 + 妮可",
+      "baseDps": 102616,
+      "perBoss": {
+        "b1_std": {
+          "dps": 102616,
+          "ratio": 1,
+          "d5Zh": "攻击%",
+          "sShare": 0.646
+        },
+        "b2_weak": {
+          "dps": 120778,
+          "ratio": 1.177,
+          "d5Zh": "攻击%",
+          "sShare": 0.646
+        },
+        "b3_res": {
+          "dps": 84455,
+          "ratio": 0.823,
+          "d5Zh": "攻击%",
+          "sShare": 0.646
+        },
+        "b4_highdef": {
+          "dps": 82016,
+          "ratio": 0.7992,
+          "d5Zh": "穿透%",
+          "sShare": 0.646
+        },
+        "b5_fragile": {
+          "dps": 149632,
+          "ratio": 1.4582,
+          "d5Zh": "攻击%",
+          "sShare": 0.646
+        },
+        "b6_aggro": {
+          "dps": 97519,
+          "ratio": 0.9503,
+          "d5Zh": "攻击%",
+          "sShare": 0.51
+        },
+        "b7_miasma": {
+          "dps": 71157,
+          "ratio": 0.6934,
+          "d5Zh": "穿透%",
+          "sShare": 0.646
+        },
+        "b8_anomres": {
+          "dps": 102616,
+          "ratio": 1,
+          "d5Zh": "攻击%",
+          "sShare": 0.646
+        }
+      }
+    },
+    {
+      "id": "p_miy_ast_nic",
+      "cat": "耀妮·万能轮椅",
+      "name": "【雅耀妮】雅 + 耀嘉音 + 妮可",
+      "baseDps": 143220,
+      "perBoss": {
+        "b1_std": {
+          "dps": 143220,
+          "ratio": 1,
+          "d5Zh": "攻击%",
+          "sShare": 0.583
+        },
+        "b2_weak": {
+          "dps": 162215,
+          "ratio": 1.1326,
+          "d5Zh": "攻击%",
+          "sShare": 0.583
+        },
+        "b3_res": {
+          "dps": 118903,
+          "ratio": 0.8302,
+          "d5Zh": "攻击%",
+          "sShare": 0.583
+        },
+        "b4_highdef": {
+          "dps": 114674,
+          "ratio": 0.8007,
+          "d5Zh": "穿透%",
+          "sShare": 0.583
+        },
+        "b5_fragile": {
+          "dps": 206575,
+          "ratio": 1.4424,
+          "d5Zh": "攻击%",
+          "sShare": 0.583
+        },
+        "b6_aggro": {
+          "dps": 135822,
+          "ratio": 0.9483,
+          "d5Zh": "攻击%",
+          "sShare": 0.445
+        },
+        "b7_miasma": {
+          "dps": 99398,
+          "ratio": 0.694,
+          "d5Zh": "穿透%",
+          "sShare": 0.583
+        },
+        "b8_anomres": {
+          "dps": 137942,
+          "ratio": 0.9632,
+          "d5Zh": "攻击%",
+          "sShare": 0.583
+        }
+      }
+    },
+    {
+      "id": "p_eve_ast_nic",
+      "cat": "耀妮·万能轮椅",
+      "name": "【伊耀妮】伊芙琳 + 耀嘉音 + 妮可",
+      "baseDps": 119351,
+      "perBoss": {
+        "b1_std": {
+          "dps": 119351,
+          "ratio": 1,
+          "d5Zh": "攻击%",
+          "sShare": 0.669
+        },
+        "b2_weak": {
+          "dps": 135943,
+          "ratio": 1.139,
+          "d5Zh": "攻击%",
+          "sShare": 0.669
+        },
+        "b3_res": {
+          "dps": 98411,
+          "ratio": 0.8245,
+          "d5Zh": "攻击%",
+          "sShare": 0.669
+        },
+        "b4_highdef": {
+          "dps": 94867,
+          "ratio": 0.7949,
+          "d5Zh": "穿透%",
+          "sShare": 0.669
+        },
+        "b5_fragile": {
+          "dps": 175013,
+          "ratio": 1.4664,
+          "d5Zh": "攻击%",
+          "sShare": 0.669
+        },
+        "b6_aggro": {
+          "dps": 113423,
+          "ratio": 0.9503,
+          "d5Zh": "攻击%",
+          "sShare": 0.533
+        },
+        "b7_miasma": {
+          "dps": 82531,
+          "ratio": 0.6915,
+          "d5Zh": "攻击%",
+          "sShare": 0.669
+        },
+        "b8_anomres": {
+          "dps": 119351,
+          "ratio": 1,
+          "d5Zh": "攻击%",
+          "sShare": 0.669
+        }
+      }
+    },
+    {
+      "id": "p_zhu_ast_nic",
+      "cat": "耀妮·万能轮椅",
+      "name": "【朱耀妮】朱鸢 + 耀嘉音 + 妮可",
+      "baseDps": 87523,
+      "perBoss": {
+        "b1_std": {
+          "dps": 87523,
+          "ratio": 1,
+          "d5Zh": "攻击%",
+          "sShare": 0.705
+        },
+        "b2_weak": {
+          "dps": 104893,
+          "ratio": 1.1985,
+          "d5Zh": "攻击%",
+          "sShare": 0.705
+        },
+        "b3_res": {
+          "dps": 70153,
+          "ratio": 0.8015,
+          "d5Zh": "攻击%",
+          "sShare": 0.705
+        },
+        "b4_highdef": {
+          "dps": 69521,
+          "ratio": 0.7943,
+          "d5Zh": "穿透%",
+          "sShare": 0.705
+        },
+        "b5_fragile": {
+          "dps": 128802,
+          "ratio": 1.4716,
+          "d5Zh": "攻击%",
+          "sShare": 0.705
+        },
+        "b6_aggro": {
+          "dps": 83393,
+          "ratio": 0.9528,
+          "d5Zh": "攻击%",
+          "sShare": 0.573
+        },
+        "b7_miasma": {
+          "dps": 60554,
+          "ratio": 0.6919,
+          "d5Zh": "攻击%",
+          "sShare": 0.705
+        },
+        "b8_anomres": {
+          "dps": 87523,
+          "ratio": 1,
+          "d5Zh": "攻击%",
+          "sShare": 0.705
+        }
+      }
+    },
+    {
+      "id": "p_rem_phx_vel",
+      "cat": "三异常·紊乱公式",
+      "name": "【蕾菲维】蕾米埃尔 + 菲欧妮 + 维琳娜",
+      "baseDps": 168261,
+      "perBoss": {
+        "b1_std": {
+          "dps": 168261,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.533
+        },
+        "b2_weak": {
+          "dps": 182756,
+          "ratio": 1.0861,
+          "d5Zh": "属伤%",
+          "sShare": 0.533
+        },
+        "b3_res": {
+          "dps": 132504,
+          "ratio": 0.7875,
+          "d5Zh": "属伤%",
+          "sShare": 0.533
+        },
+        "b4_highdef": {
+          "dps": 125900,
+          "ratio": 0.7482,
+          "d5Zh": "穿透%",
+          "sShare": 0.533
+        },
+        "b5_fragile": {
+          "dps": 251162,
+          "ratio": 1.4927,
+          "d5Zh": "属伤%",
+          "sShare": 0.533
+        },
+        "b6_aggro": {
+          "dps": 160115,
+          "ratio": 0.9516,
+          "d5Zh": "属伤%",
+          "sShare": 0.397
+        },
+        "b7_miasma": {
+          "dps": 113168,
+          "ratio": 0.6726,
+          "d5Zh": "穿透%",
+          "sShare": 0.533
+        },
+        "b8_anomres": {
+          "dps": 144712,
+          "ratio": 0.86,
+          "d5Zh": "属伤%",
+          "sShare": 0.533
+        }
+      }
+    },
+    {
+      "id": "p_rem_ari_vel",
+      "cat": "三异常·紊乱公式",
+      "name": "【爱蕾维】爱芮 + 蕾米埃尔 + 维琳娜",
+      "baseDps": 149423,
+      "perBoss": {
+        "b1_std": {
+          "dps": 149423,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.601
+        },
+        "b2_weak": {
+          "dps": 164061,
+          "ratio": 1.098,
+          "d5Zh": "穿透%",
+          "sShare": 0.601
+        },
+        "b3_res": {
+          "dps": 117390,
+          "ratio": 0.7856,
+          "d5Zh": "穿透%",
+          "sShare": 0.601
+        },
+        "b4_highdef": {
+          "dps": 112551,
+          "ratio": 0.7532,
+          "d5Zh": "穿透%",
+          "sShare": 0.601
+        },
+        "b5_fragile": {
+          "dps": 227070,
+          "ratio": 1.5196,
+          "d5Zh": "属伤%",
+          "sShare": 0.601
+        },
+        "b6_aggro": {
+          "dps": 142205,
+          "ratio": 0.9517,
+          "d5Zh": "穿透%",
+          "sShare": 0.465
+        },
+        "b7_miasma": {
+          "dps": 99632,
+          "ratio": 0.6668,
+          "d5Zh": "穿透%",
+          "sShare": 0.601
+        },
+        "b8_anomres": {
+          "dps": 131996,
+          "ratio": 0.8834,
+          "d5Zh": "穿透%",
+          "sShare": 0.601
+        }
+      }
+    },
+    {
+      "id": "p_rem_pro_vel",
+      "cat": "三异常·紊乱公式",
+      "name": "【普蕾维】普罗米娅 + 蕾米埃尔 + 维琳娜",
+      "baseDps": 142369,
+      "perBoss": {
+        "b1_std": {
+          "dps": 142369,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.555
+        },
+        "b2_weak": {
+          "dps": 155441,
+          "ratio": 1.0918,
+          "d5Zh": "属伤%",
+          "sShare": 0.555
+        },
+        "b3_res": {
+          "dps": 111760,
+          "ratio": 0.785,
+          "d5Zh": "属伤%",
+          "sShare": 0.555
+        },
+        "b4_highdef": {
+          "dps": 107884,
+          "ratio": 0.7578,
+          "d5Zh": "穿透%",
+          "sShare": 0.555
+        },
+        "b5_fragile": {
+          "dps": 212395,
+          "ratio": 1.4919,
+          "d5Zh": "属伤%",
+          "sShare": 0.555
+        },
+        "b6_aggro": {
+          "dps": 135482,
+          "ratio": 0.9516,
+          "d5Zh": "属伤%",
+          "sShare": 0.42
+        },
+        "b7_miasma": {
+          "dps": 94747,
+          "ratio": 0.6655,
+          "d5Zh": "属伤%",
+          "sShare": 0.555
+        },
+        "b8_anomres": {
+          "dps": 126488,
+          "ratio": 0.8884,
+          "d5Zh": "属伤%",
+          "sShare": 0.555
+        }
+      }
+    },
+    {
+      "id": "p_miy_nan_yuz",
+      "cat": "三异常·紊乱公式",
+      "name": "【雅南柚】雅 + 南宫羽 + 柚叶",
+      "baseDps": 127743,
+      "perBoss": {
+        "b1_std": {
+          "dps": 127743,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.796
+        },
+        "b2_weak": {
+          "dps": 145237,
+          "ratio": 1.1369,
+          "d5Zh": "穿透%",
+          "sShare": 0.796
+        },
+        "b3_res": {
+          "dps": 106187,
+          "ratio": 0.8313,
+          "d5Zh": "穿透%",
+          "sShare": 0.796
+        },
+        "b4_highdef": {
+          "dps": 97546,
+          "ratio": 0.7636,
+          "d5Zh": "穿透%",
+          "sShare": 0.796
+        },
+        "b5_fragile": {
+          "dps": 191570,
+          "ratio": 1.4997,
+          "d5Zh": "攻击%",
+          "sShare": 0.796
+        },
+        "b6_aggro": {
+          "dps": 117742,
+          "ratio": 0.9217,
+          "d5Zh": "穿透%",
+          "sShare": 0.636
+        },
+        "b7_miasma": {
+          "dps": 87568,
+          "ratio": 0.6855,
+          "d5Zh": "穿透%",
+          "sShare": 0.796
+        },
+        "b8_anomres": {
+          "dps": 119409,
+          "ratio": 0.9348,
+          "d5Zh": "穿透%",
+          "sShare": 0.794
+        }
+      }
+    },
+    {
+      "id": "p_miy_yan_yuz",
+      "cat": "三异常·紊乱公式",
+      "name": "【雅柳柚】雅 + 柳 + 柚叶",
+      "baseDps": 97672,
+      "perBoss": {
+        "b1_std": {
+          "dps": 97672,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.607
+        },
+        "b2_weak": {
+          "dps": 107858,
+          "ratio": 1.1043,
+          "d5Zh": "穿透%",
+          "sShare": 0.607
+        },
+        "b3_res": {
+          "dps": 80560,
+          "ratio": 0.8248,
+          "d5Zh": "穿透%",
+          "sShare": 0.607
+        },
+        "b4_highdef": {
+          "dps": 75528,
+          "ratio": 0.7733,
+          "d5Zh": "穿透%",
+          "sShare": 0.607
+        },
+        "b5_fragile": {
+          "dps": 143648,
+          "ratio": 1.4707,
+          "d5Zh": "攻击%",
+          "sShare": 0.607
+        },
+        "b6_aggro": {
+          "dps": 92761,
+          "ratio": 0.9497,
+          "d5Zh": "穿透%",
+          "sShare": 0.468
+        },
+        "b7_miasma": {
+          "dps": 67348,
+          "ratio": 0.6895,
+          "d5Zh": "穿透%",
+          "sShare": 0.607
+        },
+        "b8_anomres": {
+          "dps": 86385,
+          "ratio": 0.8844,
+          "d5Zh": "穿透%",
+          "sShare": 0.604
+        }
+      }
+    },
+    {
+      "id": "p_ysg_sun_zhao",
+      "cat": "强攻·琉千/千照公式",
+      "name": "【叶千照】叶瞬光 + 千夏 + 照",
+      "baseDps": 129698,
+      "perBoss": {
+        "b1_std": {
+          "dps": 129698,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.606
+        },
+        "b2_weak": {
+          "dps": 150457,
+          "ratio": 1.1601,
+          "d5Zh": "穿透%",
+          "sShare": 0.606
+        },
+        "b3_res": {
+          "dps": 107799,
+          "ratio": 0.8312,
+          "d5Zh": "穿透%",
+          "sShare": 0.606
+        },
+        "b4_highdef": {
+          "dps": 99299,
+          "ratio": 0.7656,
+          "d5Zh": "穿透%",
+          "sShare": 0.606
+        },
+        "b5_fragile": {
+          "dps": 159692,
+          "ratio": 1.2313,
+          "d5Zh": "攻击%",
+          "sShare": 0.606
+        },
+        "b6_aggro": {
+          "dps": 126678,
+          "ratio": 0.9767,
+          "d5Zh": "穿透%",
+          "sShare": 0.467
+        },
+        "b7_miasma": {
+          "dps": 89045,
+          "ratio": 0.6866,
+          "d5Zh": "穿透%",
+          "sShare": 0.606
+        },
+        "b8_anomres": {
+          "dps": 129501,
+          "ratio": 0.9985,
+          "d5Zh": "穿透%",
+          "sShare": 0.604
+        }
+      }
+    },
+    {
+      "id": "p_ysg_dia_sun",
+      "cat": "强攻·琉千/千照公式",
+      "name": "【叶琉千】叶瞬光 + 琉音 + 千夏",
+      "baseDps": 153230,
+      "perBoss": {
+        "b1_std": {
+          "dps": 153230,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.83
+        },
+        "b2_weak": {
+          "dps": 179476,
+          "ratio": 1.1713,
+          "d5Zh": "穿透%",
+          "sShare": 0.83
+        },
+        "b3_res": {
+          "dps": 126985,
+          "ratio": 0.8287,
+          "d5Zh": "穿透%",
+          "sShare": 0.83
+        },
+        "b4_highdef": {
+          "dps": 117312,
+          "ratio": 0.7656,
+          "d5Zh": "穿透%",
+          "sShare": 0.83
+        },
+        "b5_fragile": {
+          "dps": 194100,
+          "ratio": 1.2667,
+          "d5Zh": "攻击%",
+          "sShare": 0.83
+        },
+        "b6_aggro": {
+          "dps": 153247,
+          "ratio": 1.0001,
+          "d5Zh": "穿透%",
+          "sShare": 0.652
+        },
+        "b7_miasma": {
+          "dps": 105139,
+          "ratio": 0.6861,
+          "d5Zh": "穿透%",
+          "sShare": 0.83
+        },
+        "b8_anomres": {
+          "dps": 153149,
+          "ratio": 0.9995,
+          "d5Zh": "穿透%",
+          "sShare": 0.828
+        }
+      }
+    },
+    {
+      "id": "p_pyr_dia_sun",
+      "cat": "强攻·琉千/千照公式",
+      "name": "【佩琉千】佩洛伊斯 + 琉音 + 千夏",
+      "baseDps": 129074,
+      "perBoss": {
+        "b1_std": {
+          "dps": 129074,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.879
+        },
+        "b2_weak": {
+          "dps": 146662,
+          "ratio": 1.1363,
+          "d5Zh": "穿透%",
+          "sShare": 0.879
+        },
+        "b3_res": {
+          "dps": 106221,
+          "ratio": 0.8229,
+          "d5Zh": "穿透%",
+          "sShare": 0.879
+        },
+        "b4_highdef": {
+          "dps": 98735,
+          "ratio": 0.7649,
+          "d5Zh": "穿透%",
+          "sShare": 0.879
+        },
+        "b5_fragile": {
+          "dps": 191158,
+          "ratio": 1.481,
+          "d5Zh": "攻击%",
+          "sShare": 0.879
+        },
+        "b6_aggro": {
+          "dps": 120782,
+          "ratio": 0.9358,
+          "d5Zh": "穿透%",
+          "sShare": 0.703
+        },
+        "b7_miasma": {
+          "dps": 88498,
+          "ratio": 0.6856,
+          "d5Zh": "穿透%",
+          "sShare": 0.879
+        },
+        "b8_anomres": {
+          "dps": 128866,
+          "ratio": 0.9984,
+          "d5Zh": "穿透%",
+          "sShare": 0.878
+        }
+      }
+    },
+    {
+      "id": "p_ari_nan_sun",
+      "cat": "强攻·琉千/千照公式",
+      "name": "【爱南千】爱芮 + 南宫羽 + 千夏",
+      "baseDps": 131905,
+      "perBoss": {
+        "b1_std": {
+          "dps": 131905,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.807
+        },
+        "b2_weak": {
+          "dps": 156950,
+          "ratio": 1.1899,
+          "d5Zh": "穿透%",
+          "sShare": 0.807
+        },
+        "b3_res": {
+          "dps": 105654,
+          "ratio": 0.801,
+          "d5Zh": "穿透%",
+          "sShare": 0.807
+        },
+        "b4_highdef": {
+          "dps": 100682,
+          "ratio": 0.7633,
+          "d5Zh": "穿透%",
+          "sShare": 0.807
+        },
+        "b5_fragile": {
+          "dps": 195530,
+          "ratio": 1.4824,
+          "d5Zh": "攻击%",
+          "sShare": 0.807
+        },
+        "b6_aggro": {
+          "dps": 118884,
+          "ratio": 0.9013,
+          "d5Zh": "穿透%",
+          "sShare": 0.645
+        },
+        "b7_miasma": {
+          "dps": 90386,
+          "ratio": 0.6852,
+          "d5Zh": "穿透%",
+          "sShare": 0.807
+        },
+        "b8_anomres": {
+          "dps": 125723,
+          "ratio": 0.9531,
+          "d5Zh": "穿透%",
+          "sShare": 0.807
+        }
+      }
+    },
+    {
+      "id": "p_sev_rox_ast",
+      "cat": "强攻·专拐击破公式",
+      "name": "【赛洛耀】赛维里安 + 洛克茜 + 耀嘉音",
+      "baseDps": 121300,
+      "perBoss": {
+        "b1_std": {
+          "dps": 121300,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.794
+        },
+        "b2_weak": {
+          "dps": 141468,
+          "ratio": 1.1663,
+          "d5Zh": "穿透%",
+          "sShare": 0.794
+        },
+        "b3_res": {
+          "dps": 100218,
+          "ratio": 0.8262,
+          "d5Zh": "穿透%",
+          "sShare": 0.794
+        },
+        "b4_highdef": {
+          "dps": 92976,
+          "ratio": 0.7665,
+          "d5Zh": "穿透%",
+          "sShare": 0.794
+        },
+        "b5_fragile": {
+          "dps": 180541,
+          "ratio": 1.4884,
+          "d5Zh": "穿透%",
+          "sShare": 0.794
+        },
+        "b6_aggro": {
+          "dps": 108541,
+          "ratio": 0.8948,
+          "d5Zh": "穿透%",
+          "sShare": 0.629
+        },
+        "b7_miasma": {
+          "dps": 83289,
+          "ratio": 0.6866,
+          "d5Zh": "穿透%",
+          "sShare": 0.794
+        },
+        "b8_anomres": {
+          "dps": 121300,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.794
+        }
+      }
+    },
+    {
+      "id": "p_sig_rox_sun",
+      "cat": "强攻·专拐击破公式",
+      "name": "【希洛千】希格莉德 + 洛克茜 + 千夏",
+      "baseDps": 132082,
+      "perBoss": {
+        "b1_std": {
+          "dps": 132082,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.822
+        },
+        "b2_weak": {
+          "dps": 150067,
+          "ratio": 1.1362,
+          "d5Zh": "穿透%",
+          "sShare": 0.822
+        },
+        "b3_res": {
+          "dps": 109860,
+          "ratio": 0.8318,
+          "d5Zh": "穿透%",
+          "sShare": 0.822
+        },
+        "b4_highdef": {
+          "dps": 101202,
+          "ratio": 0.7662,
+          "d5Zh": "穿透%",
+          "sShare": 0.822
+        },
+        "b5_fragile": {
+          "dps": 191799,
+          "ratio": 1.4521,
+          "d5Zh": "属伤%",
+          "sShare": 0.822
+        },
+        "b6_aggro": {
+          "dps": 117245,
+          "ratio": 0.8877,
+          "d5Zh": "穿透%",
+          "sShare": 0.66
+        },
+        "b7_miasma": {
+          "dps": 90666,
+          "ratio": 0.6864,
+          "d5Zh": "穿透%",
+          "sShare": 0.822
+        },
+        "b8_anomres": {
+          "dps": 131765,
+          "ratio": 0.9976,
+          "d5Zh": "穿透%",
+          "sShare": 0.822
+        }
+      }
+    },
+    {
+      "id": "p_pyr_nor_ast",
+      "cat": "强攻·专拐击破公式",
+      "name": "【佩诺耀】佩洛伊斯 + 诺姆 + 耀嘉音",
+      "baseDps": 87201,
+      "perBoss": {
+        "b1_std": {
+          "dps": 87201,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.819
+        },
+        "b2_weak": {
+          "dps": 99863,
+          "ratio": 1.1452,
+          "d5Zh": "穿透%",
+          "sShare": 0.819
+        },
+        "b3_res": {
+          "dps": 72129,
+          "ratio": 0.8272,
+          "d5Zh": "穿透%",
+          "sShare": 0.819
+        },
+        "b4_highdef": {
+          "dps": 66781,
+          "ratio": 0.7658,
+          "d5Zh": "穿透%",
+          "sShare": 0.819
+        },
+        "b5_fragile": {
+          "dps": 130692,
+          "ratio": 1.4987,
+          "d5Zh": "攻击%",
+          "sShare": 0.819
+        },
+        "b6_aggro": {
+          "dps": 75754,
+          "ratio": 0.8687,
+          "d5Zh": "穿透%",
+          "sShare": 0.654
+        },
+        "b7_miasma": {
+          "dps": 59865,
+          "ratio": 0.6865,
+          "d5Zh": "穿透%",
+          "sShare": 0.819
+        },
+        "b8_anomres": {
+          "dps": 87201,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.819
+        }
+      }
+    },
+    {
+      "id": "p_eve_lig_ast",
+      "cat": "强攻·专拐击破公式",
+      "name": "【伊莱耀】伊芙琳 + 莱特 + 耀嘉音",
+      "baseDps": 110356,
+      "perBoss": {
+        "b1_std": {
+          "dps": 110356,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.88
+        },
+        "b2_weak": {
+          "dps": 126702,
+          "ratio": 1.1481,
+          "d5Zh": "穿透%",
+          "sShare": 0.88
+        },
+        "b3_res": {
+          "dps": 93435,
+          "ratio": 0.8467,
+          "d5Zh": "穿透%",
+          "sShare": 0.88
+        },
+        "b4_highdef": {
+          "dps": 84730,
+          "ratio": 0.7678,
+          "d5Zh": "穿透%",
+          "sShare": 0.88
+        },
+        "b5_fragile": {
+          "dps": 172596,
+          "ratio": 1.564,
+          "d5Zh": "穿透%",
+          "sShare": 0.88
+        },
+        "b6_aggro": {
+          "dps": 107320,
+          "ratio": 0.9725,
+          "d5Zh": "穿透%",
+          "sShare": 0.762
+        },
+        "b7_miasma": {
+          "dps": 75817,
+          "ratio": 0.687,
+          "d5Zh": "穿透%",
+          "sShare": 0.88
+        },
+        "b8_anomres": {
+          "dps": 110356,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.88
+        }
+      }
+    },
+    {
+      "id": "p_yix_dia_luc",
+      "cat": "命破&锋御公式",
+      "name": "【仪琉卢】仪玄 + 琉音 + 卢西娅",
+      "baseDps": 163342,
+      "perBoss": {
+        "b1_std": {
+          "dps": 163342,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.871
+        },
+        "b2_weak": {
+          "dps": 193290,
+          "ratio": 1.1833,
+          "d5Zh": "属伤%",
+          "sShare": 0.871
+        },
+        "b3_res": {
+          "dps": 130882,
+          "ratio": 0.8013,
+          "d5Zh": "属伤%",
+          "sShare": 0.871
+        },
+        "b4_highdef": {
+          "dps": 159061,
+          "ratio": 0.9738,
+          "d5Zh": "属伤%",
+          "sShare": 0.871
+        },
+        "b5_fragile": {
+          "dps": 209520,
+          "ratio": 1.2827,
+          "d5Zh": "属伤%",
+          "sShare": 0.871
+        },
+        "b6_aggro": {
+          "dps": 155919,
+          "ratio": 0.9546,
+          "d5Zh": "属伤%",
+          "sShare": 0.693
+        },
+        "b7_miasma": {
+          "dps": 158271,
+          "ratio": 0.969,
+          "d5Zh": "属伤%",
+          "sShare": 0.871
+        },
+        "b8_anomres": {
+          "dps": 163291,
+          "ratio": 0.9997,
+          "d5Zh": "属伤%",
+          "sShare": 0.87
+        }
+      }
+    },
+    {
+      "id": "p_sbi_dia_luc",
+      "cat": "命破&锋御公式",
+      "name": "【星琉卢】星徽·比利 + 琉音 + 卢西娅",
+      "baseDps": 148605,
+      "perBoss": {
+        "b1_std": {
+          "dps": 148605,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.845
+        },
+        "b2_weak": {
+          "dps": 177699,
+          "ratio": 1.1958,
+          "d5Zh": "属伤%",
+          "sShare": 0.845
+        },
+        "b3_res": {
+          "dps": 119090,
+          "ratio": 0.8014,
+          "d5Zh": "属伤%",
+          "sShare": 0.845
+        },
+        "b4_highdef": {
+          "dps": 144528,
+          "ratio": 0.9726,
+          "d5Zh": "属伤%",
+          "sShare": 0.845
+        },
+        "b5_fragile": {
+          "dps": 190259,
+          "ratio": 1.2803,
+          "d5Zh": "属伤%",
+          "sShare": 0.845
+        },
+        "b6_aggro": {
+          "dps": 143364,
+          "ratio": 0.9647,
+          "d5Zh": "属伤%",
+          "sShare": 0.671
+        },
+        "b7_miasma": {
+          "dps": 143849,
+          "ratio": 0.968,
+          "d5Zh": "属伤%",
+          "sShare": 0.845
+        },
+        "b8_anomres": {
+          "dps": 148604,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.844
+        }
+      }
+    },
+    {
+      "id": "p_cla_rox_rin",
+      "cat": "命破&锋御公式",
+      "name": "【克洛丽】克拉蕾 + 洛克茜 + 丽娜",
+      "baseDps": 123573,
+      "perBoss": {
+        "b1_std": {
+          "dps": 123573,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.832
+        },
+        "b2_weak": {
+          "dps": 145268,
+          "ratio": 1.1756,
+          "d5Zh": "穿透%",
+          "sShare": 0.832
+        },
+        "b3_res": {
+          "dps": 99384,
+          "ratio": 0.8043,
+          "d5Zh": "穿透%",
+          "sShare": 0.832
+        },
+        "b4_highdef": {
+          "dps": 102644,
+          "ratio": 0.8306,
+          "d5Zh": "穿透%",
+          "sShare": 0.832
+        },
+        "b5_fragile": {
+          "dps": 173758,
+          "ratio": 1.4061,
+          "d5Zh": "属伤%",
+          "sShare": 0.832
+        },
+        "b6_aggro": {
+          "dps": 111737,
+          "ratio": 0.9042,
+          "d5Zh": "穿透%",
+          "sShare": 0.671
+        },
+        "b7_miasma": {
+          "dps": 87305,
+          "ratio": 0.7065,
+          "d5Zh": "穿透%",
+          "sShare": 0.832
+        },
+        "b8_anomres": {
+          "dps": 123573,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.832
+        }
+      }
+    },
+    {
+      "id": "p_cla_nor_rin",
+      "cat": "命破&锋御公式",
+      "name": "【克诺丽】克拉蕾 + 诺姆 + 丽娜",
+      "baseDps": 101193,
+      "perBoss": {
+        "b1_std": {
+          "dps": 101193,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.804
+        },
+        "b2_weak": {
+          "dps": 119221,
+          "ratio": 1.1782,
+          "d5Zh": "穿透%",
+          "sShare": 0.804
+        },
+        "b3_res": {
+          "dps": 81352,
+          "ratio": 0.8039,
+          "d5Zh": "穿透%",
+          "sShare": 0.804
+        },
+        "b4_highdef": {
+          "dps": 84120,
+          "ratio": 0.8313,
+          "d5Zh": "穿透%",
+          "sShare": 0.804
+        },
+        "b5_fragile": {
+          "dps": 141827,
+          "ratio": 1.4015,
+          "d5Zh": "穿透%",
+          "sShare": 0.804
+        },
+        "b6_aggro": {
+          "dps": 88285,
+          "ratio": 0.8724,
+          "d5Zh": "穿透%",
+          "sShare": 0.644
+        },
+        "b7_miasma": {
+          "dps": 71513,
+          "ratio": 0.7067,
+          "d5Zh": "穿透%",
+          "sShare": 0.804
+        },
+        "b8_anomres": {
+          "dps": 101193,
+          "ratio": 1,
+          "d5Zh": "穿透%",
+          "sShare": 0.804
+        }
+      }
+    },
+    {
+      "id": "p_cis_see_ast",
+      "cat": "双强攻&双击破公式",
+      "name": "【希席耀】希希芙 + 「席德」 + 耀嘉音",
+      "baseDps": 146520,
+      "perBoss": {
+        "b1_std": {
+          "dps": 146520,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.604
+        },
+        "b2_weak": {
+          "dps": 172958,
+          "ratio": 1.1804,
+          "d5Zh": "属伤%",
+          "sShare": 0.604
+        },
+        "b3_res": {
+          "dps": 119231,
+          "ratio": 0.8138,
+          "d5Zh": "属伤%",
+          "sShare": 0.604
+        },
+        "b4_highdef": {
+          "dps": 116297,
+          "ratio": 0.7937,
+          "d5Zh": "穿透%",
+          "sShare": 0.604
+        },
+        "b5_fragile": {
+          "dps": 211557,
+          "ratio": 1.4439,
+          "d5Zh": "属伤%",
+          "sShare": 0.604
+        },
+        "b6_aggro": {
+          "dps": 139383,
+          "ratio": 0.9513,
+          "d5Zh": "属伤%",
+          "sShare": 0.467
+        },
+        "b7_miasma": {
+          "dps": 101750,
+          "ratio": 0.6944,
+          "d5Zh": "属伤%",
+          "sShare": 0.604
+        },
+        "b8_anomres": {
+          "dps": 146520,
+          "ratio": 1,
+          "d5Zh": "属伤%",
+          "sShare": 0.604
+        }
+      }
+    },
+    {
+      "id": "p_s0a_orp_tri",
+      "cat": "双强攻&双击破公式",
+      "name": "【安奥扳】零号·安比 + 奥菲丝&「鬼火」 + 「扳机」",
+      "baseDps": 101489,
+      "perBoss": {
+        "b1_std": {
+          "dps": 101489,
+          "ratio": 1,
+          "d5Zh": "攻击%",
+          "sShare": 0.802
+        },
+        "b2_weak": {
+          "dps": 114437,
+          "ratio": 1.1276,
+          "d5Zh": "攻击%",
+          "sShare": 0.802
+        },
+        "b3_res": {
+          "dps": 81377,
+          "ratio": 0.8018,
+          "d5Zh": "攻击%",
+          "sShare": 0.802
+        },
+        "b4_highdef": {
+          "dps": 84223,
+          "ratio": 0.8299,
+          "d5Zh": "攻击%",
+          "sShare": 0.802
+        },
+        "b5_fragile": {
+          "dps": 139809,
+          "ratio": 1.3776,
+          "d5Zh": "攻击%",
+          "sShare": 0.802
+        },
+        "b6_aggro": {
+          "dps": 99192,
+          "ratio": 0.9774,
+          "d5Zh": "攻击%",
+          "sShare": 0.635
+        },
+        "b7_miasma": {
+          "dps": 71733,
+          "ratio": 0.7068,
+          "d5Zh": "攻击%",
+          "sShare": 0.802
+        },
+        "b8_anomres": {
+          "dps": 101489,
+          "ratio": 1,
+          "d5Zh": "攻击%",
+          "sShare": 0.802
+        }
+      }
+    },
+    {
+      "id": "p_hug_lig_lyc",
+      "cat": "双强攻&双击破公式",
+      "name": "【雨莱狼】雨果 + 莱特 + 莱卡恩",
+      "baseDps": 162385,
+      "perBoss": {
+        "b1_std": {
+          "dps": 162385,
+          "ratio": 1,
+          "d5Zh": "攻击%",
+          "sShare": 0.93
+        },
+        "b2_weak": {
+          "dps": 184549,
+          "ratio": 1.1365,
+          "d5Zh": "攻击%",
+          "sShare": 0.93
+        },
+        "b3_res": {
+          "dps": 139163,
+          "ratio": 0.857,
+          "d5Zh": "攻击%",
+          "sShare": 0.93
+        },
+        "b4_highdef": {
+          "dps": 125662,
+          "ratio": 0.7739,
+          "d5Zh": "穿透%",
+          "sShare": 0.93
+        },
+        "b5_fragile": {
+          "dps": 248509,
+          "ratio": 1.5304,
+          "d5Zh": "攻击%",
+          "sShare": 0.93
+        },
+        "b6_aggro": {
+          "dps": 173250,
+          "ratio": 1.0669,
+          "d5Zh": "攻击%",
+          "sShare": 0.93
+        },
+        "b7_miasma": {
+          "dps": 111371,
+          "ratio": 0.6858,
+          "d5Zh": "穿透%",
+          "sShare": 0.93
+        },
+        "b8_anomres": {
+          "dps": 161716,
+          "ratio": 0.9959,
+          "d5Zh": "攻击%",
+          "sShare": 0.93
+        }
+      }
+    }
+  ],
+  "defCrossRows": [
+    {
+      "bossTag": "标准首领(953防)",
+      "shredLabel": "0% 减防 (无减防常规队)",
+      "defM0": 0.4545,
+      "defM24": 0.523,
+      "defM30": 0.5434,
+      "defM54": 0.6443,
+      "gainPen24": 0.1506,
+      "gainPen24WithRina": 0.1856,
+      "gainShred20": 0.1225,
+      "gainShred20AtPen24": 0.1055,
+      "breakEvenDmg": "增伤>99%"
+    },
+    {
+      "bossTag": "标准首领(953防)",
+      "shredLabel": "20% 减防/无视防 (挽昼核心 / 星之碑4 / 知更鸟M1)",
+      "defM0": 0.5102,
+      "defM24": 0.5781,
+      "defM30": 0.598,
+      "defM54": 0.6936,
+      "gainPen24": 0.1332,
+      "gainPen24WithRina": 0.1598,
+      "gainShred20": 0.1396,
+      "gainShred20AtPen24": 0.1179,
+      "breakEvenDmg": "增伤>125%"
+    },
+    {
+      "bossTag": "标准首领(953防)",
+      "shredLabel": "25% 减防 (v3.4感电危局 / 扳机专武R1)",
+      "defM0": 0.5263,
+      "defM24": 0.5938,
+      "defM30": 0.6134,
+      "defM54": 0.7072,
+      "gainPen24": 0.1283,
+      "gainPen24WithRina": 0.1528,
+      "gainShred20": 0.1446,
+      "gainShred20AtPen24": 0.1215,
+      "breakEvenDmg": "增伤>134%"
+    },
+    {
+      "bossTag": "标准首领(953防)",
+      "shredLabel": "40% 减防/无视防 (挽昼+星之碑4 / 满星妮可核心)",
+      "defM0": 0.5813,
+      "defM24": 0.6463,
+      "defM30": 0.6648,
+      "defM54": 0.7512,
+      "gainPen24": 0.1117,
+      "gainPen24WithRina": 0.1298,
+      "gainShred20": 0.1622,
+      "gainShred20AtPen24": 0.1337,
+      "breakEvenDmg": "增伤>169%"
+    },
+    {
+      "bossTag": "标准首领(953防)",
+      "shredLabel": "60% 减防/无视防 (挽昼+星碑4+知更鸟M1 / 妮可+20%)",
+      "defM0": 0.6756,
+      "defM24": 0.7327,
+      "defM30": 0.7485,
+      "defM54": 0.8191,
+      "gainPen24": 0.0844,
+      "gainPen24WithRina": 0.0944,
+      "gainShred20": 0.1936,
+      "gainShred20AtPen24": 0.1543,
+      "breakEvenDmg": "增伤>255%"
+    },
+    {
+      "bossTag": "标准首领(953防)",
+      "shredLabel": "65% 减防 (妮可40% + 扳机专武25%)",
+      "defM0": 0.7042,
+      "defM24": 0.758,
+      "defM30": 0.7728,
+      "defM54": 0.8381,
+      "gainPen24": 0.0764,
+      "gainPen24WithRina": 0.0845,
+      "gainShred20": 0.2034,
+      "gainShred20AtPen24": 0.1605,
+      "breakEvenDmg": "增伤>293%"
+    },
+    {
+      "bossTag": "标准首领(953防)",
+      "shredLabel": "82% 减防 (妮可40% + 叶瞬光2影42%)",
+      "defM0": 0.8223,
+      "defM24": 0.859,
+      "defM30": 0.8686,
+      "defM54": 0.9096,
+      "gainPen24": 0.0445,
+      "gainPen24WithRina": 0.0472,
+      "gainShred20": 0.216,
+      "gainShred20AtPen24": 0.1642,
+      "breakEvenDmg": "增伤>574%"
+    },
+    {
+      "bossTag": "标准首领(953防)",
+      "shredLabel": "100% 满额无视 (命破天生 / 减防叠满)",
+      "defM0": 1,
+      "defM24": 1,
+      "defM30": 1,
+      "defM54": 1,
+      "gainPen24": 0,
+      "gainPen24WithRina": 0,
+      "gainShred20": 0,
+      "gainShred20AtPen24": 0,
+      "breakEvenDmg": "永不反超"
+    },
+    {
+      "bossTag": "重甲首领(1588防)",
+      "shredLabel": "0% 减防 (无减防常规队)",
+      "defM0": 0.3333,
+      "defM24": 0.3968,
+      "defM30": 0.4167,
+      "defM54": 0.5208,
+      "gainPen24": 0.1905,
+      "gainPen24WithRina": 0.25,
+      "gainShred20": 0.1538,
+      "gainShred20AtPen24": 0.1372,
+      "breakEvenDmg": "增伤>57%"
+    },
+    {
+      "bossTag": "重甲首领(1588防)",
+      "shredLabel": "20% 减防/无视防 (挽昼核心 / 星之碑4 / 知更鸟M1)",
+      "defM0": 0.3846,
+      "defM24": 0.4513,
+      "defM30": 0.4717,
+      "defM54": 0.576,
+      "gainPen24": 0.1733,
+      "gainPen24WithRina": 0.2212,
+      "gainShred20": 0.1818,
+      "gainShred20AtPen24": 0.159,
+      "breakEvenDmg": "增伤>73%"
+    },
+    {
+      "bossTag": "重甲首领(1588防)",
+      "shredLabel": "25% 减防 (v3.4感电危局 / 扳机专武R1)",
+      "defM0": 0.4,
+      "defM24": 0.4673,
+      "defM30": 0.4878,
+      "defM54": 0.5917,
+      "gainPen24": 0.1682,
+      "gainPen24WithRina": 0.213,
+      "gainShred20": 0.1905,
+      "gainShred20AtPen24": 0.1656,
+      "breakEvenDmg": "增伤>78%"
+    },
+    {
+      "bossTag": "重甲首领(1588防)",
+      "shredLabel": "40% 减防/无视防 (挽昼+星之碑4 / 满星妮可核心)",
+      "defM0": 0.4545,
+      "defM24": 0.523,
+      "defM30": 0.5435,
+      "defM54": 0.6443,
+      "gainPen24": 0.1506,
+      "gainPen24WithRina": 0.1856,
+      "gainShred20": 0.2222,
+      "gainShred20AtPen24": 0.1891,
+      "breakEvenDmg": "增伤>99%"
+    },
+    {
+      "bossTag": "重甲首领(1588防)",
+      "shredLabel": "60% 减防/无视防 (挽昼+星碑4+知更鸟M1 / 妮可+20%)",
+      "defM0": 0.5556,
+      "defM24": 0.6219,
+      "defM30": 0.641,
+      "defM54": 0.731,
+      "gainPen24": 0.1194,
+      "gainPen24WithRina": 0.1404,
+      "gainShred20": 0.2857,
+      "gainShred20AtPen24": 0.2331,
+      "breakEvenDmg": "增伤>151%"
+    },
+    {
+      "bossTag": "重甲首领(1588防)",
+      "shredLabel": "65% 减防 (妮可40% + 扳机专武25%)",
+      "defM0": 0.5882,
+      "defM24": 0.6527,
+      "defM30": 0.6711,
+      "defM54": 0.7564,
+      "gainPen24": 0.1097,
+      "gainPen24WithRina": 0.1271,
+      "gainShred20": 0.3077,
+      "gainShred20AtPen24": 0.2476,
+      "breakEvenDmg": "增伤>174%"
+    },
+    {
+      "bossTag": "重甲首领(1588防)",
+      "shredLabel": "82% 减防 (妮可40% + 叶瞬光2影42%)",
+      "defM0": 0.7353,
+      "defM24": 0.7852,
+      "defM30": 0.7987,
+      "defM54": 0.8579,
+      "gainPen24": 0.0678,
+      "gainPen24WithRina": 0.0741,
+      "gainShred20": 0.36,
+      "gainShred20AtPen24": 0.2736,
+      "breakEvenDmg": "增伤>342%"
+    },
+    {
+      "bossTag": "重甲首领(1588防)",
+      "shredLabel": "100% 满额无视 (命破天生 / 减防叠满)",
+      "defM0": 1,
+      "defM24": 1,
+      "defM30": 1,
+      "defM54": 1,
+      "gainPen24": 0,
+      "gainPen24WithRina": 0,
+      "gainShred20": 0,
+      "gainShred20AtPen24": 0,
+      "breakEvenDmg": "永不反超"
+    },
+    {
+      "bossTag": "脆皮首领(600防)",
+      "shredLabel": "0% 减防 (无减防常规队)",
+      "defM0": 0.5696,
+      "defM24": 0.6352,
+      "defM30": 0.654,
+      "defM54": 0.7421,
+      "gainPen24": 0.1152,
+      "gainPen24WithRina": 0.1346,
+      "gainShred20": 0.0942,
+      "gainShred20AtPen24": 0.0787,
+      "breakEvenDmg": "增伤>160%"
+    },
+    {
+      "bossTag": "脆皮首领(600防)",
+      "shredLabel": "20% 减防/无视防 (挽昼核心 / 星之碑4 / 知更鸟M1)",
+      "defM0": 0.6232,
+      "defM24": 0.6852,
+      "defM30": 0.7027,
+      "defM54": 0.7824,
+      "gainPen24": 0.0994,
+      "gainPen24WithRina": 0.1135,
+      "gainShred20": 0.104,
+      "gainShred20AtPen24": 0.0854,
+      "breakEvenDmg": "增伤>202%"
+    },
+    {
+      "bossTag": "脆皮首领(600防)",
+      "shredLabel": "25% 减防 (v3.4感电危局 / 扳机专武R1)",
+      "defM0": 0.6383,
+      "defM24": 0.6989,
+      "defM30": 0.716,
+      "defM54": 0.7932,
+      "gainPen24": 0.0951,
+      "gainPen24WithRina": 0.1079,
+      "gainShred20": 0.1068,
+      "gainShred20AtPen24": 0.0873,
+      "breakEvenDmg": "增伤>216%"
+    },
+    {
+      "bossTag": "脆皮首领(600防)",
+      "shredLabel": "40% 减防/无视防 (挽昼+星之碑4 / 满星妮可核心)",
+      "defM0": 0.688,
+      "defM24": 0.7437,
+      "defM30": 0.7591,
+      "defM54": 0.8274,
+      "gainPen24": 0.0809,
+      "gainPen24WithRina": 0.09,
+      "gainShred20": 0.1161,
+      "gainShred20AtPen24": 0.0934,
+      "breakEvenDmg": "增伤>271%"
+    },
+    {
+      "bossTag": "脆皮首领(600防)",
+      "shredLabel": "60% 减防/无视防 (挽昼+星碑4+知更鸟M1 / 妮可+20%)",
+      "defM0": 0.7679,
+      "defM24": 0.8132,
+      "defM30": 0.8254,
+      "defM54": 0.8779,
+      "gainPen24": 0.059,
+      "gainPen24WithRina": 0.0637,
+      "gainShred20": 0.1313,
+      "gainShred20AtPen24": 0.103,
+      "breakEvenDmg": "增伤>409%"
+    },
+    {
+      "bossTag": "脆皮首领(600防)",
+      "shredLabel": "65% 减防 (妮可40% + 扳机专武25%)",
+      "defM0": 0.7908,
+      "defM24": 0.8326,
+      "defM30": 0.8438,
+      "defM54": 0.8915,
+      "gainPen24": 0.0529,
+      "gainPen24WithRina": 0.0566,
+      "gainShred20": 0.1357,
+      "gainShred20AtPen24": 0.1058,
+      "breakEvenDmg": "增伤>468%"
+    },
+    {
+      "bossTag": "脆皮首领(600防)",
+      "shredLabel": "82% 减防 (妮可40% + 叶瞬光2影42%)",
+      "defM0": 0.8803,
+      "defM24": 0.9063,
+      "defM30": 0.9131,
+      "defM54": 0.9411,
+      "gainPen24": 0.0296,
+      "gainPen24WithRina": 0.0307,
+      "gainShred20": 0.136,
+      "gainShred20AtPen24": 0.1034,
+      "breakEvenDmg": "增伤>914%"
+    },
+    {
+      "bossTag": "脆皮首领(600防)",
+      "shredLabel": "100% 满额无视 (命破天生 / 减防叠满)",
+      "defM0": 1,
+      "defM24": 1,
+      "defM30": 1,
+      "defM54": 1,
+      "gainPen24": 0,
+      "gainPen24WithRina": 0,
+      "gainShred20": 0,
+      "gainShred20AtPen24": 0,
+      "breakEvenDmg": "永不反超"
+    }
+  ],
+  "anomDilutionRows": [
+    {
+      "group": "电感电·卡芙卡",
+      "desc": "异色三异常极性紊乱 (0染色基准)",
+      "teamNames": "卡芙卡 + 薇薇安 + 蕾米埃尔",
+      "barZh": "感电",
+      "otherContribs": "无同条队友",
+      "purity": 1,
+      "dilutionMult": 1,
+      "dilutionLoss": 0,
+      "underlayZh": "侵蚀",
+      "disorderMvPct": 1639,
+      "overwriteLoss": 0,
+      "teamDps": 171474
+    },
+    {
+      "group": "电感电·卡芙卡",
+      "desc": "双异常+柚叶 (甜吓免稀释)",
+      "teamNames": "卡芙卡 + 薇薇安 + 柚叶",
+      "barZh": "感电",
+      "otherContribs": "柚叶(甜吓免稀释)",
+      "purity": 1,
+      "dilutionMult": 1,
+      "dilutionLoss": 0,
+      "underlayZh": "侵蚀",
+      "disorderMvPct": 1429,
+      "overwriteLoss": 0,
+      "teamDps": 121860
+    },
+    {
+      "group": "电感电·卡芙卡",
+      "desc": "同属性丽娜 (+3s感电 vs 染色)",
+      "teamNames": "卡芙卡 + 薇薇安 + 丽娜",
+      "barZh": "感电",
+      "otherContribs": "丽娜(22%)",
+      "purity": 0.7819,
+      "dilutionMult": 0.8004,
+      "dilutionLoss": 0.1996,
+      "underlayZh": "侵蚀",
+      "disorderMvPct": 1700,
+      "overwriteLoss": 0,
+      "teamDps": 110189
+    },
+    {
+      "group": "物理强击·简",
+      "desc": "异色标准紊乱 (0染色基准)",
+      "teamNames": "简 + 柏妮思 + 露西",
+      "barZh": "强击",
+      "otherContribs": "无同条队友",
+      "purity": 1,
+      "dilutionMult": 1,
+      "dilutionLoss": 0,
+      "underlayZh": "灼烧",
+      "disorderMvPct": 1450,
+      "overwriteLoss": 0,
+      "teamDps": 53885
+    },
+    {
+      "group": "物理强击·简",
+      "desc": "柚叶后台甜吓 (机制免稀释)",
+      "teamNames": "简 + 南宫羽 + 柚叶",
+      "barZh": "强击",
+      "otherContribs": "柚叶(甜吓免稀释)",
+      "purity": 1,
+      "dilutionMult": 1,
+      "dilutionLoss": 0,
+      "underlayZh": "侵蚀",
+      "disorderMvPct": 1325,
+      "overwriteLoss": 0,
+      "teamDps": 97453
+    },
+    {
+      "group": "物理强击·简",
+      "desc": "凯撒低精通同条分摊",
+      "teamNames": "简 + 赛斯 + 凯撒",
+      "barZh": "强击",
+      "otherContribs": "凯撒(9%)",
+      "purity": 0.9133,
+      "dilutionMult": 0.9207,
+      "dilutionLoss": 0.0793,
+      "underlayZh": "感电",
+      "disorderMvPct": 1325,
+      "overwriteLoss": 0,
+      "teamDps": 57528
+    },
+    {
+      "group": "物理强击·简",
+      "desc": "双物理击破+支援共条",
+      "teamNames": "简 + 波可娜 + 千夏",
+      "barZh": "强击",
+      "otherContribs": "波可娜(10%) + 千夏(10%)",
+      "purity": 0.799,
+      "dilutionMult": 0.8331,
+      "dilutionLoss": 0.1669,
+      "underlayZh": "单色无紊乱",
+      "disorderMvPct": 503,
+      "overwriteLoss": 0,
+      "teamDps": 48427
+    },
+    {
+      "group": "电感电·柳",
+      "desc": "异色冰电双核 (0染色基准)",
+      "teamNames": "柳 + 雅 + 耀嘉音",
+      "barZh": "感电",
+      "otherContribs": "无同条队友",
+      "purity": 1,
+      "dilutionMult": 1,
+      "dilutionLoss": 0,
+      "underlayZh": "霜灼·破",
+      "disorderMvPct": 996,
+      "overwriteLoss": 0,
+      "teamDps": 102190
+    },
+    {
+      "group": "电感电·柳",
+      "desc": "同属性丽娜 (+3s感电 vs 染色)",
+      "teamNames": "柳 + 柏妮思 + 丽娜",
+      "barZh": "感电",
+      "otherContribs": "丽娜(9%)",
+      "purity": 0.9052,
+      "dilutionMult": 0.9146,
+      "dilutionLoss": 0.0854,
+      "underlayZh": "灼烧",
+      "disorderMvPct": 1575,
+      "overwriteLoss": 0,
+      "teamDps": 78494
+    },
+    {
+      "group": "电感电·柳",
+      "desc": "纯色三电 (染色+DoT覆写)",
+      "teamNames": "柳 + 青衣 + 丽娜",
+      "barZh": "感电",
+      "otherContribs": "青衣(9%) + 丽娜(9%)",
+      "purity": 0.8261,
+      "dilutionMult": 0.8445,
+      "dilutionLoss": 0.1555,
+      "underlayZh": "单色无紊乱",
+      "disorderMvPct": 1700,
+      "overwriteLoss": 0.6154,
+      "teamDps": 89668
+    },
+    {
+      "group": "火灼烧·菲欧妮/柏妮思",
+      "desc": "异色三异常 (流明高底色)",
+      "teamNames": "菲欧妮 + 蕾米埃尔 + 维琳娜",
+      "barZh": "灼烧",
+      "otherContribs": "无同条队友",
+      "purity": 1,
+      "dilutionMult": 1,
+      "dilutionLoss": 0,
+      "underlayZh": "流明耀化",
+      "disorderMvPct": 1329,
+      "overwriteLoss": 0,
+      "teamDps": 166724
+    },
+    {
+      "group": "火灼烧·菲欧妮/柏妮思",
+      "desc": "菲欧妮+莱特+露西 (染色+覆写)",
+      "teamNames": "菲欧妮 + 莱特 + 露西",
+      "barZh": "灼烧",
+      "otherContribs": "莱特(10%) + 露西(10%)",
+      "purity": 0.7964,
+      "dilutionMult": 0.824,
+      "dilutionLoss": 0.176,
+      "underlayZh": "单色无紊乱",
+      "disorderMvPct": 1150,
+      "overwriteLoss": 0.4,
+      "teamDps": 53328
+    },
+    {
+      "group": "火灼烧·菲欧妮/柏妮思",
+      "desc": "柏妮思+莱特+露西 (染色+覆写)",
+      "teamNames": "柏妮思 + 莱特 + 露西",
+      "barZh": "灼烧",
+      "otherContribs": "莱特(14%) + 露西(14%)",
+      "purity": 0.7239,
+      "dilutionMult": 0.7603,
+      "dilutionLoss": 0.2397,
+      "underlayZh": "单色无紊乱",
+      "disorderMvPct": 1150,
+      "overwriteLoss": 0.5,
+      "teamDps": 35442
+    },
+    {
+      "group": "以太侵蚀·爱芮/薇薇安",
+      "desc": "爱芮异色三异常 (0染色)",
+      "teamNames": "爱芮 + 蕾米埃尔 + 维琳娜",
+      "barZh": "侵蚀",
+      "otherContribs": "无同条队友",
+      "purity": 1,
+      "dilutionMult": 1,
+      "dilutionLoss": 0,
+      "underlayZh": "流明耀化",
+      "disorderMvPct": 1329,
+      "overwriteLoss": 0,
+      "teamDps": 149423
+    },
+    {
+      "group": "以太侵蚀·爱芮/薇薇安",
+      "desc": "爱芮+南宫羽+千夏 (双以太共条)",
+      "teamNames": "爱芮 + 南宫羽 + 千夏",
+      "barZh": "侵蚀",
+      "otherContribs": "南宫羽(41%)",
+      "purity": 0.595,
+      "dilutionMult": 0.8436,
+      "dilutionLoss": 0.1564,
+      "underlayZh": "强击",
+      "disorderMvPct": 503,
+      "overwriteLoss": 0,
+      "teamDps": 131905
+    },
+    {
+      "group": "以太侵蚀·爱芮/薇薇安",
+      "desc": "爱芮+耀嘉音+妮可 (三以太染色+覆写)",
+      "teamNames": "爱芮 + 耀嘉音 + 妮可",
+      "barZh": "侵蚀",
+      "otherContribs": "耀嘉音(9%) + 妮可(14%)",
+      "purity": 0.769,
+      "dilutionMult": 0.8036,
+      "dilutionLoss": 0.1964,
+      "underlayZh": "单色无紊乱",
+      "disorderMvPct": 1325,
+      "overwriteLoss": 0.6154,
+      "teamDps": 104352
+    },
+    {
+      "group": "以太侵蚀·爱芮/薇薇安",
+      "desc": "薇薇安+耀嘉音+妮可 (三以太染色+覆写)",
+      "teamNames": "薇薇安 + 耀嘉音 + 妮可",
+      "barZh": "侵蚀",
+      "otherContribs": "耀嘉音(11%) + 妮可(16%)",
+      "purity": 0.7321,
+      "dilutionMult": 0.7647,
+      "dilutionLoss": 0.2353,
+      "underlayZh": "单色无紊乱",
+      "disorderMvPct": 1325,
+      "overwriteLoss": 0.6154,
+      "teamDps": 122411
+    },
+    {
+      "group": "冰碎冰·普罗米娅/雅",
+      "desc": "普罗米娅异色三异常 (0染色)",
+      "teamNames": "普罗米娅 + 蕾米埃尔 + 维琳娜",
+      "barZh": "碎冰",
+      "otherContribs": "无同条队友",
+      "purity": 1,
+      "dilutionMult": 1,
+      "dilutionLoss": 0,
+      "underlayZh": "流明耀化",
+      "disorderMvPct": 1329,
+      "overwriteLoss": 0,
+      "teamDps": 142369
+    },
+    {
+      "group": "冰碎冰·普罗米娅/雅",
+      "desc": "普罗米娅+莱卡恩+苍角 (三冰染色)",
+      "teamNames": "普罗米娅 + 莱卡恩 + 苍角",
+      "barZh": "碎冰",
+      "otherContribs": "莱卡恩(8%) + 苍角(11%)",
+      "purity": 0.8135,
+      "dilutionMult": 0.8517,
+      "dilutionLoss": 0.1483,
+      "underlayZh": "单色无紊乱",
+      "disorderMvPct": 503,
+      "overwriteLoss": 0,
+      "teamDps": 101746
+    },
+    {
+      "group": "霜灼·雅(独立烈霜条)",
+      "desc": "雅+莱卡恩+苍角 (独立条免疫染色!)",
+      "teamNames": "雅 + 莱卡恩 + 苍角",
+      "barZh": "霜灼·破",
+      "otherContribs": "无同条队友",
+      "purity": 1,
+      "dilutionMult": 1,
+      "dilutionLoss": 0,
+      "underlayZh": "碎冰",
+      "disorderMvPct": 503,
+      "overwriteLoss": 0,
+      "teamDps": 125115
+    }
+  ],
+  "anomBarSpecRows": [
+    {
+      "bar": "Physical",
+      "zhName": "强击",
+      "kindZh": "瞬发直爆",
+      "baseGauge": 1200,
+      "baseTotalMvPct": 713,
+      "debuffZh": "畏缩(+7.5%失衡值)",
+      "mv3": 472,
+      "mv5": 488,
+      "mv7": 503,
+      "mv9": 518,
+      "mvExt10": 518
+    },
+    {
+      "bar": "Fire",
+      "zhName": "灼烧",
+      "kindZh": "持续DoT(0.5s/跳)",
+      "baseGauge": 1000,
+      "baseTotalMvPct": 1000,
+      "debuffZh": "灼烧持续跳伤",
+      "mv3": 750,
+      "mv5": 950,
+      "mv7": 1150,
+      "mv9": 1350,
+      "mvExt10": 1450
+    },
+    {
+      "bar": "Ice",
+      "zhName": "碎冰",
+      "kindZh": "瞬发直爆",
+      "baseGauge": 1000,
+      "baseTotalMvPct": 500,
+      "debuffZh": "霜寒(+10%暴伤)",
+      "mv3": 472,
+      "mv5": 488,
+      "mv7": 503,
+      "mv9": 518,
+      "mvExt10": 525
+    },
+    {
+      "bar": "Frost",
+      "zhName": "霜灼·破",
+      "kindZh": "瞬发直爆",
+      "baseGauge": 1000,
+      "baseTotalMvPct": 1500,
+      "debuffZh": "霜寒(+10%暴伤)·冰焰(+20%积蓄)",
+      "mv3": 472,
+      "mv5": 488,
+      "mv7": 503,
+      "mv9": 518,
+      "mvExt10": 518
+    },
+    {
+      "bar": "Electric",
+      "zhName": "感电",
+      "kindZh": "持续DoT(1s/跳)",
+      "baseGauge": 1000,
+      "baseTotalMvPct": 1250,
+      "debuffZh": "感电间歇跳伤",
+      "mv3": 825,
+      "mv5": 1075,
+      "mv7": 1325,
+      "mv9": 1575,
+      "mvExt10": 1700
+    },
+    {
+      "bar": "Ether",
+      "zhName": "侵蚀",
+      "kindZh": "持续DoT(0.5s/跳)",
+      "baseGauge": 1000,
+      "baseTotalMvPct": 1250,
+      "debuffZh": "侵蚀受击跳伤",
+      "mv3": 825,
+      "mv5": 1075,
+      "mv7": 1325,
+      "mv9": 1575,
+      "mvExt10": 1700
+    },
+    {
+      "bar": "Wind",
+      "zhName": "风化涡流",
+      "kindZh": "持续DoT(0.5s/跳)",
+      "baseGauge": 1000,
+      "baseTotalMvPct": 1150,
+      "debuffZh": "污染·风蚀减抗",
+      "mv3": 795,
+      "mv5": 1025,
+      "mv7": 1255,
+      "mv9": 1485,
+      "mvExt10": 1543
+    },
+    {
+      "bar": "Lumiflux",
+      "zhName": "流明耀化",
+      "kindZh": "持续DoT(1s/跳)",
+      "baseGauge": 1000,
+      "baseTotalMvPct": 1350,
+      "debuffZh": "虚芒·折光易伤",
+      "mv3": 855,
+      "mv5": 1125,
+      "mv7": 1395,
+      "mv9": 1665,
+      "mvExt10": 1665
+    }
+  ]
+}

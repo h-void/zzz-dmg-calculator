@@ -1977,7 +1977,7 @@ function renderSection02KPIsAndDiag(sim) {
       const crPct = Number(((r.bd?.c_cr || 0) * 100).toFixed(1));
       threshItems.push({ who: r.ch.n, name: "局内暴击率二次撕裂满额(上限200%)", cur: crPct + "%", target: "190~200%", ok: crPct >= 180 && crPct <= 203 });
     }
-    if (cid === "1391") threshItems.push({ who: r.ch.n, name: "局外攻击转满50%暴伤/+21潜能冲击(需3400)", cur: Math.round(st.init_atk), target: 3400, ok: st.init_atk >= 3400 });
+    if (cid === "1391") threshItems.push({ who: r.ch.n, name: "局外攻击转满50%暴伤/+20潜能冲击(需3400)", cur: Math.round(st.init_atk), target: 3400, ok: st.init_atk >= 3400 });
     if (cid === "1161") {
       const cImp = Math.round((st.init_imp + st.eff.c_imp_flat) * (1 + 0.20 + st.eff.c_imp_pct));
       threshItems.push({ who: r.ch.n, name: "局内冲击转满75%冰火伤(需270冲击)", cur: cImp, target: 270, ok: cImp >= 270 });
@@ -1988,7 +1988,7 @@ function renderSection02KPIsAndDiag(sim) {
     }
     if (r.fourPc === "赤翼" && r.ch.wt === "Stun") {
       const crPct = Number(((st.init_cr + (r.ch.prof?.self_cr || 0) + st.eff.c_cr) * 100).toFixed(1));
-      threshItems.push({ who: r.ch.n, name: "赤翼夜曲4件套自身+30%暴伤/+5%失衡阈值(需50%暴击)", cur: crPct + "%", target: "50%", ok: crPct >= 50 });
+      threshItems.push({ who: r.ch.n, name: "赤翼夜曲4件套全队+8%锐化伤阈值(需50%暴击)", cur: crPct + "%", target: "50%", ok: crPct >= 50 });
     }
   });
 
@@ -3045,6 +3045,95 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
       : `${SN_ZH[curWep.sn] || curWep.sn}+${((curWep.sv || 0) * 100).toFixed(0)}%`
     : "";
 
+  // Out-of-combat Character Detail Panel ("局外面板")
+  const os = st?.outSheet || {
+    hp: st?.init_hp || ch.hp,
+    atk: st?.init_atk || ch.atk,
+    def: st?.init_def || ch.def,
+    cr: st?.init_cr || ch.cr,
+    cd: st?.init_cd || ch.cd,
+    scd: ch.scd || 0,
+    pen: st?.init_pen || ch.pen,
+    penFlat: st?.s_pen_flat || 0,
+    ap: st?.init_ap || ch.ap,
+    am: st?.init_am || ch.am,
+    imp: st?.init_imp || ch.imp,
+    er: st?.init_er || ch.er,
+    elemBonus: st?.m_elem || 0,
+    sheer: Math.floor(0.1 * (st?.init_hp || ch.hp)) + Math.floor(0.3 * (st?.init_atk || ch.atk))
+  };
+  const sheetOpen = Boolean(appStore.state.slotSheetOpen?.[slotIdx]);
+  const isHpScaler = ch.id === "1661" || ch.id === "1451" || ch.id === "1341";
+  const isErAnom = ch.id === "1651" || ch.id === "1561";
+  const sheetSummaryText =
+    ch.wt === "Armorer"
+      ? `防御 ${fmtNum(os.def)} · 暴击 ${(os.cr * 100).toFixed(1)}% · 暴伤 ${(os.cd * 100).toFixed(0)}%`
+      : ch.wt === "Rupture"
+      ? `生命 ${fmtNum(os.hp)} · 贯穿 ${fmtNum(os.sheer)} · 暴击 ${(os.cr * 100).toFixed(1)}%`
+      : isHpScaler
+      ? `生命 ${fmtNum(os.hp)} · 暴击 ${(os.cr * 100).toFixed(1)}% · 回能 ${os.er.toFixed(2)}`
+      : ch.wt === "Anomaly" && ch.id !== "1091"
+      ? isErAnom
+        ? `攻击 ${fmtNum(os.atk)} · 精通 ${Math.round(os.ap)} · 回能 ${os.er.toFixed(2)}`
+        : `攻击 ${fmtNum(os.atk)} · 精通 ${Math.round(os.ap)} · 掌控 ${Math.round(os.am)}`
+      : ch.id === "1621"
+      ? `攻击 ${fmtNum(os.atk)} · 暴击 ${(os.cr * 100).toFixed(1)}% · 回能 ${os.er.toFixed(2)}`
+      : ch.wt === "Stun"
+      ? `攻击 ${fmtNum(os.atk)} · 暴击 ${(os.cr * 100).toFixed(1)}% · 冲击 ${Math.round(os.imp)}`
+      : ch.id === "1211"
+      ? `攻击 ${fmtNum(os.atk)} · 穿透 ${(os.pen * 100).toFixed(1)}% · 回能 ${os.er.toFixed(2)}`
+      : ch.id === "1411"
+      ? `攻击 ${fmtNum(os.atk)} · 掌控 ${Math.round(os.am)} · 回能 ${os.er.toFixed(2)}`
+      : ch.wt === "Support"
+      ? `攻击 ${fmtNum(os.atk)} · 暴击 ${(os.cr * 100).toFixed(1)}% · 回能 ${os.er.toFixed(2)}`
+      : `攻击 ${fmtNum(os.atk)} · 暴击 ${(os.cr * 100).toFixed(1)}% · 暴伤 ${(os.cd * 100).toFixed(0)}%`;
+
+  const keyStats = new Set<string>(
+    ch.wt === "Armorer"
+      ? ["def", "cr", "scd", "elem"]
+      : ch.wt === "Rupture"
+      ? ["hp", "sheer", "cr", "cd"]
+      : isHpScaler
+      ? ["hp", "er"]
+      : ch.wt === "Anomaly" && ch.id !== "1091"
+      ? isErAnom
+        ? ["atk", "ap", "am", "er"]
+        : ["atk", "ap", "am"]
+      : ch.wt === "Stun"
+      ? ch.id === "1621"
+        ? ["cr", "er", "imp"]
+        : ["atk", "cr", "imp"]
+      : ch.id === "1211"
+      ? ["pen", "er"]
+      : ch.id === "1411"
+      ? ["atk", "am"]
+      : ch.wt === "Support"
+      ? ["atk", "er"]
+      : ["atk", "cr", "cd"]
+  );
+  const sheetRows: Array<{ id: string; k: string; v: string }> = [
+    { id: "hp", k: "生命值", v: fmtNum(os.hp) },
+    { id: "atk", k: "攻击力", v: fmtNum(os.atk) },
+    { id: "def", k: "防御力", v: fmtNum(os.def) },
+    { id: "imp", k: "冲击力", v: String(Math.round(os.imp)) },
+    { id: "cr", k: "暴击率", v: `${(os.cr * 100).toFixed(1)}%` },
+    { id: "cd", k: "暴击伤害", v: `${(os.cd * 100).toFixed(1)}%` }
+  ];
+  if (ch.wt === "Armorer") {
+    sheetRows.push({ id: "scd", k: "锐暴伤害", v: `${((os.scd || 1.5) * 100).toFixed(1)}%` });
+  }
+  if (ch.wt === "Rupture") {
+    sheetRows.push({ id: "sheer", k: "贯穿力", v: fmtNum(os.sheer) });
+  }
+  sheetRows.push(
+    { id: "am", k: "异常掌控", v: String(Math.round(os.am)) },
+    { id: "ap", k: "异常精通", v: String(Math.round(os.ap)) },
+    { id: "pen", k: "穿透率", v: `${(os.pen * 100).toFixed(1)}%` },
+    { id: "penFlat", k: "穿透值", v: String(Math.round(os.penFlat)) },
+    { id: "er", k: "能量自动回复", v: os.er.toFixed(2) },
+    { id: "elem", k: `${ch.e}伤加成`, v: `${(os.elemBonus * 100).toFixed(1)}%` }
+  );
+
   return `
     <div class="slot-card" style="--slot-elem:${elemHex};">
       <div class="slot-hero-banner ${fullArtUrl ? "has-art" : ""}">
@@ -3116,6 +3205,37 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
         </div>
       </div>
 
+      <div class="slot-sheet-bar ${sheetOpen ? "open" : ""}">
+        <button type="button" class="slot-sheet-toggle" data-slot-sheet-toggle="${slotIdx}" aria-expanded="${sheetOpen ? "true" : "false"}" title="展开/收起游戏内角色详情页「局外面板」全12项属性">
+          <span class="slot-sheet-tag">局外面板</span>
+          <span class="slot-sheet-summary mono">${escHtml(sheetSummaryText)}</span>
+          <span class="slot-sheet-caret" data-no-i18n>${sheetOpen ? "▴" : "▾"}</span>
+        </button>
+        ${
+          sheetOpen
+            ? `
+          <div class="slot-sheet-drawer">
+            <div class="slot-sheet-grid">
+              ${sheetRows
+                .map(
+                  (row) => `
+                <div class="slot-sheet-row ${keyStats.has(row.id) ? "key" : ""}">
+                  <span class="slot-sheet-k">${escHtml(row.k)}</span>
+                  <span class="slot-sheet-v mono">${escHtml(row.v)}</span>
+                </div>
+              `
+                )
+                .join("")}
+            </div>
+            <div class="slot-sheet-foot">
+              <span class="slot-sheet-note">口径：Lv.+核心+音擎副词条+2件套+1~6号盘（不含进战转模/被动与队友拐）</span>
+            </div>
+          </div>
+        `
+            : ""
+        }
+      </div>
+
       <div class="slot-equip-deck">
         <div class="equip-wep-socket">
           ${renderWeaponThumb(curWep?.id, curWep?.n || "音擎", curWep?.r || "S", "wep-lg")}
@@ -3145,7 +3265,7 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
                   .join("")}
                 <span class="oc-label mono" data-no-i18n>R${sl.ref || 1}</span>
               </div>
-              <span class="wep-stat-chip mono">基础${curWep?.batk || 0}${wepSubShort ? ` · ${escHtml(wepSubShort)}` : ""}</span>
+              <span class="wep-stat-chip mono">${curWep?.bdef && !curWep?.batk ? `基防${curWep.bdef}` : `基础${curWep?.batk || 0}`}${wepSubShort ? ` · ${escHtml(wepSubShort)}` : ""}</span>
             </div>
           </div>
         </div>
@@ -3307,6 +3427,20 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
 }
 
 function bindSlotCardEvents(grid: HTMLElement, sim: any) {
+  grid.querySelectorAll<HTMLButtonElement>("[data-slot-sheet-toggle]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.slotSheetToggle);
+      const cur = Array.isArray(appStore.state.slotSheetOpen)
+        ? [...appStore.state.slotSheetOpen]
+        : [false, false, false];
+      cur[idx] = !cur[idx];
+      appStore.state.slotSheetOpen = [Boolean(cur[0]), Boolean(cur[1]), Boolean(cur[2])];
+      runWithPreservedScroll(
+        () => refreshAllUI(),
+        { anchorEl: btn.closest(".slot-card"), anchorSelector: `#sec03SlotGrid > .slot-card:nth-child(${idx + 1})`, lockEls: [grid] }
+      );
+    });
+  });
   grid.querySelectorAll<any>("[data-slot-pool-opt]").forEach(btn => {
     btn.addEventListener("click", () => {
       void optimizeSlotFromVaultPool(Number(btn.dataset.slotPoolOpt));

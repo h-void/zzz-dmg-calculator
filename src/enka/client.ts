@@ -121,26 +121,49 @@ export function saveEnkaVaultToStorage(): void {
   }
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 7500): Promise<any> {
+function parsePossiblyWrappedJson(rawText: string): any {
+  const trimmed = rawText.trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // Some text relays (e.g. r.jina.ai fallback) wrap JSON after a header section
+    const start = trimmed.indexOf("{");
+    const end = trimmed.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      return JSON.parse(trimmed.slice(start, end + 1));
+    }
+    throw new Error("非 JSON 响应");
+  }
+}
+
+async function fetchJsonWithTimeout(
+  url: string,
+  timeoutMs = 8500,
+  extraHeaders?: Record<string, string>
+): Promise<any> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const resp = await fetch(url, {
       method: "GET",
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", ...(extraHeaders || {}) },
       signal: ctrl.signal
     });
     const text = await resp.text();
     let data: any = null;
     try {
-      data = JSON.parse(text);
+      data = parsePossiblyWrappedJson(text);
     } catch {
-      throw new Error(`非 JSON 响应 (HTTP ${resp.status})`);
+      const err = new Error(`非 JSON 响应 (HTTP ${resp.status})`) as Error & { status?: number };
+      err.status = resp.status;
+      throw err;
     }
     if (!resp.ok) {
       const msg = data?.message || `HTTP ${resp.status}`;
-      const err = new Error(msg) as Error & { status?: number };
+      const err = new Error(msg) as Error & { status?: number; enkaCode?: string };
       err.status = resp.status;
+      if (typeof data?.code === "string") err.enkaCode = data.code;
       throw err;
     }
     return data;
@@ -165,26 +188,36 @@ export async function fetchEnkaShowcaseByUid(uidRaw: string): Promise<{
   }
 
   const targetEnkaUrl = `https://enka.network/api/zzz/uid/${uid}`;
-  const candidates: Array<{ label: string; url: string }> = [];
+  const candidates: Array<{
+    label: string;
+    url: string;
+    direct?: boolean;
+    headers?: Record<string, string>;
+  }> = [];
 
   if (
     typeof window !== "undefined" &&
     ((import.meta as any).env?.DEV || location.hostname === "localhost" || location.hostname === "127.0.0.1")
   ) {
-    candidates.push({ label: "本地开发直连代理", url: `/api/enka/zzz/uid/${uid}` });
+    candidates.push({ label: "本地开发直连代理", url: `/api/enka/zzz/uid/${uid}`, direct: true });
   }
 
   candidates.push(
-    { label: "Enka 官方直连", url: targetEnkaUrl },
-    { label: "公共跨域中继 #1", url: `https://corsproxy.io/?url=${encodeURIComponent(targetEnkaUrl)}` },
-    { label: "公共跨域中继 #2", url: `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetEnkaUrl)}` },
-    { label: "公共跨域中继 #3", url: `https://api.allorigins.win/raw?url=${encodeURIComponent(targetEnkaUrl)}` }
+    { label: "Enka 官方直连", url: targetEnkaUrl, direct: true },
+    {
+      label: "公共跨域中继 #1 (Jina)",
+      url: `https://r.jina.ai/${targetEnkaUrl}`,
+      headers: { "X-Return-Format": "text" }
+    },
+    { label: "公共跨域中继 #2 (cors.lol)", url: `https://api.cors.lol/?url=${encodeURIComponent(targetEnkaUrl)}` },
+    { label: "公共跨域中继 #3 (CodeTabs)", url: `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetEnkaUrl)}` },
+    { label: "公共跨域中继 #4 (AllOrigins)", url: `https://api.allorigins.win/raw?url=${encodeURIComponent(targetEnkaUrl)}` }
   );
 
   let lastErr: any = null;
   for (const cand of candidates) {
     try {
-      const json = await fetchJsonWithTimeout(cand.url, 7500);
+      const json = await fetchJsonWithTimeout(cand.url, 8500, cand.headers);
       if (json && json.PlayerInfo) {
         const summary = ingestEnkaPayloadIntoVault(json, uid);
         return { via: cand.label, summary };
@@ -192,9 +225,18 @@ export async function fetchEnkaShowcaseByUid(uidRaw: string): Promise<{
       if (json?.code === "not_found") {
         throw Object.assign(new Error(`未找到 UID ${uid} 对应的绳匠账号，请核对 UID 是否正确。`), { fatal: true });
       }
+      if (json?.code === "profile_unavailable") {
+        throw Object.assign(
+          new Error(`UID ${uid} 当前未公开个人名片或展柜，请先在游戏内开启展示后再同步。`),
+          { fatal: true }
+        );
+      }
     } catch (err: any) {
       lastErr = err;
-      if (err?.fatal || err?.status === 404 || err?.status === 429) {
+      if (err?.fatal) {
+        throw err;
+      }
+      if (cand.direct && (err?.enkaCode === "not_found" || err?.status === 404 || err?.status === 429)) {
         throw err;
       }
     }

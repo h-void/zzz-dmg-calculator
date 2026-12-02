@@ -27,7 +27,7 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api\/enka/, "/api"),
         headers: {
-          "User-Agent": "ZZZDamageWorkbench/3.3 (https://github.com/h-void/zzz-dmg-calculator)"
+          "User-Agent": "ZZZDamageWorkbench/3.4 (https://github.com/h-void/zzz-dmg-calculator)"
         }
       }
     }

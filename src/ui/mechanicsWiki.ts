@@ -533,7 +533,7 @@ function renderGearCodexTab(): string {
                       </div>
                     </td>
                     <td><span class="badge">${escHtml(w.r)}级 · ${escHtml(w.p)}</span></td>
-                    <td class="mono" style="font-size:11.5px;">基础攻 ${w.batk}${w.bdef ? ` / 防 ${w.bdef}` : ""} · <strong>${escHtml(subTxt)}</strong></td>
+                    <td class="mono" style="font-size:11.5px;">${w.bdef && !w.batk ? `基础防 ${w.bdef}` : `基础攻 ${w.batk}${w.bdef ? ` / 防 ${w.bdef}` : ""}`} · <strong>${escHtml(subTxt)}</strong></td>
                     <td class="muted" style="font-size:11.5px;max-width:440px;">${escHtml(w.descR1 || "内置精算模型已完整建模")}</td>
                   </tr>
                 `;
