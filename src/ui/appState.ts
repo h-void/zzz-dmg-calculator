@@ -121,6 +121,7 @@ export interface WorkbenchAppState {
   finderMaxGold: number;
   ownedChars: string[];
   knownRosterIds?: string[];
+  slotSheetOpen?: [boolean, boolean, boolean];
   evalSlotIdx: number;
   evalTab: "weapons" | "mindscapes" | "roi" | "discs" | "matrix";
   evalARef: number;
@@ -167,6 +168,7 @@ export function makeInitialState(): WorkbenchAppState {
     finderMaxGold: 99,
     ownedChars: allRosterIds,
     knownRosterIds: [...allRosterIds],
+    slotSheetOpen: [false, false, false],
     evalSlotIdx: 0,
     evalTab: "weapons",
     evalARef: 5,

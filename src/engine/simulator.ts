@@ -69,6 +69,20 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (sn === "Anomaly Proficiency") eff.init_ap += sv;
   else if (sn === "Energy Regen") eff.init_er_pct += sv;
 
+  // Snapshot pure out-of-combat W-Engine secondary stat (excludes in-combat passive talents)
+  (eff as any).subStatInit = {
+    init_atk: eff.init_atk,
+    init_hp: eff.init_hp,
+    init_def: eff.init_def,
+    init_cr: eff.init_cr,
+    init_cd: eff.init_cd,
+    init_pen: eff.init_pen,
+    init_imp_pct: eff.init_imp_pct,
+    init_am_pct: eff.init_am_pct,
+    init_ap: eff.init_ap,
+    init_er_pct: eff.init_er_pct
+  };
+
   if (cross) return eff;
 
   const sInit = v => v * scale;
@@ -461,9 +475,25 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
       applyEnterCombatStatConversions(ch, initStats, coreBuffScale, potOn);
     }
     const m_elem = (Number(pn.elemBonus) || 0) / 100.0;
+    const outSheet = {
+      hp: Math.max(100, Number(pn.hp) || 10000),
+      atk: Math.max(100, Number(pn.atk) || 2500),
+      def: Math.max(50, Number(pn.def) || 800),
+      cr: (Number(pn.cr) || 50) / 100.0,
+      cd: (Number(pn.cd) || 120) / 100.0,
+      scd: ch.scd || 0,
+      pen: (Number(pn.penRatio) || 0) / 100.0,
+      penFlat: Number(pn.penFlat) || 0,
+      ap: Number(pn.ap) || 120,
+      am: Number(pn.am) || ch.am,
+      imp: Number(pn.imp) || ch.imp,
+      er: Number(pn.er) || ch.er,
+      elemBonus: m_elem,
+      sheer: Math.floor(0.1 * Math.max(100, Number(pn.hp) || 10000)) + Math.floor(0.3 * Math.max(100, Number(pn.atk) || 2500))
+    };
     const f4 = getFourPcSelfBonus(fourPc, ch, initStats, ctx, slotCfg);
     return {
-      eff, mods, d2a, d2b, f4, ...initStats, m_elem,
+      eff, mods, d2a, d2b, f4, ...initStats, m_elem, outSheet,
       d4: "直填", d5: "面板", d6: "锁定",
       sub: {}, fourPc, twoPc, buildMode: "panel", coreBuffScale
     };
@@ -570,11 +600,42 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
   const init_imp = ch.imp * (1 + eff.init_imp_pct + d2a.init_imp + d2b.init_imp + m_imp_pct) + eff.init_imp_flat;
 
   const initStats = { init_atk, init_hp, init_def, init_cr, init_cd, init_pen, init_ap, init_am, init_er, init_imp, s_pen_flat };
+
+  // Pure in-game out-of-combat Character Detail Sheet (excludes in-combat W-Engine passive talents & enter-combat conversions)
+  const ws = (eff as any).subStatInit || eff;
+  const sheet_atk = b_atk * (1 + (ch.cp_atk || 0) * coreStatScale + ws.init_atk + d2a.init_atk + d2b.init_atk + (d2extra.init_atk || 0) + m_atk_pct + s_atk_pct) + flat_atk + s_atk_flat;
+  const sheet_hp = b_hp * (1 + (ch.cp_hp || 0) * coreStatScale + ws.init_hp + d2a.init_hp + d2b.init_hp + m_hp_pct + s_hp_pct) + flat_hp + s_hp_flat;
+  const sheet_def = b_def * (1 + ws.init_def + d2a.init_def + d2b.init_def + m_def_pct + s_def_pct) + flat_def + s_def_flat;
+  const sheet_cr = ch.cr + ws.init_cr + d2a.init_cr + d2b.init_cr + m_cr + s_cr;
+  const sheet_cd = ch.cd + ws.init_cd + d2a.init_cd + d2b.init_cd + m_cd + s_cd;
+  const sheet_pen = ch.pen + ws.init_pen + d2a.init_pen + d2b.init_pen + m_pen + rinaPotPen;
+  const sheet_ap = ch.ap + ws.init_ap + d2a.init_ap + d2b.init_ap + m_ap + s_ap;
+  const sheet_am = ch.am * (1 + ws.init_am_pct + d2a.init_am + d2b.init_am + m_am_pct);
+  const sheet_er = ch.er * (1 + ws.init_er_pct + d2a.init_er + d2b.init_er + m_er_pct);
+  const sheet_imp = ch.imp * (1 + ws.init_imp_pct + d2a.init_imp + d2b.init_imp + m_imp_pct);
+  const sheet_elem = m_elem + (d2a.dmg_elem || 0) + (d2b.dmg_elem || 0);
+  const outSheet = {
+    hp: sheet_hp,
+    atk: sheet_atk,
+    def: sheet_def,
+    cr: sheet_cr,
+    cd: sheet_cd,
+    scd: ch.scd || 0,
+    pen: sheet_pen,
+    penFlat: s_pen_flat,
+    ap: sheet_ap,
+    am: sheet_am,
+    imp: sheet_imp,
+    er: sheet_er,
+    elemBonus: sheet_elem,
+    sheer: Math.floor(0.1 * sheet_hp) + Math.floor(0.3 * sheet_atk)
+  };
+
   applyEnterCombatStatConversions(ch, initStats, coreBuffScale, potOn);
 
   const f4 = getFourPcSelfBonus(effFourPc, ch, initStats, ctx, slotCfg);
   return {
-    eff, mods, d2a, d2b, f4, ...initStats, m_elem,
+    eff, mods, d2a, d2b, f4, ...initStats, m_elem, outSheet,
     d4, d5, d6, sub: effSub, fourPc: effFourPc, twoPc: effTwoPc,
     buildMode, coreBuffScale
   };
