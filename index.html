@@ -48,11 +48,21 @@
             <button class="dropdown-item" id="zeroSubDpsBtn" type="button">仅看 1号位吃拐直伤</button>
             <div class="dropdown-divider"></div>
             <div class="dropdown-group-label">工作区与外观</div>
+            <button class="dropdown-item" id="undoActionBtn" type="button" disabled>撤销上一步 (Ctrl+Z)</button>
+            <button class="dropdown-item" id="showOnboardingBtn" type="button">显示新手引导</button>
             <button class="dropdown-item" id="themeToggleBtn" type="button">切换暗色主题</button>
+            <div class="dropdown-lang-row" data-no-i18n role="group" aria-label="Language">
+              <span class="dropdown-lang-lbl">语言 / Lang</span>
+              <div class="dropdown-lang-btns">
+                <button class="lang-btn active" data-lang="zh" type="button" data-no-i18n>中</button>
+                <button class="lang-btn" data-lang="en" type="button" data-no-i18n>EN</button>
+                <button class="lang-btn" data-lang="ja" type="button" data-no-i18n>日</button>
+              </div>
+            </div>
             <button class="dropdown-item" id="exportWorkspaceBtn" type="button">导出全盘配置 JSON</button>
             <button class="dropdown-item" id="importWorkspaceBtn" type="button">导入配置 JSON</button>
             <button class="dropdown-item" id="openMetaLogBtn" type="button">更新日志 / 计划 / 勘误</button>
-            <button class="dropdown-item" id="forceReloadBtn" type="button">强制清缓存刷新</button>
+            <button class="dropdown-item" id="forceReloadBtn" type="button" title="携带时间戳重新加载页面，绕过静态资源缓存，不会清空本地数据">强制重新加载页面</button>
             <div class="dropdown-divider"></div>
             <button class="dropdown-item danger" id="resetAllBtn" type="button">重置全部默认参数</button>
           </div>
@@ -73,6 +83,8 @@
 
     <!-- ================= CENTER: paper workspace ================= -->
     <main class="app-shell">
+      <div id="onboardingBanner" hidden></div>
+
       <section class="section-block enka-sec" id="sec00Enka" hidden>
         <div class="sec-header">
           <div class="sec-heading-group">
@@ -86,10 +98,28 @@
         <div id="sec00EnkaBody"></div>
       </section>
 
+      <section class="section-block" id="sec01">
+        <div class="sec-header sec-header-compact">
+          <div class="sec-heading-group">
+            <span class="sec-num" data-no-i18n>01<small>A</small></span>
+            <div>
+              <h2 class="sec-title">选择队伍</h2>
+              <p class="sec-desc">一键套用热门配队，或展开自由挑选代理人、按自己的 Box 智能搜队</p>
+            </div>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;">
+            <div id="activeEnvQuickChip"></div>
+            <button class="btn btn-tonal" id="togglePickerCollapseBtn" type="button">展开选人台 ▼</button>
+          </div>
+        </div>
+        <div id="quickPresetRibbon"></div>
+        <div id="sec01Body"></div>
+      </section>
+
       <section class="section-block" id="sec03">
         <div class="sec-header">
           <div class="sec-heading-group">
-            <span class="sec-num" data-no-i18n>01<small>A</small></span>
+            <span class="sec-num" data-no-i18n>01<small>B</small></span>
             <div>
               <h2 class="sec-title">代理人配装</h2>
               <p class="sec-desc">为每位代理人选择音擎、影画与驱动盘；支持 1 词条精准寻优与逐盘精调</p>
@@ -98,21 +128,6 @@
           <div class="bangboo-inline" id="sec03BangbooBar"></div>
         </div>
         <div class="slots-grid" id="sec03SlotGrid"></div>
-      </section>
-
-      <section class="section-block" id="sec01">
-        <div class="sec-header sec-header-compact">
-          <div class="sec-heading-group">
-            <span class="sec-num" data-no-i18n>01<small>B</small></span>
-            <div>
-              <h2 class="sec-title">选择队伍</h2>
-              <p class="sec-desc">一键套用热门配队，或自由挑选代理人、按自己的 Box 智能搜队</p>
-            </div>
-          </div>
-          <button class="btn btn-tonal" id="togglePickerCollapseBtn" type="button">展开选人台 ▼</button>
-        </div>
-        <div id="quickPresetRibbon"></div>
-        <div id="sec01Body"></div>
       </section>
 
       <section class="section-block" id="sec04">
@@ -174,7 +189,7 @@
             <span class="sec-num" data-no-i18n>06</span>
             <div>
               <h2 class="sec-title">机制百科与速查</h2>
-              <p class="sec-desc">四大输出体系公式、全代理人脱手帧与异常条底层表、独立回能/喧响阈值计算器与全装备图鉴</p>
+              <p class="sec-desc">新手术语速查表、四大输出体系公式、全代理人脱手帧与异常条底层表、独立回能计算器与装备图鉴</p>
             </div>
           </div>
         </div>
@@ -186,7 +201,7 @@
         <span class="studio-disclaimer-links">
           <button type="button" class="link-btn" id="footerChangelogBtn">更新日志与开发计划</button>
           <span aria-hidden="true">·</span>
-          <button type="button" class="link-btn" id="footerShareBtn">生成分享链接</button>
+          <button type="button" class="link-btn" id="footerShareBtn">复制分享链接</button>
         </span>
       </footer>
     </main>
@@ -218,6 +233,7 @@
 
   <div id="workshopModal" class="ws-modal" hidden></div>
   <div id="metaModal" class="ws-modal" hidden></div>
+  <div id="studioDialogModal" class="ws-modal studio-confirm-modal" hidden></div>
 
   <script type="module" src="/src/main.ts"></script>
 </body>

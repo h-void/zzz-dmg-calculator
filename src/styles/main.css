@@ -1542,13 +1542,43 @@ input[type="range"] {
   overflow: hidden;
   box-shadow: var(--shadow-float);
 }
-.ws-head {
+.ws-head,
+.ws-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
   padding: 14px 18px;
   border-bottom: 1px solid var(--card-border);
   background: var(--card-elev);
+}
+.ws-header-copy {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.ws-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.ws-sub {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  opacity: 0.82;
+}
+.ws-header-actions {
+  flex-shrink: 0;
+  align-items: center;
+}
+.ws-close-x {
+  min-width: 32px;
+  font-size: 18px !important;
+  line-height: 1 !important;
+  font-weight: 800;
+  padding: 4px 8px !important;
 }
 .ws-nav {
   display: flex;
@@ -1569,22 +1599,41 @@ input[type="range"] {
   font-size: 12px;
   font-weight: 600;
 }
-.ws-body {
+.ws-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.ws-body,
+.ws-split {
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: 280px minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   overflow: hidden;
 }
 @media (max-width: 860px) {
-  .ws-body { grid-template-columns: 1fr; overflow-y: auto; }
+  .ws-body,
+  .ws-split {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+  .ws-sidebar {
+    max-height: 240px;
+    border-right: 0;
+    border-bottom: 1px solid var(--card-border);
+  }
 }
 .ws-sidebar {
   border-right: 1px solid var(--card-border);
   padding: 12px;
   display: flex;
   flex-direction: column;
+  gap: 8px;
   min-height: 0;
+  background: var(--well);
 }
 .ws-item-list {
   overflow-y: auto;
@@ -1614,9 +1663,16 @@ input[type="range"] {
   background-color: var(--card-elev);
   background-image: var(--active-wash);
 }
+.ws-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ws-mod-tag {
   margin-left: auto;
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--warning-soft);
@@ -1628,8 +1684,10 @@ input[type="range"] {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
-.ws-editor-top {
+.ws-editor-top,
+.ws-editor-head {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -3439,20 +3497,59 @@ html.dark .gm-cell.is-cur .gm-cell-val { color: #fff; }
   bottom: 24px;
   transform: translateX(-50%) translateY(16px);
   z-index: 9999;
-  padding: 9px 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100vw - 24px));
+  padding: 9px 14px;
   background: #111;
-  color: var(--zzz-yellow);
-  border: 2px solid var(--zzz-yellow);
+  color: var(--zzz-yellow, #d8ff00);
+  border: 2px solid var(--zzz-yellow, #d8ff00);
   box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.65);
   font-size: 12.5px;
   font-weight: 700;
+  line-height: 1.35;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.18s ease, transform 0.18s ease;
 }
 .studio-toast.show {
   opacity: 1;
+  pointer-events: auto;
   transform: translateX(-50%) translateY(0);
+}
+.studio-toast.tone-ok {
+  border-color: #69e05a;
+  color: #dcffd4;
+}
+.studio-toast.tone-warn {
+  border-color: #f5b942;
+  color: #ffe7a8;
+}
+.studio-toast.tone-error {
+  border-color: #ff5468;
+  color: #ffd3d8;
+}
+.studio-toast-msg {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.studio-toast-undo {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  border: 1.5px solid currentColor;
+  background: rgba(255, 255, 255, 0.1);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.studio-toast-undo:hover {
+  background: var(--zzz-yellow, #d8ff00);
+  border-color: var(--zzz-yellow, #d8ff00);
+  color: #111;
 }
 
 @media (max-width: 1100px) {
@@ -3837,3 +3934,345 @@ html.light .disc-opt-close:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   UX Polish: Confirm/Prompt Dialogs, Onboarding, Progressive Disclosure,
+   Timeline Guard, Snapshot Actions, Mobile Language Switch & Glossary
+   ========================================================================== */
+
+/* Styled Confirm & Prompt Dialog (z-index above Workshop/Meta modals) */
+.studio-confirm-modal {
+  z-index: 1200;
+}
+.studio-confirm-dialog {
+  width: min(500px, 94vw);
+  max-height: 85vh;
+}
+.studio-confirm-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+.studio-confirm-msg {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--foreground);
+}
+.studio-confirm-details {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  border: 1px solid var(--card-border);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  word-break: break-word;
+}
+.studio-prompt-input {
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--input-bg, var(--well));
+  color: var(--foreground);
+}
+.studio-confirm-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border-top: 1px solid var(--card-border);
+  background: var(--well);
+}
+
+/* 3-Step First-Visit Onboarding Card */
+.onboard-card {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--card);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-sm, 0 2px 10px rgba(0, 0, 0, 0.12));
+}
+.onboard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.onboard-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.onboard-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  border: 1px solid var(--card-border);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.onboard-step strong {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 12px;
+}
+.onboard-num {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  background: var(--zzz-yellow, #d8ff00);
+  color: #111;
+}
+@media (max-width: 820px) {
+  .onboard-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Active Enemy & Stage Buff Quick Context Chip */
+.env-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--well);
+  color: var(--foreground);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.env-quick-chip:hover {
+  border-color: var(--primary);
+  background: var(--secondary);
+}
+.env-quick-k {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--primary);
+  white-space: nowrap;
+}
+.env-quick-v {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 280px;
+  font-weight: 600;
+}
+.env-quick-arrow {
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .env-quick-v {
+    max-width: 175px;
+  }
+}
+
+/* Progressive Disclosure: Slot Substat & Tuning Drawer */
+.slot-tune-drawer {
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  padding: 7px 9px;
+}
+.slot-tune-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  font-size: 12px;
+}
+.slot-tune-summary::-webkit-details-marker {
+  display: none;
+}
+.slot-tune-title {
+  font-weight: 700;
+  color: var(--foreground);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.slot-tune-title::before {
+  content: "▸";
+  display: inline-block;
+  font-size: 11px;
+  transition: transform 0.14s ease;
+}
+.slot-tune-drawer[open] .slot-tune-title::before {
+  transform: rotate(90deg);
+}
+.slot-tune-meta {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  margin-left: auto;
+}
+.slot-tune-body {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--card-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Manual Timeline Dirty / Stale Guard Banner */
+.tl-dirty-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--info-soft, rgba(59, 130, 246, 0.12));
+  border: 1px solid var(--info, #3b82f6);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.tl-dirty-banner.is-stale {
+  background: var(--warning-soft, rgba(245, 158, 11, 0.14));
+  border-color: var(--warning, #f59e0b);
+}
+
+/* Snapshot Card Inline Actions (Overwrite / Rename) & Empty Compact Pill */
+.snap-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+}
+.snap-act-btn {
+  padding: 1px 6px;
+  border: 1px solid rgba(17, 17, 17, 0.32);
+  background: rgba(17, 17, 17, 0.06);
+  color: #111;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.snap-act-btn:hover {
+  background: #111;
+  color: var(--zzz-yellow, #d8ff00);
+  border-color: #111;
+}
+.compact-snap-empty {
+  border-style: dashed !important;
+  opacity: 0.92;
+}
+
+/* Mobile-Accessible Language Switcher inside Quick Tools Dropdown */
+.dropdown-lang-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+}
+.dropdown-lang-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.dropdown-lang-btns {
+  display: inline-flex;
+  gap: 4px;
+}
+.dropdown-lang-btns .lang-btn {
+  min-width: 30px;
+  padding: 3px 7px;
+  font-size: 11.5px;
+}
+
+/* Beginner Glossary Grid inside Mechanics Wiki */
+.wiki-glossary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 780px) {
+  .wiki-glossary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.wiki-glossary-card {
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  border: 1px solid var(--card-border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.wiki-glossary-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wiki-glossary-head strong {
+  font-size: 13px;
+  color: var(--foreground);
+}
+.wiki-glossary-desc {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+}
+
+/* Keyboard Accessibility Focus Ring for Clickable Cards & Interactive Elements */
+[role="button"]:focus-visible,
+[tabindex]:focus-visible,
+.env-quick-chip:focus-visible,
+.slot-tune-summary:focus-visible,
+.snap-act-btn:focus-visible {
+  outline: 2px solid var(--zzz-yellow, #d8ff00);
+  outline-offset: 2px;
+}
+
+/* Readability Floor: Bump Sub-11px Labels (keeps tiny 17-24px icon fallbacks untouched) */
+.disc-platter-idx,
+.disc-platter-grade {
+  font-size: 10.5px;
+}
+.disc-platter-main,
+.anchor-trigger-tag,
+.anchor-opt-meta {
+  font-size: 11px;
+}
+
+.badge[hidden],
+#wsDirtyBadge[hidden] {
+  display: none !important;
+}
+
+

@@ -31,12 +31,17 @@ import {
   fmtNum,
   makeDefaultSlot,
   preventDuplicateSupportAuraSets,
-  triggerRefreshUI
+  pushUndoSnapshot,
+  triggerRefreshUI,
+  undoLastAction
 } from "./appState";
+import { showStudioToast } from "./shareAndMeta";
+import { showStudioConfirm } from "./studioDialog";
 
 interface EnkaUIState {
   uidInput: string;
   syncLoading: boolean;
+  syncAbortCtrl: AbortController | null;
   optLoadingSlot: number | null;
   excludeTeammateDiscs: boolean;
   showJsonImport: boolean;
@@ -48,6 +53,7 @@ interface EnkaUIState {
 const ENKA_UI_STATE: EnkaUIState = {
   uidInput: enkaVault.lastUid || DEMO_ENKA_UID,
   syncLoading: false,
+  syncAbortCtrl: null,
   optLoadingSlot: null,
   excludeTeammateDiscs: true,
   showJsonImport: false,
@@ -191,6 +197,11 @@ export function renderEnkaPanel(): void {
         <button type="button" class="btn btn-primary" id="enkaSyncUidBtn" ${ENKA_UI_STATE.syncLoading ? "disabled" : ""}>
           ${ENKA_UI_STATE.syncLoading ? "正在拉取展柜..." : "一键同步 UID 展柜"}
         </button>
+        ${
+          ENKA_UI_STATE.syncLoading
+            ? `<button type="button" class="btn btn-danger" id="enkaCancelSyncBtn">取消同步</button>`
+            : ""
+        }
         <button type="button" class="btn" id="enkaLoadDemoBtn" title="无需联网，立即载入内置 6 名满级角色与 36 张驱动盘示例体验完整工坊与寻优流程">
           载入真实展柜示例 (6角色/36盘)
         </button>
@@ -203,7 +214,7 @@ export function renderEnkaPanel(): void {
           ? `
         <div class="row" style="gap:6px;margin-left:auto;flex-wrap:wrap;">
           <button type="button" class="btn" id="enkaApplyTop3Btn" title="将练度柜词条最高的前3名角色直接填入 1/2/3 号位">前3名整队上阵</button>
-          <button type="button" class="btn" id="enkaSyncOwnedBtn" title="将练度柜已同步角色设为「我的Box」已拥有角色">设为我的Box</button>
+          <button type="button" class="btn" id="enkaSyncOwnedBtn" title="将练度柜已同步角色合并加入「我的Box」（不会清空已勾选的其它角色）">合并至我的Box</button>
           <button type="button" class="btn btn-danger" id="enkaClearVaultBtn">清空练度柜</button>
         </div>
       `
@@ -236,7 +247,7 @@ export function renderEnkaPanel(): void {
         ${
           enkaVault.lastUid
             ? `<strong>绳匠：${escHtml(enkaVault.nickname || enkaVault.lastUid)}</strong> · 绳网 Lv.${enkaVault.interKnotLv} · UID <span class="mono">${escHtml(enkaVault.lastUid)}</span>${enkaVault.region ? ` (${escHtml(enkaVault.region)})` : ""}${enkaVault.signature ? ` · <span class="muted">「${escHtml(enkaVault.signature)}」</span>` : ""}`
-            : `<span class="muted">工作原理（同微信小程序「绝区零工坊」）：读取游戏内「个人名片 -> 代理人展柜」公开的 6 名角色与全套 1-6 号驱动盘词条。换一批角色上展柜再次点同步，会自动<strong>增量合并</strong>到本地练度柜与驱动盘池！</span>`
+            : `<span class="muted">工作原理（同微信小程序「绝区零工坊」）：读取游戏内「个人名片 -> 代理人展柜」公开的 6 名角色与 1-6 号驱动盘词条，换人再同步会自动<strong>增量合并</strong>到本地练度柜（仅向 Enka.Network / 公开 CORS 中继发送 UID，所有计算均在本地完成）。</span>`
         }
       </div>
       <div class="row" style="gap:8px;">
@@ -402,6 +413,9 @@ function applyVaultRecordToSlot(cid: string, slotIdx: number): void {
   const slotCfg = syncedRecordToSlotConfig(rec, makeDefaultSlot);
   if (!slotCfg) return;
 
+  const chName = CHAR_MAP[cid]?.n || cid;
+  pushUndoSnapshot(`展柜载入 ${chName} → ${slotIdx + 1}号位`);
+
   // If the same character is already in another slot, clear the duplicate slot
   appStore.state.slots.forEach((s, idx) => {
     if (idx !== slotIdx && s?.cid === cid) {
@@ -410,10 +424,20 @@ function applyVaultRecordToSlot(cid: string, slotIdx: number): void {
   });
 
   appStore.state.slots[slotIdx] = slotCfg;
-  ensureTimelineInitialized(true);
-  const chName = CHAR_MAP[cid]?.n || cid;
+  if (appStore.state.timelineDirty) {
+    appStore.state.timelineStale = true;
+    ensureTimelineInitialized(false);
+  } else {
+    ensureTimelineInitialized(true);
+  }
   setEnkaStatus(`已将【${chName}】真实展柜面板与 1-6 号驱动盘载入 ${slotIdx + 1} 号位！`, "ok");
   triggerRefreshUI();
+  showStudioToast(`已将【${chName}】展柜配置载入 ${slotIdx + 1} 号位`, {
+    tone: "ok",
+    onUndo: () => {
+      if (undoLastAction()) triggerRefreshUI();
+    }
+  });
 }
 
 function handleImportedJsonString(rawText: string): void {
@@ -462,22 +486,38 @@ function bindEnkaPanelEvents(root: HTMLElement): void {
     }
   });
 
+  document.getElementById("enkaCancelSyncBtn")?.addEventListener("click", () => {
+    if (ENKA_UI_STATE.syncAbortCtrl) {
+      ENKA_UI_STATE.syncAbortCtrl.abort();
+      ENKA_UI_STATE.syncAbortCtrl = null;
+    }
+  });
+
   document.getElementById("enkaSyncUidBtn")?.addEventListener("click", async () => {
     const uid = (uidInp?.value || ENKA_UI_STATE.uidInput).trim();
     ENKA_UI_STATE.uidInput = uid;
     ENKA_UI_STATE.syncLoading = true;
+    const ctrl = new AbortController();
+    ENKA_UI_STATE.syncAbortCtrl = ctrl;
     setEnkaStatus(`正在连接 Enka.Network 同步 UID ${uid}...`, "info");
     renderEnkaPanel();
     try {
-      const { via, summary } = await fetchEnkaShowcaseByUid(uid);
+      const { via, summary } = await fetchEnkaShowcaseByUid(uid, {
+        signal: ctrl.signal,
+        onProgress: (step, total, label) => {
+          setEnkaStatus(`正在尝试通道 ${step}/${total}（${label}）...`, "info");
+          renderEnkaPanel();
+        }
+      });
       setEnkaStatus(
         `通过「${via}」同步成功：更新 ${summary.syncedCount} 名展柜角色（本地共 ${summary.totalVaultAgents} 名），新增 ${summary.newDiscsAdded} 张驱动盘！`,
         "ok"
       );
     } catch (err: any) {
-      setEnkaStatus(err?.message || "UID 展柜拉取失败", "warn");
+      setEnkaStatus(err?.message || "UID 展柜拉取失败", err?.aborted ? "info" : "warn");
     } finally {
       ENKA_UI_STATE.syncLoading = false;
+      ENKA_UI_STATE.syncAbortCtrl = null;
       triggerRefreshUI();
     }
   });
@@ -486,7 +526,7 @@ function bindEnkaPanelEvents(root: HTMLElement): void {
     const summary = loadDemoShowcaseIntoVault();
     ENKA_UI_STATE.uidInput = summary.uid;
     setEnkaStatus(
-      `已载入真实展柜示例 (UID ${summary.uid})：6 名 Lv.60 代理人与 ${enkaVault.discPool.length} 张真实驱动盘已就绪，点击任一角色「填入1~3号位」或「寻优」立即体验！`,
+      `已载入真实展柜示例 (UID ${summary.uid})：6 名 Lv.60 代理人与 ${enkaVault.discPool.length} 张真实驱动盘已就绪，点击任一角色「1~3号位」或「寻优」立即体验！`,
       "ok"
     );
     triggerRefreshUI();
@@ -536,37 +576,78 @@ function bindEnkaPanelEvents(root: HTMLElement): void {
   document.getElementById("enkaApplyTop3Btn")?.addEventListener("click", () => {
     const top3 = getSortedVaultAgents().slice(0, 3);
     if (!top3.length) return;
+    pushUndoSnapshot("展柜前3名整队上阵");
     appStore.state.slots = [0, 1, 2].map((i) =>
       top3[i] ? syncedRecordToSlotConfig(top3[i], makeDefaultSlot) : null
     );
     preventDuplicateSupportAuraSets();
-    ensureTimelineInitialized(true);
+    if (appStore.state.timelineDirty) {
+      appStore.state.timelineStale = true;
+      ensureTimelineInitialized(false);
+    } else {
+      ensureTimelineInitialized(true);
+    }
     setEnkaStatus(
       `已将练度柜前 ${top3.length} 名代理人（${top3.map((r) => CHAR_MAP[r.cid]?.n || r.cid).join(" + ")}）整队带盘上阵！`,
       "ok"
     );
     triggerRefreshUI();
+    showStudioToast("已将练度柜前 3 名角色带盘上阵", {
+      tone: "ok",
+      onUndo: () => {
+        if (undoLastAction()) triggerRefreshUI();
+      }
+    });
   });
 
   document.getElementById("enkaSyncOwnedBtn")?.addEventListener("click", () => {
     const cids = Object.keys(enkaVault.agents);
     if (!cids.length) return;
-    appStore.state.ownedChars = cids;
+    pushUndoSnapshot("合并展柜角色至我的Box");
+    const prevSet = new Set(appStore.state.ownedChars || []);
+    let addedCount = 0;
+    for (const id of cids) {
+      if (!prevSet.has(id)) {
+        prevSet.add(id);
+        addedCount++;
+      }
+    }
+    appStore.state.ownedChars = Array.from(prevSet);
     appStore.state.studioView = "build";
     appStore.state.pickerCollapsed = false;
     appStore.state.pickerTab = "finder";
     appStore.state.finderUseVault = true;
-    setEnkaStatus(`已将练度柜 ${cids.length} 名角色同步至「1.2 我的Box智能搜队器」并启用真实面板搜队！`, "ok");
+    setEnkaStatus(
+      `已将练度柜 ${cids.length} 名角色合并至「我的Box智能搜队器」（新增 ${addedCount} 名，累计 ${appStore.state.ownedChars.length} 名）并启用真实面板搜队！`,
+      "ok"
+    );
     triggerRefreshUI();
+    showStudioToast(`已合并 ${cids.length} 名展柜角色至我的Box（新增 +${addedCount} 名）`, {
+      tone: "ok",
+      onUndo: () => {
+        if (undoLastAction()) triggerRefreshUI();
+      }
+    });
     cancelPendingScrollGuard();
     document.getElementById("sec01")?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
-  document.getElementById("enkaClearVaultBtn")?.addEventListener("click", () => {
+  document.getElementById("enkaClearVaultBtn")?.addEventListener("click", async () => {
+    const agentCount = Object.keys(enkaVault.agents).length;
+    const discCount = enkaVault.discPool.length;
+    const res = await showStudioConfirm({
+      title: "清空本地练度柜",
+      message: `确定要清空本地已同步的 ${agentCount} 名角色与 ${discCount} 张驱动盘池吗？此操作无法撤销，建议先导出 JSON 备份。`,
+      confirmLabel: "确认清空",
+      cancelLabel: "取消",
+      danger: true
+    });
+    if (res !== "confirm") return;
     clearEnkaVault();
     ENKA_UI_STATE.lastOptSummary = "";
     setEnkaStatus("已清空本地代理人练度柜与驱动盘池。", "info");
     triggerRefreshUI();
+    showStudioToast("已清空本地练度柜与驱动盘池", { tone: "info" });
   });
 
   const exChk = document.getElementById("enkaExcludeEquippedChk") as HTMLInputElement | null;
@@ -589,10 +670,18 @@ function bindEnkaPanelEvents(root: HTMLElement): void {
   });
 
   root.querySelectorAll<HTMLButtonElement>("[data-vault-remove]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       const cid = btn.dataset.vaultRemove || "";
       if (cid && enkaVault.agents[cid]) {
         const name = CHAR_MAP[cid]?.n || cid;
+        const ans = await showStudioConfirm({
+          title: "移除练度柜角色",
+          message: `确定要从本地练度柜移除【${name}】吗？（驱动盘池仍会保留其历史驱动盘）`,
+          confirmLabel: "移除",
+          cancelLabel: "取消",
+          danger: true
+        });
+        if (ans !== "confirm") return;
         delete enkaVault.agents[cid];
         saveEnkaVaultToStorage();
         setEnkaStatus(`已从练度柜移除【${name}】（驱动盘池仍保留其历史驱动盘）。`, "info");
@@ -603,5 +692,7 @@ function bindEnkaPanelEvents(root: HTMLElement): void {
 
   // Reference DISC_SETS so custom set names stay live
   void DISC_SETS;
-  localizeDOM(document.getElementById("sec00Enka") || root, appStore.state.lang || "zh");
+  if (appStore.state.lang !== "zh") {
+    localizeDOM(document.getElementById("sec00Enka") || root, appStore.state.lang || "zh");
+  }
 }

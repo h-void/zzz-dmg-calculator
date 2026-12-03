@@ -105,6 +105,9 @@ export interface WorkbenchAppState {
   outputRailPinned: boolean;
   pickerCollapsed: boolean;
   enkaPanelOpen: boolean;
+  onboardingDismissed?: boolean;
+  timelineDirty?: boolean;
+  timelineStale?: boolean;
   pickerTab: "presets" | "manual" | "finder" | "guide";
   presetCat: string;
   manualTargetSlot: number;
@@ -122,6 +125,8 @@ export interface WorkbenchAppState {
   ownedChars: string[];
   knownRosterIds?: string[];
   slotSheetOpen?: [boolean, boolean, boolean];
+  slotAdvOpen?: [boolean, boolean, boolean];
+  slotTuneOpen?: [boolean, boolean, boolean];
   evalSlotIdx: number;
   evalTab: "weapons" | "mindscapes" | "roi" | "discs" | "matrix";
   evalARef: number;
@@ -152,6 +157,9 @@ export function makeInitialState(): WorkbenchAppState {
     outputRailPinned: false,
     pickerCollapsed: true,
     enkaPanelOpen: false,
+    onboardingDismissed: false,
+    timelineDirty: false,
+    timelineStale: false,
     pickerTab: "presets",
     presetCat: "ALL",
     manualTargetSlot: 0,
@@ -169,6 +177,8 @@ export function makeInitialState(): WorkbenchAppState {
     ownedChars: allRosterIds,
     knownRosterIds: [...allRosterIds],
     slotSheetOpen: [false, false, false],
+    slotAdvOpen: [false, false, false],
+    slotTuneOpen: [false, false, false],
     evalSlotIdx: 0,
     evalTab: "weapons",
     evalARef: 5,
@@ -220,21 +230,135 @@ export const appStore: {
 };
 
 let refreshHandler: (() => void) | null = null;
+let storageWarnHandler: ((msg: string) => void) | null = null;
+let storageQuotaWarned = false;
+let loadedFromStorageFlag = false;
 
 export function registerRefreshHandler(fn: () => void): void {
   refreshHandler = fn;
+}
+
+export function registerStorageWarningHandler(fn: (msg: string) => void): void {
+  storageWarnHandler = fn;
+}
+
+export function hasLoadedSavedWorkspace(): boolean {
+  return loadedFromStorageFlag;
 }
 
 export function triggerRefreshUI(): void {
   if (refreshHandler) refreshHandler();
 }
 
-export function saveWorkspaceToStorage(): void {
+// ============================================================================
+// Global Undo Stack (up to 20 snapshots, lightweight without derived caches)
+// ============================================================================
+interface UndoEntry {
+  label: string;
+  slots: Array<SlotConfig | null>;
+  env: any;
+  timelineBlocks: any[];
+  selectedBlockId: string | null;
+  timelineDirty: boolean;
+  timelineStale: boolean;
+  ownedChars: string[];
+  snapshots: Array<any | null>;
+}
+
+const MAX_UNDO_STACK = 20;
+const undoStack: UndoEntry[] = [];
+
+function stripDerivedEnv(env: any): any {
+  const copy = deepClone(env || {});
+  delete copy.timelineAnalysis;
+  delete copy.timelineBlocks;
+  return copy;
+}
+
+export function pushUndoSnapshot(label: string): void {
+  const st = appStore.state;
+  undoStack.push({
+    label,
+    slots: deepClone(st.slots),
+    env: stripDerivedEnv(st.env),
+    timelineBlocks: deepClone(st.timelineBlocks || []),
+    selectedBlockId: st.selectedBlockId || null,
+    timelineDirty: Boolean(st.timelineDirty),
+    timelineStale: Boolean(st.timelineStale),
+    ownedChars: [...(st.ownedChars || [])],
+    snapshots: deepClone((st.snapshots || [null, null, null, null]).map((sn) => {
+      if (!sn) return null;
+      const c = deepClone(sn);
+      if (c.env) {
+        delete c.env.timelineAnalysis;
+        delete c.env.timelineBlocks;
+      }
+      return c;
+    }))
+  });
+  if (undoStack.length > MAX_UNDO_STACK) {
+    undoStack.shift();
+  }
+}
+
+export function canUndo(): boolean {
+  return undoStack.length > 0;
+}
+
+export function getLastUndoLabel(): string | null {
+  return undoStack.length > 0 ? undoStack[undoStack.length - 1].label : null;
+}
+
+export function undoLastAction(): { label: string } | null {
+  const entry = undoStack.pop();
+  if (!entry) return null;
+  const st = appStore.state;
+  st.slots = deepClone(entry.slots);
+  st.env = {
+    ...st.env,
+    ...deepClone(entry.env),
+    timelineAnalysis: null
+  };
+  st.timelineBlocks = deepClone(entry.timelineBlocks);
+  st.selectedBlockId = entry.selectedBlockId;
+  st.timelineDirty = entry.timelineDirty;
+  st.timelineStale = entry.timelineStale;
+  st.ownedChars = [...entry.ownedChars];
+  st.snapshots = deepClone(entry.snapshots);
+  return { label: entry.label };
+}
+
+function buildPersistableWorkspace(): Record<string, any> {
+  const st = appStore.state;
+  const compactEnv = stripDerivedEnv(st.env);
+  const compactSnapshots = (st.snapshots || [null, null, null, null]).map((sn) => {
+    if (!sn) return null;
+    const copy = deepClone(sn);
+    if (copy.env) {
+      delete copy.env.timelineAnalysis;
+      delete copy.env.timelineBlocks;
+    }
+    return copy;
+  });
+  return {
+    ...st,
+    env: compactEnv,
+    snapshots: compactSnapshots
+  };
+}
+
+export function saveWorkspaceToStorage(): boolean {
   try {
-    if (typeof localStorage === "undefined") return;
-    localStorage.setItem(STORAGE_WORKSPACE_KEY, JSON.stringify({ ...appStore.state }));
+    if (typeof localStorage === "undefined") return true;
+    localStorage.setItem(STORAGE_WORKSPACE_KEY, JSON.stringify(buildPersistableWorkspace()));
+    storageQuotaWarned = false;
+    return true;
   } catch {
-    // Ignore storage quota errors
+    if (!storageQuotaWarned && storageWarnHandler) {
+      storageQuotaWarned = true;
+      storageWarnHandler("⚠ 浏览器本地存储空间已满，当前修改未能自动保存！建议清理多余快照或导出 JSON 备份。");
+    }
+    return false;
   }
 }
 
@@ -247,6 +371,137 @@ const LEGACY_ENDGAME_ID_MAP: Record<string, string> = {
   da_v33_next_1: "da_v34_next_1"
 };
 
+function safeFinite(v: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+/**
+ * Normalize & migrate any raw workspace object (from localStorage or JSON import).
+ */
+export function normalizeWorkspaceState(parsed: any): WorkbenchAppState {
+  const base = makeInitialState();
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.slots)) {
+    return base;
+  }
+  const allRosterIds = SC_CHARS.map((c) => c.id);
+
+  // Migrate activeEndgameId from legacy v3.3 presets or invalid IDs
+  const rawEndgameId = String(parsed.env?.activeEndgameId || "");
+  const mappedEndgameId = LEGACY_ENDGAME_ID_MAP[rawEndgameId] || rawEndgameId;
+  const validEndgameId = ENDGAME_BOSS_PRESETS.some((p) => p.id === mappedEndgameId)
+    ? mappedEndgameId
+    : base.env.activeEndgameId;
+
+  // Migrate ownedChars for returning users so newly added patch agents are included
+  let mergedOwned = Array.isArray(parsed.ownedChars)
+    ? parsed.ownedChars.filter((id: unknown): id is string => typeof id === "string" && Boolean(CHAR_MAP[id]))
+    : [...allRosterIds];
+  if (Array.isArray(parsed.knownRosterIds)) {
+    const prevKnown = new Set<string>(parsed.knownRosterIds);
+    const newlyAdded = allRosterIds.filter((id) => !prevKnown.has(id));
+    if (newlyAdded.length > 0 && mergedOwned.length >= Math.floor(prevKnown.size * 0.8)) {
+      mergedOwned = Array.from(new Set([...mergedOwned, ...newlyAdded]));
+    }
+  } else if (mergedOwned.length >= Math.max(1, allRosterIds.length - 5)) {
+    // Pre-v3.4.1 full-roster saves (e.g. 62/62 v3.3 agents) automatically unlock new v3.4 agents
+    mergedOwned = Array.from(new Set([...mergedOwned, ...allRosterIds]));
+  }
+
+  const rawEnv = parsed.env || {};
+  const validStageId = rawEnv.stageId && STAGE_BUFFS[rawEnv.stageId] ? rawEnv.stageId : "none";
+  const safeResMap = makeDefaultElemResMap();
+  if (rawEnv.elemResMap && typeof rawEnv.elemResMap === "object") {
+    for (const k of Object.keys(safeResMap)) {
+      if (rawEnv.elemResMap[k] !== undefined) {
+        safeResMap[k] = safeFinite(rawEnv.elemResMap[k], -0.6, 0.8, 0);
+      }
+    }
+  }
+
+  const validPickerTab = ["presets", "manual", "finder"].includes(parsed.pickerTab)
+    ? parsed.pickerTab
+    : "presets";
+
+  const next: WorkbenchAppState = {
+    ...base,
+    ...parsed,
+    pickerTab: validPickerTab,
+    ownedChars: mergedOwned,
+    knownRosterIds: allRosterIds,
+    outputRailPinned: Boolean(parsed.outputRailPinned),
+    onboardingDismissed: Boolean(parsed.onboardingDismissed),
+    timelineDirty: Boolean(parsed.timelineDirty),
+    timelineStale: Boolean(parsed.timelineStale),
+    slotSheetOpen: Array.isArray(parsed.slotSheetOpen)
+      ? [Boolean(parsed.slotSheetOpen[0]), Boolean(parsed.slotSheetOpen[1]), Boolean(parsed.slotSheetOpen[2])]
+      : [false, false, false],
+    slotAdvOpen: Array.isArray(parsed.slotAdvOpen)
+      ? [Boolean(parsed.slotAdvOpen[0]), Boolean(parsed.slotAdvOpen[1]), Boolean(parsed.slotAdvOpen[2])]
+      : [false, false, false],
+    slotTuneOpen: Array.isArray(parsed.slotTuneOpen)
+      ? [Boolean(parsed.slotTuneOpen[0]), Boolean(parsed.slotTuneOpen[1]), Boolean(parsed.slotTuneOpen[2])]
+      : [false, false, false],
+    snapshots: Array.isArray(parsed.snapshots)
+      ? [0, 1, 2, 3].map((i) => parsed.snapshots[i] || null)
+      : [null, null, null, null],
+    env: {
+      ...base.env,
+      ...rawEnv,
+      stageId: validStageId,
+      stageBuffs: deepClone(STAGE_BUFFS[validStageId]),
+      enemyDef: safeFinite(rawEnv.enemyDef, 50, 4000, 953),
+      stunMultBase: safeFinite(rawEnv.stunMultBase, 1.0, 3.0, 1.5),
+      dazeThreshold: safeFinite(rawEnv.dazeThreshold, 1500, 10000, 4200),
+      stunDurationBase: safeFinite(rawEnv.stunDurationBase, 5, 25, 12),
+      anomThresholdScale: safeFinite(rawEnv.anomThresholdScale, 0.5, 2.5, 1.0),
+      disorderSec: safeFinite(rawEnv.disorderSec, 0, 10, 7.0),
+      miasmaFactor: safeFinite(rawEnv.miasmaFactor, 0.2, 1.0, 1.0),
+      rollBudget: Math.round(safeFinite(rawEnv.rollBudget, 10, 42, 28)),
+      daOpsScore: Math.round(safeFinite(rawEnv.daOpsScore, 0, 5000, 4000)),
+      activeEndgameId: validEndgameId,
+      elemResMap: safeResMap,
+      swapConfig: {
+        ...makeDefaultSwapConfig(rawEnv.swapMode || "standard"),
+        ...(rawEnv.swapConfig || {})
+      }
+    }
+  };
+
+  next.slots = [0, 1, 2].map((i) => {
+    const s = parsed.slots[i];
+    if (!s || !s.cid || !CHAR_MAP[s.cid]) return null;
+    const def = makeDefaultSlot(s.cid)!;
+    const resolvedSubMode =
+      s.subAllocMode || (s.subAuto === false ? "custom" : "optimal");
+    const validWid = s.wid && SC_WEPS[s.wid] ? s.wid : def.wid;
+    return {
+      ...def,
+      ...s,
+      wid: validWid,
+      m: Math.round(safeFinite(s.m, 0, 6, def.m)),
+      ref: Math.round(safeFinite(s.ref, 1, 5, def.ref)),
+      agentLv: Math.round(safeFinite(s.agentLv, 1, 60, 60)),
+      wepLv: Math.round(safeFinite(s.wepLv, 1, 60, 60)),
+      skillLv: Math.round(safeFinite(s.skillLv, 1, 12, 12)),
+      coreLv: Math.round(safeFinite(s.coreLv, 0, 6, 6)),
+      rolls: Math.round(safeFinite(s.rolls, 0, 45, 28)),
+      subRollCap: Math.round(safeFinite(s.subRollCap, 4, 36, 18)),
+      uptime: safeFinite(s.uptime, 0.2, 1.0, 1.0),
+      fourPcUptime: safeFinite(s.fourPcUptime, 0, 1.0, 1.0),
+      wepUptime: safeFinite(s.wepUptime, 0, 1.0, 1.0),
+      mvMult: safeFinite(s.mvMult, 0.2, 3.0, 1.0),
+      weight: safeFinite(s.weight, 0, 2.5, 1.0),
+      subAllocMode: resolvedSubMode,
+      subAuto: resolvedSubMode !== "custom",
+      slotExtra: { ...def.slotExtra, ...(s.slotExtra || {}) }
+    };
+  });
+
+  return next;
+}
+
 export function loadWorkspaceFromStorage(): void {
   try {
     if (typeof localStorage === "undefined") return;
@@ -254,62 +509,8 @@ export function loadWorkspaceFromStorage(): void {
     if (!raw) return;
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.slots)) return;
-    const base = makeInitialState();
-    const allRosterIds = SC_CHARS.map((c) => c.id);
-
-    // Migrate activeEndgameId from legacy v3.3 presets or invalid IDs
-    const rawEndgameId = String(parsed.env?.activeEndgameId || "");
-    const mappedEndgameId = LEGACY_ENDGAME_ID_MAP[rawEndgameId] || rawEndgameId;
-    const validEndgameId = ENDGAME_BOSS_PRESETS.some((p) => p.id === mappedEndgameId)
-      ? mappedEndgameId
-      : base.env.activeEndgameId;
-
-    // Migrate ownedChars for returning users so newly added patch agents are included
-    let mergedOwned = Array.isArray(parsed.ownedChars)
-      ? parsed.ownedChars.filter((id: unknown): id is string => typeof id === "string" && Boolean(CHAR_MAP[id]))
-      : [...allRosterIds];
-    if (Array.isArray(parsed.knownRosterIds)) {
-      const prevKnown = new Set<string>(parsed.knownRosterIds);
-      const newlyAdded = allRosterIds.filter((id) => !prevKnown.has(id));
-      if (newlyAdded.length > 0 && mergedOwned.length >= Math.floor(prevKnown.size * 0.8)) {
-        mergedOwned = Array.from(new Set([...mergedOwned, ...newlyAdded]));
-      }
-    } else if (mergedOwned.length >= Math.max(1, allRosterIds.length - 5)) {
-      // Pre-v3.4.1 full-roster saves (e.g. 62/62 v3.3 agents) automatically unlock new v3.4 agents
-      mergedOwned = Array.from(new Set([...mergedOwned, ...allRosterIds]));
-    }
-
-    appStore.state = {
-      ...base,
-      ...parsed,
-      ownedChars: mergedOwned,
-      knownRosterIds: allRosterIds,
-      outputRailPinned: Boolean(parsed.outputRailPinned),
-      env: {
-        ...base.env,
-        ...(parsed.env || {}),
-        activeEndgameId: validEndgameId,
-        elemResMap: { ...makeDefaultElemResMap(), ...(parsed.env?.elemResMap || {}) },
-        swapConfig: {
-          ...makeDefaultSwapConfig(parsed.env?.swapMode || "standard"),
-          ...(parsed.env?.swapConfig || {})
-        }
-      }
-    };
-    appStore.state.slots = [0, 1, 2].map((i) => {
-      const s = parsed.slots[i];
-      if (!s || !s.cid || !CHAR_MAP[s.cid]) return null;
-      const def = makeDefaultSlot(s.cid)!;
-      const resolvedSubMode =
-        s.subAllocMode || (s.subAuto === false ? "custom" : "optimal");
-      return {
-        ...def,
-        ...s,
-        subAllocMode: resolvedSubMode,
-        subAuto: resolvedSubMode !== "custom",
-        slotExtra: { ...def.slotExtra, ...(s.slotExtra || {}) }
-      };
-    });
+    appStore.state = normalizeWorkspaceState(parsed);
+    loadedFromStorageFlag = true;
   } catch {
     // Ignore malformed storage
   }
@@ -349,15 +550,18 @@ export function ensureTimelineInitialized(forceRegen = false): void {
   const active = getActiveMembersForUI();
   const curKey = active.map((x) => x.ch.id).join(",");
   const prevKey = (state.env.timelineCids || []).join(",");
-  if (
-    forceRegen ||
-    !Array.isArray(state.timelineBlocks) ||
-    state.timelineBlocks.length === 0 ||
-    curKey !== prevKey
-  ) {
+  const hasBlocks = Array.isArray(state.timelineBlocks) && state.timelineBlocks.length > 0;
+  const squadChanged = curKey !== prevKey;
+
+  if (forceRegen || !hasBlocks || (squadChanged && !state.timelineDirty)) {
     state.timelineBlocks = generateSmartTimeline(active, state.env.swapConfig, state.env);
     state.env.timelineCids = active.map((x) => x.ch.id);
     state.selectedBlockId = state.timelineBlocks[0]?.id || null;
+    state.timelineDirty = false;
+    state.timelineStale = false;
+  } else if (squadChanged && state.timelineDirty) {
+    // Preserve manually edited timeline; flag stale so user can regenerate explicitly
+    state.timelineStale = true;
   }
   state.env.timelineBlocks = state.timelineBlocks;
   const bb = state.env.bangbooId ? BANGBOO_MAP[state.env.bangbooId] : null;
@@ -400,19 +604,26 @@ export function preventDuplicateSupportAuraSets(): void {
 
 export function assignCharacterToSlot(slotIdx: number, cid: string | null): void {
   const { state } = appStore;
+  pushUndoSnapshot(cid && CHAR_MAP[cid] ? `更换 ${slotIdx + 1}号位 → ${CHAR_MAP[cid].n}` : `清空 ${slotIdx + 1}号位`);
   if (!cid || !CHAR_MAP[cid]) {
     state.slots[slotIdx] = null;
   } else {
     state.slots[slotIdx] = makeDefaultSlot(cid);
   }
   preventDuplicateSupportAuraSets();
-  ensureTimelineInitialized(true);
+  if (state.timelineDirty) {
+    state.timelineStale = true;
+    ensureTimelineInitialized(false);
+  } else {
+    ensureTimelineInitialized(true);
+  }
   triggerRefreshUI();
 }
 
 export function applyPresetTeam(preset: PresetTeamDef | undefined): void {
   if (!preset) return;
   const { state } = appStore;
+  pushUndoSnapshot(`套用配队：${preset.name}`);
   if (preset.fullSlots && Array.isArray(preset.fullSlots)) {
     state.slots = [0, 1, 2].map((i) => (preset.fullSlots?.[i] ? deepClone(preset.fullSlots[i]) : null));
   } else {
@@ -437,6 +648,11 @@ export function applyPresetTeam(preset: PresetTeamDef | undefined): void {
   if (preset.swapConfig) {
     state.env.swapConfig = deepClone(preset.swapConfig);
   }
-  ensureTimelineInitialized(true);
+  if (state.timelineDirty) {
+    state.timelineStale = true;
+    ensureTimelineInitialized(false);
+  } else {
+    ensureTimelineInitialized(true);
+  }
   triggerRefreshUI();
 }

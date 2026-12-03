@@ -459,13 +459,20 @@ export function analyzeTeamDilution(
       : srTarget.st?.d5 || "ELEM";
 
   const d5Raw: Array<{ main: string; selfDmg: number; teamDps: number }> = d5Cands.map((cand) => {
+    if (cand === curD5) {
+      return {
+        main: cand,
+        selfDmg: srTarget.rawDmg || 0,
+        teamDps: simRes.teamActualDps || 0
+      };
+    }
     const testSlots = deepClone(locked);
     const tSl = testSlots[actualSlotIdx]!;
     if ((tSl.buildMode || "auto") === "pieces" && Array.isArray(tSl.pieces) && tSl.pieces[4]) {
       tSl.pieces[4].main = cand;
       if (cand === "ELEM") tSl.pieces[4].elemType = ch.eb as ElementCode;
     } else if ((tSl.buildMode || "auto") === "panel") {
-      // For direct panel mode, approximate [5] swap via slotExtra differential vs current
+      // For direct panel mode, approximate [5] swap via auto-main differential vs current
       tSl.buildMode = "auto";
       tSl.discAuto = false;
       tSl.d4 = srTarget.st?.d4 || "CR";
@@ -476,10 +483,10 @@ export function analyzeTeamDilution(
     } else {
       tSl.discAuto = false;
       tSl.d5 = cand;
-      tSl.subAuto = true;
+      tSl.subAuto = slots[actualSlotIdx]?.subAuto !== false;
     }
     const r = simulateTeamV2(testSlots, env, charMap, wepMap, {
-      fastMode: true,
+      fastMode: false,
       skipSoloBaseline: true
     });
     const sr = r.slotResults.find((x: any) => x.slotIdx === actualSlotIdx);
@@ -517,32 +524,29 @@ export function analyzeTeamDilution(
     }
   }
 
-  // 3. 6-Stage Weather Environment Preview (for current team; auto-rebalances [5] if buildMode === "auto")
-  const flexAutoSlots = slots.map((s) => {
-    if (!s || !s.cid) return null;
-    const copy = deepClone(s);
-    if ((copy.buildMode || "auto") === "auto") {
-      copy.discAuto = true;
-      copy.subAuto = true;
-    }
-    return copy;
-  });
+  // 3. 6-Stage Weather Environment Preview (exact 1-roll precision; reuses simRes for active weather)
+  const evalSlots = slots.map((s) => (s && s.cid ? deepClone(s) : null));
+  const curStageId = env.stageId || "none";
 
+  const canReuseSimForNone = curStageId === "none" && !env.highAggro;
   const noneEnv: EnvConfig = {
     ...deepClone(env),
     stageId: "none",
     stageBuffs: deepClone(STAGE_BUFFS.none),
     highAggro: false
   };
-  const noneSim = simulateTeamV2(flexAutoSlots, noneEnv, charMap, wepMap, {
-    fastMode: true,
-    skipSoloBaseline: true
-  });
+  const noneSim = canReuseSimForNone
+    ? simRes
+    : simulateTeamV2(evalSlots, noneEnv, charMap, wepMap, {
+        fastMode: false,
+        skipSoloBaseline: true
+      });
   const noneDps = Math.max(1e-6, noneSim.teamActualDps);
   const noneMainD5 = noneSim.slotResults[0]?.st?.d5 || "ELEM";
 
   const stages: StageEnvPreviewRow[] = STAGE_SHORT_META.map((sm) => {
     const sb = deepClone(STAGE_BUFFS[sm.id] || STAGE_BUFFS.none);
+    const isCurrentStage = curStageId === sm.id;
     const sEnv: EnvConfig = {
       ...deepClone(env),
       stageId: sm.id,
@@ -558,10 +562,12 @@ export function analyzeTeamDilution(
       };
     }
     const r =
-      sm.id === "none"
+      isCurrentStage && sm.id !== "tower_high" && Boolean(sb.highAggro) === Boolean(env.highAggro)
+        ? simRes
+        : sm.id === "none"
         ? noneSim
-        : simulateTeamV2(flexAutoSlots, sEnv, charMap, wepMap, {
-            fastMode: true,
+        : simulateTeamV2(evalSlots, sEnv, charMap, wepMap, {
+            fastMode: false,
             skipSoloBaseline: true
           });
     const d5Code = r.slotResults[0]?.st?.d5 || noneMainD5;
@@ -574,18 +580,18 @@ export function analyzeTeamDilution(
       bestD5: d5Code,
       bestD5Zh: DISC_MAIN_ZH[d5Code] || d5Code,
       d5Shifted: sm.id !== "none" && sm.id !== "tower_high" && d5Code !== noneMainD5,
-      isCurrent: (env.stageId || "none") === sm.id
+      isCurrent: isCurrentStage
     };
   });
 
-  // 4. 8-Boss Archetype Stress Test (baseline = B1 Standard Boss with current stage buff)
+  // 4. 8-Boss Archetype Stress Test (baseline = B1 Standard Boss with current stage buff, exact precision)
   const carry0 = simRes.slotResults[0].ch;
   const b1Env: EnvConfig = {
     ...deepClone(env),
     ...BOSS_ARCHETYPES[0].buildOverrides(carry0.eb)
   };
-  const b1Sim = simulateTeamV2(flexAutoSlots, b1Env, charMap, wepMap, {
-    fastMode: true,
+  const b1Sim = simulateTeamV2(evalSlots, b1Env, charMap, wepMap, {
+    fastMode: false,
     skipSoloBaseline: true
   });
   const b1Dps = Math.max(1e-6, b1Sim.teamActualDps);
@@ -599,8 +605,8 @@ export function analyzeTeamDilution(
     const r =
       idx === 0
         ? b1Sim
-        : simulateTeamV2(flexAutoSlots, bEnv, charMap, wepMap, {
-            fastMode: true,
+        : simulateTeamV2(evalSlots, bEnv, charMap, wepMap, {
+            fastMode: false,
             skipSoloBaseline: true
           });
     const sr0 = r.slotResults[0];

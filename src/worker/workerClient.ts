@@ -1,12 +1,34 @@
 import { BANGBOO_MAP, CHAR_MAP, DISC_SETS, SC_WEPS, STAGE_BUFFS } from "../data/store";
 import type { DiscPiece, EnvConfig, SlotConfig, WorkerRequest, WorkerResponse } from "../types";
 
+const DEFAULT_WORKER_TIMEOUT_MS = 30_000;
+
 let workerInstance: Worker | null = null;
 let seqId = 1;
 const pending = new Map<
   number,
-  { resolve: (val: { result: any; elapsedMs: number }) => void; reject: (err: Error) => void }
+  {
+    resolve: (val: { result: any; elapsedMs: number }) => void;
+    reject: (err: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }
 >();
+
+function resetWorkerWithError(err: Error): void {
+  if (workerInstance) {
+    try {
+      workerInstance.terminate();
+    } catch {
+      // Ignore terminate errors
+    }
+    workerInstance = null;
+  }
+  for (const [, entry] of pending) {
+    clearTimeout(entry.timer);
+    entry.reject(err);
+  }
+  pending.clear();
+}
 
 function getWorker(): Worker | null {
   if (typeof Worker === "undefined") return null;
@@ -16,6 +38,7 @@ function getWorker(): Worker | null {
       const msg = ev.data;
       const entry = pending.get(msg.id);
       if (!entry) return;
+      clearTimeout(entry.timer);
       pending.delete(msg.id);
       updatePerfBadge(`Worker 后台: ${msg.elapsedMs} ms`);
       if (msg.ok) {
@@ -25,13 +48,28 @@ function getWorker(): Worker | null {
       }
     };
     workerInstance.onerror = (err) => {
-      for (const [, entry] of pending) {
-        entry.reject(new Error(err.message || "Worker 执行错误"));
-      }
-      pending.clear();
+      resetWorkerWithError(new Error(err.message || "Worker 执行错误"));
     };
   }
   return workerInstance;
+}
+
+function postWorkerRequest<T>(req: WorkerRequest, timeoutMs = DEFAULT_WORKER_TIMEOUT_MS): Promise<{ result: T; elapsedMs: number }> {
+  const w = getWorker();
+  if (!w) {
+    return Promise.reject(new Error("当前环境不支持 Web Worker"));
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (pending.has(req.id)) {
+        pending.delete(req.id);
+        resetWorkerWithError(new Error(`后台计算超时 (${Math.round(timeoutMs / 1000)}s)，已自动中止`));
+        reject(new Error(`后台计算超时 (${Math.round(timeoutMs / 1000)}s)`));
+      }
+    }, timeoutMs);
+    pending.set(req.id, { resolve, reject, timer });
+    w.postMessage(req);
+  });
 }
 
 export function updatePerfBadge(text: string): void {
@@ -52,10 +90,6 @@ export function runWorkerFindViableTeams(
     syncedSlotsByCid?: Record<string, Partial<SlotConfig>>;
   }
 ): Promise<{ result: any[]; elapsedMs: number }> {
-  const w = getWorker();
-  if (!w) {
-    return Promise.reject(new Error("当前环境不支持 Web Worker"));
-  }
   const id = seqId++;
   const req: WorkerRequest = {
     id,
@@ -72,10 +106,7 @@ export function runWorkerFindViableTeams(
       options
     }
   };
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    w.postMessage(req);
-  });
+  return postWorkerRequest<any[]>(req);
 }
 
 export function runWorkerOptimizeSlotFromPool(
@@ -97,10 +128,6 @@ export function runWorkerOptimizeSlotFromPool(
   };
   elapsedMs: number;
 }> {
-  const w = getWorker();
-  if (!w) {
-    return Promise.reject(new Error("当前环境不支持 Web Worker"));
-  }
   const id = seqId++;
   const req: WorkerRequest = {
     id,
@@ -118,20 +145,13 @@ export function runWorkerOptimizeSlotFromPool(
       stageBuffs: STAGE_BUFFS
     }
   };
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    w.postMessage(req);
-  });
+  return postWorkerRequest(req);
 }
 
 export function runWorkerOptimizeTeamDiscsGlobal(
   slots: Array<SlotConfig | null>,
   env: EnvConfig
 ): Promise<{ result: import("../types").GlobalDiscOptResult; elapsedMs: number }> {
-  const w = getWorker();
-  if (!w) {
-    return Promise.reject(new Error("当前环境不支持 Web Worker"));
-  }
   const id = seqId++;
   const req: WorkerRequest = {
     id,
@@ -146,8 +166,5 @@ export function runWorkerOptimizeTeamDiscsGlobal(
       stageBuffs: STAGE_BUFFS
     }
   };
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    w.postMessage(req);
-  });
+  return postWorkerRequest<import("../types").GlobalDiscOptResult>(req);
 }

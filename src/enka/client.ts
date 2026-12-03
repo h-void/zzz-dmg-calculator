@@ -139,10 +139,16 @@ function parsePossiblyWrappedJson(rawText: string): any {
 
 async function fetchJsonWithTimeout(
   url: string,
-  timeoutMs = 8500,
-  extraHeaders?: Record<string, string>
+  timeoutMs = 6000,
+  extraHeaders?: Record<string, string>,
+  externalSignal?: AbortSignal
 ): Promise<any> {
+  if (externalSignal?.aborted) {
+    throw Object.assign(new Error("已取消 UID 同步"), { aborted: true });
+  }
   const ctrl = new AbortController();
+  const onExternalAbort = () => ctrl.abort();
+  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const resp = await fetch(url, {
@@ -167,9 +173,20 @@ async function fetchJsonWithTimeout(
       throw err;
     }
     return data;
+  } catch (err: any) {
+    if (externalSignal?.aborted) {
+      throw Object.assign(new Error("已取消 UID 同步"), { aborted: true });
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
   }
+}
+
+export interface FetchEnkaOptions {
+  signal?: AbortSignal;
+  onProgress?: (step: number, total: number, label: string) => void;
 }
 
 /**
@@ -178,13 +195,16 @@ async function fetchJsonWithTimeout(
  * 2. Direct Enka endpoint (in case CORS headers are enabled)
  * 3. Public HTTPS CORS relays (zero-config fallback for GitHub Pages)
  */
-export async function fetchEnkaShowcaseByUid(uidRaw: string): Promise<{
+export async function fetchEnkaShowcaseByUid(
+  uidRaw: string,
+  opts: FetchEnkaOptions = {}
+): Promise<{
   via: string;
   summary: ReturnType<typeof ingestEnkaPayloadIntoVault>;
 }> {
   const uid = String(uidRaw || "").trim();
   if (!/^\d{8,12}$/.test(uid)) {
-    throw new Error("请输入有效的 8～10 位绝区零 UID（纯数字，如国服 10xxxxxxx 或国际服 15xxxxxxxx）。");
+    throw new Error("请输入有效的 8～12 位绝区零 UID（纯数字，如国服 10xxxxxxx 或国际服 15xxxxxxxx）。");
   }
 
   const targetEnkaUrl = `https://enka.network/api/zzz/uid/${uid}`;
@@ -215,9 +235,14 @@ export async function fetchEnkaShowcaseByUid(uidRaw: string): Promise<{
   );
 
   let lastErr: any = null;
-  for (const cand of candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const cand = candidates[i];
+    if (opts.signal?.aborted) {
+      throw Object.assign(new Error("已取消 UID 同步"), { aborted: true });
+    }
+    opts.onProgress?.(i + 1, candidates.length, cand.label);
     try {
-      const json = await fetchJsonWithTimeout(cand.url, 8500, cand.headers);
+      const json = await fetchJsonWithTimeout(cand.url, 6000, cand.headers, opts.signal);
       if (json && json.PlayerInfo) {
         const summary = ingestEnkaPayloadIntoVault(json, uid);
         return { via: cand.label, summary };
@@ -233,7 +258,7 @@ export async function fetchEnkaShowcaseByUid(uidRaw: string): Promise<{
       }
     } catch (err: any) {
       lastErr = err;
-      if (err?.fatal) {
+      if (err?.aborted || err?.fatal) {
         throw err;
       }
       if (cand.direct && (err?.enkaCode === "not_found" || err?.status === 404 || err?.status === 429)) {
