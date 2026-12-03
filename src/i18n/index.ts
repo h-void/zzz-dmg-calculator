@@ -447,7 +447,141 @@ const EXACT_PHRASES: Record<string, LangPair> = {
   "S 极速竞速": { en: "S Speedrun", ja: "S 爆速クリア" },
   "S 级舒适": { en: "S Comfy", ja: "S 余裕クリア" },
   "S 级及格": { en: "S Pass", ja: "S 合格圏" },
-  "超时风险": { en: "Overtime Risk", ja: "時間超過リスク" }
+  "超时风险": { en: "Overtime Risk", ja: "時間超過リスク" },
+
+  // Standalone single-char agents & elements (removed from unsafe substring RAW_TOKENS)
+  "雅": { en: "Miyabi", ja: "雅" },
+  "柳": { en: "Yanagi", ja: "柳" },
+  "简": { en: "Jane", ja: "ジェーン" },
+  "照": { en: "Zhao", ja: "照" },
+  "本": { en: "Ben", ja: "ベン" },
+  "火": { en: "Fire", ja: "炎" },
+  "冰": { en: "Ice", ja: "氷" },
+  "电": { en: "Electric", ja: "電気" },
+  "风": { en: "Wind", ja: "風" },
+
+  // Newly added & unified UX copy
+  "强制重新加载页面": { en: "Force Reload Page", ja: "ページを強制再読込" },
+  "显示新手引导": { en: "Show Quick Start Guide", ja: "クイックガイドを表示" },
+  "撤销上一步": { en: "Undo Last Action", ja: "直前の操作を元に戻す" },
+  "撤销": { en: "Undo", ja: "元に戻す" },
+  "界面语言": { en: "Language", ja: "表示言語" },
+  "快速上手 · 3 步开始配队精算": {
+    en: "Quick Start · 3 Steps to Calculate Your Squad",
+    ja: "クイックスタート · 3ステップで編成精算"
+  },
+  "不再提示": { en: "Dismiss", ja: "今後表示しない" },
+  "第一步：挑队伍或同步 UID": { en: "Step 1: Pick Squad or Sync UID", ja: "Step 1：編成選択／UID同期" },
+  "第二步：微调影画、音擎与驱动盘": { en: "Step 2: Tune Mindscapes, W-Engines & Discs", ja: "Step 2：心象映画・音動機・ディスク調整" },
+  "第三步：对比方案与查看诊断": { en: "Step 3: Compare Snapshots & Diagnostics", ja: "Step 3：スナップ比較・ビルド診断" },
+  "配装明细": { en: "Build Details", ja: "装備詳細" },
+  "驱动盘 · 词条配分 · 边际收益": {
+    en: "Drive Discs · Substats · Marginal Gains",
+    ja: "ディスク・サブステ配分・限界効率"
+  },
+  "高级微调（等级 / 技能 / 覆盖率 / 手动占比）": {
+    en: "Advanced Tuning (Levels / Skills / Uptime / Move Shares)",
+    ja: "詳細調整（Lv・スキル・稼働率・技比率）"
+  },
+  "归一化为 100%": { en: "Normalize to 100%", ja: "100%に正規化" },
+  "新手术语速查表": { en: "Beginner Glossary", ja: "初心者用語集" },
+  "查看新手教学与术语词典 ↗": { en: "Open Beginner Glossary ↗", ja: "初心者用語集を見る ↗" },
+  "存档当前配置，支持覆盖/改名/一键回档（可撤销）": {
+    en: "Save current build — overwrite, rename, or restore with Undo",
+    ja: "現在の編成を保存（上書き・名前変更・元に戻す対応）"
+  },
+  "+ 存方案": { en: "+ Save Snap", ja: "+ 案を保存" },
+  "覆盖": { en: "Save", ja: "上書" },
+  "改名": { en: "Rename", ja: "改名" },
+  "删除": { en: "Delete", ja: "削除" },
+  "取消": { en: "Cancel", ja: "キャンセル" },
+  "确认": { en: "Confirm", ja: "確認" },
+  "确认重置": { en: "Confirm Reset", ja: "リセット実行" },
+  "取消同步": { en: "Cancel Sync", ja: "同期キャンセル" },
+  "合并至我的Box": { en: "Merge into My Box", ja: "所持Boxにマージ" },
+  "已保留本地配置": { en: "Kept your local workspace", ja: "ローカル設定を保持しました" },
+  "当前没有可撤销的操作": { en: "Nothing to undo", ja: "元に戻せる操作がありません" },
+  "● 未保存修改": { en: "● Unsaved changes", ja: "● 未保存の変更あり" },
+  "保存并离开": { en: "Save & Leave", ja: "保存して移動" },
+  "放弃修改": { en: "Discard Changes", ja: "変更を破棄" },
+  "继续编辑": { en: "Keep Editing", ja: "編集を続ける" },
+  "离开自定义工坊？": { en: "Leave Data Workshop?", ja: "カスタム工房を閉じますか？" },
+  "放弃未保存修改？": { en: "Discard Unsaved Changes?", ja: "未保存の変更を破棄しますか？" },
+  "当前条目存在尚未保存的修改，是否先保存再离开？": {
+    en: "You have unsaved changes in the current item. Save before leaving?",
+    ja: "現在の項目に未保存の変更があります。保存してから移動しますか？"
+  },
+  "载入分享配队？": { en: "Load Shared Squad?", ja: "共有編成を読み込みますか？" },
+  "检测到分享链接，载入后将替换当前配队、环境与轴参数（支持一键撤销）。": {
+    en: "A shared build link was detected. Loading it will replace your current squad, enemy, and rotation settings (undoable).",
+    ja: "共有リンクを検出しました。読み込むと現在の編成・敵環境・ローテ設定が置き換わります（元に戻す可能）。"
+  },
+  "直接载入（可撤销）": { en: "Load Directly (Undoable)", ja: "そのまま読込（取消可）" },
+  "先存快照并载入": { en: "Save Snapshot & Load", ja: "先にスナップ保存して読込" },
+  "保留我的配置": { en: "Keep My Workspace", ja: "自分の設定を保持" },
+  "确认导入 JSON 配置？": { en: "Import JSON Configuration?", ja: "JSON設定をインポートしますか？" },
+  "请选择将文件中的工坊/练度柜数据与本地「合并」还是「完全覆盖」（当前配队支持一键撤销）。": {
+    en: "Choose whether to merge Workshop/Vault items with your local data or replace them completely (current squad is undoable).",
+    ja: "工房・保管庫データをローカルと「マージ」するか「完全上書き」するか選んでください（編成は元に戻す可能）。"
+  },
+  "合并导入（推荐）": { en: "Merge Import (Recommended)", ja: "マージ読込（推奨）" },
+  "完全覆盖导入": { en: "Replace All", ja: "完全上書き" },
+  "重置全部默认参数？": { en: "Reset All to Defaults?", ja: "すべて初期値にリセットしますか？" },
+  "这将清空当前配队调整、环境设置与 A/B/C/D 方案快照，恢复到出厂默认配队（可通过撤销恢复）。": {
+    en: "This resets your current squad, enemy environment, and A/B/C/D snapshots to factory defaults (undoable).",
+    ja: "現在の編成・敵環境・A/B/C/Dスナップショットを初期状態に戻します（元に戻す可能）。"
+  },
+  "覆盖手工排轴？": { en: "Overwrite Manual Timeline?", ja: "手動タイムラインを上書きしますか？" },
+  "按新阵容重新生成": { en: "Regenerate for New Squad", ja: "新編成で再生成" },
+  "忽略提示": { en: "Dismiss Notice", ja: "通知を閉じる" },
+  "恢复自动跟随": { en: "Resume Auto-Sync", ja: "自動同期に戻す" },
+  "✓ 已从分享链接载入配队与环境配置": {
+    en: "✓ Loaded shared squad & environment from link",
+    ja: "✓ 共有リンクから編成と環境を読み込みました"
+  },
+  "✓ 已导出全盘配置 JSON 文件": {
+    en: "✓ Exported workspace JSON file",
+    ja: "✓ 全設定JSONをエクスポートしました"
+  },
+  "✓ 已合并导入全盘配置 JSON": {
+    en: "✓ Merged imported workspace JSON",
+    ja: "✓ 設定JSONをマージ読込しました"
+  },
+  "✓ 已覆盖导入全盘配置 JSON": {
+    en: "✓ Replaced workspace with imported JSON",
+    ja: "✓ 設定JSONを上書き読込しました"
+  },
+  "✓ 已重置全部默认参数": {
+    en: "✓ Reset workspace to defaults",
+    ja: "✓ すべて初期値にリセットしました"
+  },
+  "✓ 已切换全队至 0+1 基准（A级自动 6+5）": {
+    en: "✓ Set squad to M0W1 baseline (A-Rank M6W5)",
+    ja: "✓ 全員を0+1基準に設定（A級は6+5）"
+  },
+  "✓ 已切换全队至 6+5 满配": {
+    en: "✓ Set squad to M6W5 max investment",
+    ja: "✓ 全員を6+5完凸に設定"
+  },
+  "✓ 已清空 2/3 号位进入 1 号位单人测试": {
+    en: "✓ Cleared Slots 2–3 for Slot 1 solo test",
+    ja: "✓ 2・3番枠を外して1番枠ソロ計測にしました"
+  },
+  "✓ 已将 2/3 号位直伤权重设为 0%（纯测主C拐后直伤）": {
+    en: "✓ Set Slots 2–3 direct DMG weight to 0% (hypercarry only)",
+    ja: "✓ 2・3番枠の直撃比重を0%に設定（メイン火力のみ計測）"
+  },
+  "分享链接无效或已损坏": {
+    en: "Share link is invalid or corrupted",
+    ja: "共有リンクが無効または破損しています"
+  },
+  "导入失败：文件不是有效的 JSON 格式": {
+    en: "Import failed: invalid JSON file",
+    ja: "インポート失敗：有効なJSONではありません"
+  },
+  "清空练度柜？": { en: "Clear Showcase Vault?", ja: "保管庫を空にしますか？" },
+  "清空全部自定义数据？": { en: "Clear All Custom Workshop Data?", ja: "全カスタムデータを削除しますか？" },
+  "重命名方案快照": { en: "Rename Snapshot", ja: "スナップショット名を変更" }
 };
 
 // Ordered phrase/entity replacements (sorted longest-first at module init)
@@ -630,11 +764,7 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["凯撒", "Caesar", "シーザー"],
   ["赛斯", "Seth", "セス"],
   ["爱芮", "Airi", "愛芮"],
-  ["雅", "Miyabi", "雅"],
-  ["柳", "Yanagi", "柳"],
-  ["简", "Jane", "ジェーン"],
-  ["照", "Zhao", "照"],
-  ["本", "Ben", "ベン"],
+  ["本·比格", "Ben Bigger", "ベン・ビガー"],
 
   // 22 Bangboos
   ["格列佛探员", "Agent Gulliver", "ガリバー隊員"],
@@ -698,6 +828,44 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["异放协同", "Abloom DMG", "異放追撃"],
   ["流明耀化", "Lumiflux DMG", "流明耀化"],
   ["风化涡流", "Wind Vortex", "風化渦流"],
+  // Safe compound element labels (replaces dangerous 1-char 火/冰/电/风 tokens)
+  ["物理抗性%", "Physical RES%", "物理耐性%"],
+  ["以太抗性%", "Ether RES%", "エーテル耐性%"],
+  ["流明抗性%", "Lumiflux RES%", "流明耐性%"],
+  ["火抗性%", "Fire RES%", "炎耐性%"],
+  ["冰抗性%", "Ice RES%", "氷耐性%"],
+  ["电抗性%", "Electric RES%", "電気耐性%"],
+  ["风抗性%", "Wind RES%", "風耐性%"],
+  ["弱物理", "Weak Phys", "物理弱点"],
+  ["弱以太", "Weak Ether", "エーテル弱点"],
+  ["弱流明", "Weak Lumi", "流明弱点"],
+  ["弱火", "Weak Fire", "炎弱点"],
+  ["弱冰", "Weak Ice", "氷弱点"],
+  ["弱电", "Weak Elec", "電気弱点"],
+  ["弱风", "Weak Wind", "風弱点"],
+  ["抗物理", "Res Phys", "物理耐性"],
+  ["抗以太", "Res Ether", "エーテル耐性"],
+  ["抗流明", "Res Lumi", "流明耐性"],
+  ["抗火", "Res Fire", "炎耐性"],
+  ["抗冰", "Res Ice", "氷耐性"],
+  ["抗电", "Res Elec", "電気耐性"],
+  ["抗风", "Res Wind", "風耐性"],
+  ["火属性", "Fire ", "炎属性"],
+  ["冰属性", "Ice ", "氷属性"],
+  ["电属性", "Electric ", "電気属性"],
+  ["风属性", "Wind ", "風属性"],
+  ["火伤害", "Fire DMG", "炎ダメ"],
+  ["冰伤害", "Ice DMG", "氷ダメ"],
+  ["电伤害", "Electric DMG", "電気ダメ"],
+  ["风伤害", "Wind DMG", "風ダメ"],
+  ["火伤", "Fire DMG", "炎ダメ"],
+  ["冰伤", "Ice DMG", "氷ダメ"],
+  ["电伤", "Electric DMG", "電気ダメ"],
+  ["风伤", "Wind DMG", "風ダメ"],
+  ["火系", "Fire", "炎"],
+  ["冰系", "Ice", "氷"],
+  ["电系", "Electric", "電気"],
+  ["风系", "Wind", "風"],
   ["以太", "Ether", "エーテル"],
   ["物理", "Physical", "物理"],
   ["流明", "Lumiflux", "流明"],
@@ -760,10 +928,6 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["生命", "HP", "HP"],
   ["攻击", "ATK", "攻撃"],
   ["防御", "DEF", "防御"],
-  ["火", "Fire", "炎"],
-  ["冰", "Ice", "氷"],
-  ["电", "Electric", "電気"],
-  ["风", "Wind", "風"],
 
   // Live Timeline Physics State Machine & Authentic Anomaly/Disorder Telemetry
   ["首领失衡与异常", "Boss Daze & Anomaly", "ボスブレイク＆異常"],
@@ -831,12 +995,12 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["暴伤区", "CRIT DMG", "会心ダメ区"],
   ["穿透区", "PEN Ratio", "貫通率区"],
   ["减防区", "DEF Shred", "防御低下区"],
-  ["抗性区", "RES Shred", "耐性低下区"],
+  ["抗性区", "RES Multiplier", "耐性係数"],
   ["攻击基础", "Base ATK", "基礎攻撃"],
   ["贯穿基础", "Base Sheer", "基礎貫通力"],
   ["防御基础", "Base DEF", "基礎防御"],
 
-  // v3.3.2 Dynamic Tokens
+  // v3.3.2 & v3.4 Dynamic Tokens
   ["二维金数矩阵 DPS", "2D Gold-Cost Matrix DPS", "2次元金数マトリクス DPS"],
   ["同金最高效率前沿", "Pareto Efficiency Frontier", "同金数最高効率フロンティア"],
   ["最优加金路径", "Optimal Upgrade Path", "最適凸・餅ルート"],
@@ -871,6 +1035,18 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["1词精准最优", "1-Roll Exact Opt", "1スコア極限最適"],
   ["快速网格配平", "Fast Coarse Grid", "高速グリッド配分"],
   ["手动自定义", "Manual Custom", "手動カスタム"],
+  ["✓ 已撤销：", "✓ Undone: ", "✓ 元に戻しました："],
+  ["✓ 已套用首领环境：", "✓ Applied Boss: ", "✓ ボス環境を適用："],
+  ["✓ 已套用金数配置：", "✓ Applied Gold Config: ", "✓ 金数構成を適用："],
+  ["✓ 已套用加金方案：", "✓ Applied Upgrade: ", "✓ 強化案を適用："],
+  ["当前环境：", "Active Enemy: ", "現在の敵環境："],
+  ["场地：", "Stage: ", "ステージ："],
+  ["分享队伍：", "Shared Squad: ", "共有編成："],
+  ["有效范围为", "valid range is", "の有効範囲は"],
+  ["已自动修正为", "clamped to", "に自動補正されました："],
+  ["当前总和", "Current total", "現在の合計"],
+  ["已锁定手工排轴", "Manual timeline locked", "手動タイムライン保護中"],
+  ["阵容已变更，当前仍保留你的手工排轴动作块", "Squad changed; your manual timeline blocks are preserved", "編成が変更されましたが手動タイムラインを保持しています"],
   // Global One-Click Disc Optimizer
   ["全队3人联合全局寻优：匹配最高伤 4件套 + 2件套 + [4][5][6]主词条 + 精确副词条（光环不撞车）", "Joint 3-agent global optimizer: finds max-DMG 4pc + 2pc + [4][5][6] mains + exact substats (zero aura clashes)", "3人同時グローバル最適化：最高火力の4セット+2セット+[4][5][6]メイン+1スコア精密配分を自動探索（バフ重複回避）"],
   ["全局寻优中...", "Optimizing...", "最適探索中..."],
@@ -892,6 +1068,18 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["✓ 已撤销本次一键优盘，还原至优化前配装", "✓ Reverted disc optimization to previous build", "✓ ディスク最適化を取り消し、前の装備に戻しました"],
   ["请先至少上阵 1 名代理人再执行一键优盘", "Assign at least 1 Agent before running Auto Discs", "先に1名以上のエージェントを編成してください"]
 ];
+
+const BOUNDARY_SINGLE_CHAR: Record<string, LangPair> = {
+  雅: { en: "Miyabi", ja: "雅" },
+  柳: { en: "Yanagi", ja: "柳" },
+  简: { en: "Jane", ja: "ジェーン" },
+  照: { en: "Zhao", ja: "照" },
+  本: { en: "Ben", ja: "ベン" },
+  火: { en: "Fire", ja: "炎" },
+  冰: { en: "Ice", ja: "氷" },
+  电: { en: "Electric", ja: "電気" },
+  风: { en: "Wind", ja: "風" }
+};
 
 const SORTED_TOKENS = [...RAW_TOKENS].sort((a, b) => b[0].length - a[0].length);
 
@@ -1070,6 +1258,13 @@ export function translateText(raw: string, lang: LangCode = currentLang): string
     });
   }
 
+  // Boundary-safe single-char agents & elements (never corrupts multi-char words like 本地/版本/快照/精简/风险)
+  s = s.replace(/(?<![\u4e00-\u9fff])([雅柳简照本火冰电风])(?![\u4e00-\u9fff])/g, (_m, ch) => {
+    const pair = BOUNDARY_SINGLE_CHAR[ch];
+    if (!pair) return ch;
+    return lang === "en" ? pair.en : pair.ja;
+  });
+
   // Apply longest-first token replacements
   for (let i = 0; i < SORTED_TOKENS.length; i++) {
     const [zh, en, ja] = SORTED_TOKENS[i];
@@ -1115,6 +1310,7 @@ interface CachedNodeRecord {
 
 const TEXT_NODE_CACHE = new WeakMap<Node, CachedNodeRecord>();
 const ATTR_NODE_CACHE = new WeakMap<Element, Record<string, CachedNodeRecord>>();
+const ROOT_LAST_LANG = new WeakMap<ParentNode, LangCode>();
 const TRANSLATABLE_ATTRS = ["title", "placeholder", "aria-label"] as const;
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "TEXTAREA"]);
 
@@ -1123,8 +1319,17 @@ export function localizeDOM(root: ParentNode = document.body, lang: LangCode = c
   setLang(lang);
 
   // Localize document title
-  const docTitle = "绝区零 v3.4 战术配队 · 合轴排轴 · UID 展柜精算台";
-  document.title = lang === "zh" ? docTitle : translateText(docTitle, lang);
+  if (root === document.body) {
+    const docTitle = "绝区零 v3.4 战术配队 · 合轴排轴 · UID 展柜精算台";
+    document.title = lang === "zh" ? docTitle : translateText(docTitle, lang);
+  }
+
+  // Fast-path: default source DOM is already zh; skip full TreeWalker if root hasn't been localized to en/ja
+  const prevRootLang = ROOT_LAST_LANG.get(root) ?? "zh";
+  if (lang === "zh" && prevRootLang === "zh") {
+    return;
+  }
+  ROOT_LAST_LANG.set(root, lang);
 
   // Walk text nodes
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

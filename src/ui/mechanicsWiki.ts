@@ -20,7 +20,7 @@ import { localizeDOM } from "../i18n";
 import { appStore, assignCharacterToSlot, triggerRefreshUI } from "./appState";
 import { runWithPreservedScroll } from "./scrollGuard";
 
-type WikiTab = "formulas" | "agents" | "energy" | "gear";
+type WikiTab = "glossary" | "formulas" | "agents" | "energy" | "gear";
 
 interface EnergyCalcState {
   cid: string;
@@ -77,6 +77,10 @@ const wikiState: {
     decibelPerCycle: 1650
   }
 };
+
+export function setWikiTab(tab: WikiTab): void {
+  wikiState.tab = tab;
+}
 
 function syncEnergyFromSlot(slotIdx: number): void {
   const sl = appStore.state.slots[slotIdx];
@@ -625,6 +629,46 @@ function renderGearCodexTab(): string {
   `;
 }
 
+function renderGlossaryTab(): string {
+  const entries: Array<{ term: string; en: string; desc: string }> = [
+    { term: "DPS / DPR", en: "Damage Per Second / Rotation", desc: "DPS 是每秒平均伤害（DPR ÷ 一轮循环秒数），反映带合轴压缩后的实战通关速度；DPR 是单轮完整爆发的总伤害（不除以循环时间）。" },
+    { term: "词条 / 有效副词条", en: "Substat Rolls", desc: "驱动盘强化产生的有效属性条数（如暴击率 +2.4%、暴伤 +4.8%、大攻击 +3%、异常精通 +9）。28 词条≈主流小毕业，32+ 词条≈高练毕业。" },
+    { term: "局外面板 vs 局内面板", en: "Sheet vs Combat Stats", desc: "局外面板是在角色界面看到的静态数值（进战前的白字+绿字）；局内面板是进战斗后叠加音擎特效、驱动盘4件套与队友Buff后的最终数值，局内百分比Buff按局外总面板二次相乘。" },
+    { term: "合轴 / 脱手帧", en: "Swap-Cancel / Off-field Frames", desc: "在角色长动画招式出手后立刻切人，前一名角色会在后台把动画播完，实现双人同屏并行输出，大幅缩短一轮循环秒数（实轴）。" },
+    { term: "失衡 / 破韧", en: "Stun / Daze", desc: "攻击打满首领失衡条后进入失衡期（默认 150% 易伤倍率，持续 12s），是直伤主C倾泻连携技与终结技的核心爆发窗口。" },
+    { term: "拐 / 吃拐 / 吃拐倍率", en: "Buffer / Buff Amplification", desc: "「拐」指提供增伤、攻击、减防、减抗、双暴等增益的辅助角色；「吃拐倍率」= 主C在当前队伍的伤害 ÷ 主C单人无拐裸伤。" },
+    { term: "六大乘区 & 稀释", en: "Multipliers & Dilution", desc: "总伤 = 基础区 × 双暴/撕裂 × 增伤 × 防御/穿透 × 抗性 × 失衡易伤。同一乘区堆得越高，再加同类加成的边际收益越低（称为稀释）；而减防/减抗属于越堆收益越高的「反稀释」区。" },
+    { term: "寻优 / 一键优盘", en: "Optimizer / Auto Discs", desc: "在给定有效词条预算下，自动枚举全队 3 人的 4件套 + 2件套 + [4][5][6]号主词条 + 1词条精度副词条，且自动避开同名辅助光环撞车。" },
+    { term: "限定金 / 0+1 / M6R5", en: "Limited Gold Pulls", desc: "限定金 = 队伍中限定 S 级角色（含影画）与限定 S 级音擎的抽取总数。0+1 表示 0 影（M0 本体）+ 1 精专属音擎（R1）；M6R5 表示满影画 6 影 + 满精炼 5 精。" },
+    { term: "光环撞车", en: "Aura Clash", desc: "两名队友同时装备同名全队增益 4 件套（如两套月光骑士或两套静听嘉音）时，套装全队 Buff 不会叠加，造成浪费。" },
+    { term: "转模", en: "Stat Conversion", desc: "辅助角色按自身某项面板（如攻击、生命、回能、暴击）按比例转化为全队增益的机制，达到阈值即可吃满拐力。" },
+    { term: "喧响值", en: "Decibels", desc: "全队共享的大招能量槽（上限 3000），积满后即可释放终结技（大招）。" },
+    { term: "异常 / 紊乱", en: "Anomaly / Disorder", desc: "打满敌人属性异常积蓄条触发强击/感电/灼烧/碎冰/侵蚀等异常伤害；在已有异常持续期间触发另一种属性异常，将立刻引爆高额「紊乱」伤害（内置 3.0s 冷却）。" }
+  ];
+
+  return `
+    <div class="card">
+      <div class="sec-mini-title">绝区零配队与计算器常用术语速查表（新手必读）</div>
+      <div class="muted" style="font-size:12px;margin-bottom:12px;">不熟悉数值圈黑话也没关系——下面用通俗语言解释本工作台里出现的高频术语。</div>
+      <div class="wiki-glossary-grid">
+        ${entries
+          .map(
+            (e) => `
+          <div class="wiki-glossary-card">
+            <div class="wiki-glossary-head">
+              <strong>${escHtml(e.term)}</strong>
+              <span class="muted mono" style="font-size:11px;" data-no-i18n>${escHtml(e.en)}</span>
+            </div>
+            <div class="wiki-glossary-desc">${escHtml(e.desc)}</div>
+          </div>
+        `
+          )
+          .join("")}
+      </div>
+    </div>
+  `;
+}
+
 export function renderMechanicsWikiSection(): void {
   const wrap = document.getElementById("sec07WikiBody");
   if (!wrap) return;
@@ -632,6 +676,7 @@ export function renderMechanicsWikiSection(): void {
   if (view !== "wiki" && view !== "all") return;
 
   const tabs: Array<{ id: WikiTab; label: string }> = [
+    { id: "glossary", label: "新手术语速查表" },
     { id: "formulas", label: "伤害公式与异常系数" },
     { id: "agents", label: `全 ${SC_CHARS.length} 代理人帧数与底层表` },
     { id: "energy", label: "回能与喧响阈值计算器" },
@@ -639,17 +684,18 @@ export function renderMechanicsWikiSection(): void {
   ];
 
   let bodyHtml = "";
-  if (wikiState.tab === "formulas") bodyHtml = renderFormulasTab();
+  if (wikiState.tab === "glossary") bodyHtml = renderGlossaryTab();
+  else if (wikiState.tab === "formulas") bodyHtml = renderFormulasTab();
   else if (wikiState.tab === "agents") bodyHtml = renderAgentsTab();
   else if (wikiState.tab === "energy") bodyHtml = renderEnergyCalcTab();
   else bodyHtml = renderGearCodexTab();
 
   wrap.innerHTML = `
-    <div class="ws-tabs" style="margin-bottom:12px;">
+    <div class="ws-tabs" role="tablist" aria-label="机制百科分类" style="margin-bottom:12px;">
       ${tabs
         .map(
           (t) =>
-            `<button type="button" class="tab-btn ${wikiState.tab === t.id ? "active" : ""}" data-wiki-tab="${t.id}">${escHtml(t.label)}</button>`
+            `<button type="button" role="tab" aria-selected="${wikiState.tab === t.id}" class="tab-btn ${wikiState.tab === t.id ? "active" : ""}" data-wiki-tab="${t.id}">${escHtml(t.label)}</button>`
         )
         .join("")}
     </div>
@@ -657,7 +703,9 @@ export function renderMechanicsWikiSection(): void {
   `;
 
   bindWikiEvents(wrap);
-  localizeDOM(wrap, appStore.state.lang || "zh");
+  if (appStore.state.lang !== "zh") {
+    localizeDOM(wrap, appStore.state.lang || "zh");
+  }
 }
 
 function rerenderWikiBody(wrap: HTMLElement, anchorEl?: HTMLElement | null, anchorSelector?: string): void {
@@ -669,16 +717,21 @@ function rerenderWikiBody(wrap: HTMLElement, anchorEl?: HTMLElement | null, anch
   runWithPreservedScroll(
     () => {
       wrap.querySelectorAll<HTMLButtonElement>("[data-wiki-tab]").forEach((b) => {
-        b.classList.toggle("active", b.dataset.wikiTab === wikiState.tab);
+        const isSel = b.dataset.wikiTab === wikiState.tab;
+        b.classList.toggle("active", isSel);
+        b.setAttribute("aria-selected", isSel ? "true" : "false");
       });
       let bodyHtml = "";
-      if (wikiState.tab === "formulas") bodyHtml = renderFormulasTab();
+      if (wikiState.tab === "glossary") bodyHtml = renderGlossaryTab();
+      else if (wikiState.tab === "formulas") bodyHtml = renderFormulasTab();
       else if (wikiState.tab === "agents") bodyHtml = renderAgentsTab();
       else if (wikiState.tab === "energy") bodyHtml = renderEnergyCalcTab();
       else bodyHtml = renderGearCodexTab();
       bodyEl.innerHTML = bodyHtml;
       bindWikiBodyEvents(wrap, bodyEl);
-      localizeDOM(bodyEl, appStore.state.lang || "zh");
+      if (appStore.state.lang !== "zh") {
+        localizeDOM(bodyEl, appStore.state.lang || "zh");
+      }
     },
     { anchorEl, anchorSelector, lockEls: [bodyEl] }
   );

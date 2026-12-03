@@ -2587,13 +2587,24 @@ html.light .enka-agent-title {
   border: 3px solid #111;
   box-shadow: 10px 10px 0 rgba(0, 0, 0, 0.85);
 }
-.ws-head {
+.ws-head,
+.ws-header {
   background: var(--zzz-black);
   color: #fff;
   border-bottom: 4px solid var(--zzz-yellow);
 }
-.ws-head .btn { background: #1d1d1d; color: #f4f3ee; border-color: #333; }
-.ws-head .btn:hover { background: var(--zzz-yellow); color: #111; border-color: #111; }
+.ws-head .ws-sub,
+.ws-header .ws-sub {
+  color: rgba(255, 255, 255, 0.78);
+}
+.ws-head .btn,
+.ws-header .btn { background: #1d1d1d; color: #f4f3ee; border-color: #333; }
+.ws-head .btn:hover,
+.ws-header .btn:hover { background: var(--zzz-yellow); color: #111; border-color: #111; }
+.ws-head .btn-danger,
+.ws-header .btn-danger { background: #3b1319; color: #ffd4da; border-color: #6b222c; }
+.ws-head .btn-danger:hover,
+.ws-header .btn-danger:hover { background: var(--zzz-red); color: #fff; border-color: #111; }
 .ws-list-item { border-radius: 0; }
 .ws-list-item.active {
   background-image: var(--active-wash);
@@ -2880,3 +2891,60 @@ html.dark .anchor-opt.active:hover {
   color: rgba(17, 17, 17, 0.72);
 }
 .anchor-panel-foot { border-top-color: var(--frame-line); }
+
+/* --------------------------------------------------------------------------
+   ZZZ-Frame polish for UX components (Light & Dark aware)
+   -------------------------------------------------------------------------- */
+.onboard-card {
+  border-radius: 0;
+  border: 2px solid var(--frame-line);
+  box-shadow: 5px 5px 0 rgba(17, 17, 17, 0.22);
+}
+html.dark .onboard-card {
+  box-shadow: 5px 5px 0 #000;
+}
+.onboard-step {
+  border-radius: 0;
+}
+.env-quick-chip {
+  border-radius: 0;
+  border: 2px solid var(--frame-line);
+  background: var(--card);
+}
+.env-quick-chip:hover {
+  background: var(--zzz-yellow);
+  color: #111;
+  border-color: #111;
+}
+.env-quick-chip:hover .env-quick-k {
+  color: #111;
+}
+.slot-tune-drawer,
+.tl-dirty-banner,
+.wiki-glossary-card,
+.studio-confirm-details,
+.studio-prompt-input {
+  border-radius: 0;
+}
+.studio-confirm-dialog {
+  border-radius: 0;
+  border: 3px solid #111;
+  box-shadow: 8px 8px 0 rgba(0, 0, 0, 0.75);
+}
+.dropdown-lang-btns .lang-btn {
+  border-radius: 0;
+  border: 1.5px solid var(--frame-line);
+  background: var(--well);
+  color: var(--foreground);
+}
+.dropdown-lang-btns .lang-btn.active {
+  background: var(--zzz-yellow);
+  border-color: #111;
+  color: #111;
+  font-weight: 800;
+}
+.snap-title-txt,
+.snap-sub-row {
+  font-size: 11px;
+}
+

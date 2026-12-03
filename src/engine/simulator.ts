@@ -34,12 +34,19 @@ import type { GlobalDiscOptResult, GlobalDiscOptSlotDiff } from "../types";
 // Weapon Effects (Built-in + Full Custom Override/Additive Support)
 // ============================================================================
 
+function safeFiniteNum(v: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
 export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = null) {
   const allowCross = !!(slotCfg && slotCfg.allowCrossWep);
   const cross = (w.wt !== ch.wt) && !allowCross;
-  const rClamped = Math.max(1, Math.min(5, Number(refLevel) || 1));
-  const wepLvMult = slotCfg?.wepLv ? calcBaseStatLvMult(slotCfg.wepLv) : 1.0;
-  const passiveUptime = slotCfg?.wepUptime !== undefined ? Math.max(0, Math.min(1.0, Number(slotCfg.wepUptime))) : 1.0;
+  const rClamped = Math.round(safeFiniteNum(refLevel, 1, 5, 1));
+  const safeWepLv = safeFiniteNum(slotCfg?.wepLv, 1, 60, 60);
+  const wepLvMult = safeWepLv !== 60 ? calcBaseStatLvMult(safeWepLv) : 1.0;
+  const passiveUptime = safeFiniteNum(slotCfg?.wepUptime, 0, 1.0, 1.0);
   const scale = (w.r === "S" ? (1.0 + (rClamped - 1) * 0.15) : (0.625 + (rClamped - 1) * (0.375 / 4)));
 
   const eff = {
@@ -444,10 +451,11 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
   eff.dmg_anom += mods.dmg_anom; eff.dmg_disorder += mods.dmg_disorder; eff.dmg_abloom += mods.dmg_abloom; eff.dmg_vortex += mods.dmg_vortex;
   eff.def_ign += mods.def_ign; eff.res_ign += mods.res_ign; eff.buildup += mods.buildup; eff.daze_pct += mods.daze_pct;
 
-  const coreIdx = slotCfg?.coreLv !== undefined ? Math.max(0, Math.min(6, Math.round(Number(slotCfg.coreLv)))) : 6;
+  const coreIdx = Math.round(safeFiniteNum(slotCfg?.coreLv, 0, 6, 6));
   const coreStatScale = CORE_STAT_SCALE[coreIdx];
   const coreBuffScale = CORE_BUFF_SCALE[coreIdx];
-  const lvStatScale = calcBaseStatLvMult(slotCfg?.agentLv ?? 60);
+  const safeAgentLv = safeFiniteNum(slotCfg?.agentLv, 1, 60, 60);
+  const lvStatScale = calcBaseStatLvMult(safeAgentLv);
 
   const buildMode = slotCfg?.buildMode || "auto";
   const potOn = slotCfg?.potOverride === "on" ? true : (slotCfg?.potOverride === "off" ? false : (ctx.potAwakening !== false));
@@ -1168,26 +1176,29 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   const totalPen = Math.min(1.0, init_pen + tb.pen);
   const baseShred = tb.def_shred + (stage.def_shred || 0) + (prof.self_def_ign || 0) * coreBuffScale + cissia_def_ign + asDefIgn + eff.def_ign + (f4.def_ign || 0);
 
-  const defLvFactor = calcDefLevelFactor(slotCfg?.agentLv ?? 60);
-  const anomLvMult = calcAnomLevelMult(slotCfg?.agentLv ?? 60);
-  const miasmaMult = env.miasmaFactor !== undefined ? Math.max(0.2, Math.min(1.0, Number(env.miasmaFactor))) : 1.0;
+  const safeDmgAgentLv = safeFiniteNum(slotCfg?.agentLv, 1, 60, 60);
+  const safeEnemyDef = safeFiniteNum(env.enemyDef, 50, 4000, 953);
+  const defLvFactor = calcDefLevelFactor(safeDmgAgentLv);
+  const anomLvMult = calcAnomLevelMult(safeDmgAgentLv);
+  const miasmaMult = safeFiniteNum(env.miasmaFactor, 0.2, 1.0, 1.0);
 
   const calcDefMult = (extraShred = 0) => {
     const shred = Math.min(1.0, baseShred + extraShred);
-    const effDef = Math.max(0, (env.enemyDef ?? 953) * (1 - shred) * (1 - totalPen) - s_pen_flat);
+    const effDef = Math.max(0, safeEnemyDef * (1 - shred) * (1 - totalPen) - s_pen_flat);
     return defLvFactor / (defLvFactor + effDef);
   };
 
   // Independent per-element enemy resistance!
   const enemyElemRes = (env.elemResMap && env.elemResMap[ch.eb] !== undefined)
-    ? Number(env.elemResMap[ch.eb])
-    : (env.enemyRes ?? 0);
+    ? safeFiniteNum(env.elemResMap[ch.eb], -0.6, 0.8, 0)
+    : safeFiniteNum(env.enemyRes, -0.6, 0.8, 0);
   const totalResIgn = (prof.self_res_ign || 0) * coreBuffScale + aa_res_ign + eff.res_ign + tb.res_shred + (stage.res_shred || 0);
   const calcResMult = (extraResIgn = 0) => Math.max(0.2, 1.0 - enemyElemRes + totalResIgn + extraResIgn);
 
+  const safeStunMultBase = safeFiniteNum(env.stunMultBase, 1.0, 3.0, 1.5);
   const inStunVal = prof.veil_vuln
     ? (mods.stun_mult_override || 2.05) + tb.stun_mult_alltime + tb.stun_mult + (stage.stun_mult || 0)
-    : (env.stunMultBase ?? 1.50) + (prof.self_stun_mult_add || 0) + tb.stun_mult + tb.stun_mult_alltime + (stage.stun_mult || 0);
+    : safeStunMultBase + (prof.self_stun_mult_add || 0) + tb.stun_mult + tb.stun_mult_alltime + (stage.stun_mult || 0);
   const outStunVal = prof.veil_vuln
     ? (mods.stun_mult_override || 2.05) + tb.stun_mult_alltime
     : 1.0 + tb.stun_mult_alltime;
@@ -1668,6 +1679,87 @@ function optimizeSheetSubstatAlloc(m: any, d4: string, d5: string, d6: string, m
  * Pass-2 exact 1-roll marginal hill-climbing + pairwise local swap optimizer.
  * Solves optimal substat distribution to 1-roll precision without crit overflow or wasted rolls.
  */
+const SUB_OPT_CACHE = new Map<
+  string,
+  { chRef: any; wRef: any; fourPcRef: any; twoPcRef: any; res: any }
+>();
+const SUB_OPT_CACHE_MAX = 180;
+
+function buildSubOptCacheKey(
+  m: any,
+  d4: string,
+  d5: string,
+  d6: string,
+  b: number,
+  cap: number,
+  tb: any,
+  env: any,
+  ctx: any,
+  memberIdx: number,
+  rotWeight: number,
+  activeMembers: any[],
+  estTeamRef: number
+): string {
+  const cfg = m.cfg || {};
+  const qs = ctx?.qaSwap || {};
+  const ac = ctx?.anomCtx || {};
+  return JSON.stringify([
+    m.ch.id,
+    m.m,
+    m.w?.id || "",
+    m.ref,
+    m.fourPc || "",
+    m.twoPc || "",
+    d4,
+    d5,
+    d6,
+    b,
+    cap,
+    m.aa?.active ? 1 : 0,
+    memberIdx,
+    Math.round(rotWeight * 1e6),
+    estTeamRef,
+    Math.round((m.baseBuffUtil || 0) * 1e6),
+    cfg.agentLv ?? 60,
+    cfg.wepLv ?? 60,
+    cfg.skillLv ?? 12,
+    cfg.coreLv ?? 6,
+    cfg.mvMult ?? 1,
+    cfg.uptime ?? 1,
+    cfg.fourPcUptime ?? 1,
+    cfg.wepUptime ?? 1,
+    cfg.fourPcStacks ?? 1,
+    cfg.wepStacks ?? 1,
+    cfg.useCustomShares ? cfg.customShares : null,
+    cfg.slotExtra || null,
+    tb,
+    env.enemyDef,
+    env.elemResMap?.[m.ch.eb] ?? 0,
+    env.stunMultBase,
+    env.dazeThreshold,
+    env.stunDurationBase,
+    env.anomThresholdScale,
+    env.disorderSec,
+    env.miasmaFactor ?? 1,
+    env.highAggro ? 1 : 0,
+    env.potAwakening !== false ? 1 : 0,
+    env.er2pcCountsInit !== false ? 1 : 0,
+    env.stunPhysicsMode || "physics",
+    env.stageBuffs || null,
+    qs.cycleSec ?? 0,
+    qs.stunShare ?? 0,
+    qs.liveStunCov ?? 0,
+    qs.nicoleCov ?? 0,
+    qs.rinaCov ?? 0,
+    qs.hormoneCov ?? 0,
+    qs.slotStunCov?.[memberIdx] ?? 0,
+    ac.totalDisorderMult ?? 0,
+    ac.frostbiteUptime ?? 0,
+    ac.icefireUptime ?? 0,
+    activeMembers.map((x) => `${x.ch.id}:${x.m}:${x.fourPc}`).join(",")
+  ]);
+}
+
 export function optimizeSubstatAllocForDisc(
   m: any,
   d4: string,
@@ -1683,6 +1775,14 @@ export function optimizeSubstatAllocForDisc(
 ) {
   const b = Math.max(0, Math.min(45, Math.round(m.rolls ?? 28)));
   const cap = Math.max(4, Math.min(36, Math.round(m.subCap || 18)));
+  const cacheKey = buildSubOptCacheKey(m, d4, d5, d6, b, cap, tb, env, ctx, memberIdx, rotWeight, activeMembers, estTeamRef);
+  const fourPcRef = DISC_SETS[m.fourPc];
+  const twoPcRef = DISC_SETS[m.twoPc];
+  const hit = SUB_OPT_CACHE.get(cacheKey);
+  if (hit && hit.chRef === m.ch && hit.wRef === m.w && hit.fourPcRef === fourPcRef && hit.twoPcRef === twoPcRef) {
+    return hit.res;
+  }
+
   const keys = getCandidateSubKeys(m.ch);
 
   const scoreAlloc = (sub: Record<string, number>) => {
@@ -1770,6 +1870,11 @@ export function optimizeSubstatAllocForDisc(
     }
   }
 
+  if (SUB_OPT_CACHE.size >= SUB_OPT_CACHE_MAX) {
+    const firstKey = SUB_OPT_CACHE.keys().next().value;
+    if (firstKey !== undefined) SUB_OPT_CACHE.delete(firstKey);
+  }
+  SUB_OPT_CACHE.set(cacheKey, { chRef: m.ch, wRef: m.w, fourPcRef, twoPcRef, res: best });
   return best;
 }
 
@@ -2082,7 +2187,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     hasAtkOrRup, teamHasVeil, mateHasVeil, teamHasPhoenix, teamHasJane,
     velinaVortexOk, teamHasContam, canDisorder, anomDurBonus, barDurExt, hasNangongPol,
     effStunShare, freedomBluesElems, teamDazeBuff: bangboo?.dazeBonus || 0,
-    slotMvMult: Object.fromEntries(activeMembers.map(m => [m.ch.id, m.cfg.mvMult ?? 1.0])),
+    slotMvMult: Object.fromEntries(activeMembers.map(m => [m.ch.id, safeFiniteNum(m.cfg.mvMult, 0.2, 3.0, 1.0)])),
     potAwakening: env.potAwakening !== false,
     er2pcCountsInit: env.er2pcCountsInit !== false,
     anomCtx: null
@@ -2385,8 +2490,9 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
   });
 
   // Bangboo direct chain/active damage contribution (scaled accurately relative to squad output)
+  const safeTeamEnemyDef = safeFiniteNum(env.enemyDef, 50, 4000, 953);
   const bangbooDmg = (env.includeBangbooDmg !== false && bangboo && bangboo.chainMv > 0)
-    ? bangboo.chainMv * 3.1 * (794.0 / (794.0 + env.enemyDef))
+    ? bangboo.chainMv * 3.1 * (794.0 / (794.0 + safeTeamEnemyDef))
     : 0;
 
   const baseWeightedSum = slotResults.reduce((acc, r) => acc + r.weightedDmg, 0) + bangbooDmg;

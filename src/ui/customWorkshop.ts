@@ -24,6 +24,7 @@ import { inspectWeaponPassiveMods } from "../engine/simulator";
 import { ARCHETYPE_LABELS, SAFETY_LABELS, getCharSwapProfile } from "../engine/swapTimeline";
 import { localizeDOM } from "../i18n";
 import { appStore, assignCharacterToSlot, triggerRefreshUI } from "./appState";
+import { attachFocusTrap, focusFirstIn, restoreFocusSafe, showStudioConfirm } from "./studioDialog";
 
 // --- MODULE: custom_workshop.js ---
 // ============================================================================
@@ -34,6 +35,7 @@ import { appStore, assignCharacterToSlot, triggerRefreshUI } from "./appState";
 
 const WORKSHOP_STATE = {
   open: false,
+  dirty: false,
   tab: "chars",        // "chars" | "weps" | "discSets" | "bangboos" | "presets"
   search: "",
   roleFilter: "ALL",
@@ -45,6 +47,15 @@ const WORKSHOP_STATE = {
   statusMsg: ""
 };
 
+let wsPrevFocus: HTMLElement | null = null;
+let wsDetachTrap: (() => void) | null = null;
+let wsActiveSaveTrigger: (() => void) | null = null;
+
+function setWorkshopDirty(dirty: boolean): void {
+  WORKSHOP_STATE.dirty = dirty;
+  const badge = document.getElementById("wsDirtyBadge");
+  if (badge) badge.hidden = !dirty;
+}
 
 function isBuiltInChar(id) {
   return DEFAULT_CHARS.some(c => c.id === id);
@@ -63,7 +74,12 @@ function isBuiltInStage(id) {
 }
 
 export function openCustomWorkshop(tab = "chars", targetId = null) {
+  const modal = document.getElementById("workshopModal");
+  if (!WORKSHOP_STATE.open && (!modal || modal.hidden)) {
+    wsPrevFocus = document.activeElement as HTMLElement | null;
+  }
   WORKSHOP_STATE.open = true;
+  WORKSHOP_STATE.dirty = false;
   if (tab) WORKSHOP_STATE.tab = tab;
   if (targetId) {
     if (tab === "chars" && CHAR_MAP[targetId]) WORKSHOP_STATE.selectedCharId = targetId;
@@ -73,13 +89,50 @@ export function openCustomWorkshop(tab = "chars", targetId = null) {
     else if (tab === "presets" && STAGE_BUFFS[targetId]) WORKSHOP_STATE.selectedStageId = targetId;
   }
   WORKSHOP_STATE.statusMsg = "";
-  renderCustomWorkshopModal();
+  renderCustomWorkshopModal(true);
 }
 
 export function closeCustomWorkshop() {
   WORKSHOP_STATE.open = false;
+  WORKSHOP_STATE.dirty = false;
+  wsActiveSaveTrigger = null;
+  if (wsDetachTrap) {
+    wsDetachTrap();
+    wsDetachTrap = null;
+  }
   const modal = document.getElementById("workshopModal");
   if (modal) modal.hidden = true;
+  restoreFocusSafe(wsPrevFocus);
+  wsPrevFocus = null;
+}
+
+async function guardWorkshopLeave(onProceed: () => void): Promise<void> {
+  if (!WORKSHOP_STATE.dirty) {
+    onProceed();
+    return;
+  }
+  const hasSaver = Boolean(wsActiveSaveTrigger);
+  const res = await showStudioConfirm({
+    title: "有未保存的工坊修改",
+    message: "当前编辑表单有未保存的更改，离开后这些修改将会丢失。",
+    confirmLabel: hasSaver ? "保存并离开" : "放弃修改并离开",
+    secondaryLabel: hasSaver ? "放弃修改" : undefined,
+    cancelLabel: "继续编辑",
+    danger: !hasSaver
+  });
+  if (res === "cancel") return;
+  if (res === "confirm" && hasSaver && wsActiveSaveTrigger) {
+    wsActiveSaveTrigger();
+    WORKSHOP_STATE.dirty = false;
+    onProceed();
+    return;
+  }
+  WORKSHOP_STATE.dirty = false;
+  onProceed();
+}
+
+export function requestCloseCustomWorkshop(): void {
+  void guardWorkshopLeave(() => closeCustomWorkshop());
 }
 
 function flashWorkshopMsg(msg) {
@@ -92,11 +145,12 @@ function flashWorkshopMsg(msg) {
 }
 
 function applyCustomDBChanges(msg) {
+  WORKSHOP_STATE.dirty = false;
   saveCustomDBToStorage();
   rebuildDataMaps();
   triggerRefreshUI();
   flashWorkshopMsg(msg);
-  renderCustomWorkshopModal();
+  renderCustomWorkshopModal(false);
 }
 
 function createBlankCharTemplate(baseChar = null) {
@@ -260,9 +314,13 @@ function createBlankWepTemplate(baseWep = null) {
 
 let lastWorkshopScrollKey = "";
 
-export function renderCustomWorkshopModal() {
+export function renderCustomWorkshopModal(focusInitial = false) {
   const modal = document.getElementById("workshopModal");
   if (!modal) return;
+  if (wsDetachTrap) {
+    wsDetachTrap();
+    wsDetachTrap = null;
+  }
   modal.hidden = !WORKSHOP_STATE.open;
   if (!WORKSHOP_STATE.open) {
     lastWorkshopScrollKey = "";
@@ -277,6 +335,7 @@ export function renderCustomWorkshopModal() {
   const sameItem = lastWorkshopScrollKey === curScrollKey;
   const sameTab = lastWorkshopScrollKey.startsWith(`${WORKSHOP_STATE.tab}:`);
   lastWorkshopScrollKey = curScrollKey;
+  WORKSHOP_STATE.dirty = false;
 
   const modCharCount = Object.keys(customDB.chars || {}).length;
   const modWepCount = Object.keys(customDB.weps || {}).length;
@@ -302,21 +361,25 @@ export function renderCustomWorkshopModal() {
   modal.innerHTML = `
     <div class="ws-backdrop" data-ws-close="1"></div>
     <div class="ws-dialog" role="dialog" aria-modal="true" aria-labelledby="wsDialogTitle">
-      <div class="ws-header">
-        <div>
-          <h2 id="wsDialogTitle" class="ws-title">全量自定义数据工坊 (Custom Data Studio)</h2>
-          <p class="ws-sub">所有内置角色/音擎/驱动盘/邦布/天气的底层公式参数均可直接检视、覆写或克隆新建，修改自动持久化至本地浏览器并支持一键导出JSON数据包。</p>
+      <div class="ws-head ws-header">
+        <div class="ws-header-copy">
+          <div class="row" style="gap:8px;align-items:center;">
+            <h2 id="wsDialogTitle" class="ws-title">全量自定义数据工坊 (Custom Data Studio)</h2>
+            <span id="wsDirtyBadge" class="badge b-warn" hidden>● 未保存修改</span>
+          </div>
+          <p class="ws-sub">所有内置角色/音擎/驱动盘/邦布/天气的底层公式参数均可检视、覆写或克隆新建；修改表单后请点击「保存」按钮持久化至本地浏览器，并支持导出 JSON 数据包。</p>
         </div>
-        <div class="row" style="gap:6px;">
-          <button class="btn" id="wsExportPackBtn" title="仅导出自定义修改包">导出自定义包</button>
-          <button class="btn" id="wsImportPackBtn" title="导入自定义JSON包">导入自定义包</button>
-          <button class="btn btn-danger" id="wsResetAllCustomBtn" title="清空所有自定义修改恢复出厂">清空全部自定义</button>
-          <button class="btn btn-primary" data-ws-close="1">完成并返回计算器</button>
+        <div class="row ws-header-actions" style="gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" id="wsExportPackBtn" title="仅导出自定义修改包">导出自定义包</button>
+          <button type="button" class="btn btn-sm" id="wsImportPackBtn" title="导入自定义JSON包">导入自定义包</button>
+          <button type="button" class="btn btn-sm btn-danger" id="wsResetAllCustomBtn" title="清空所有自定义修改恢复出厂">清空全部自定义</button>
+          <button type="button" class="btn btn-sm btn-primary" data-ws-close="1">完成并返回</button>
+          <button type="button" class="btn btn-sm ws-close-x" data-ws-close="1" aria-label="关闭自定义工坊" title="关闭自定义工坊 (Esc)">×</button>
         </div>
       </div>
 
-      <div class="ws-tabs">
-        ${tabs.map(t => `<button class="tab-btn ${WORKSHOP_STATE.tab === t.id ? "active" : ""}" data-ws-tab="${t.id}">${escHtml(t.label)}</button>`).join("")}
+      <div class="ws-tabs ws-nav" role="tablist" aria-label="工坊数据分类">
+        ${tabs.map(t => `<button type="button" role="tab" aria-selected="${WORKSHOP_STATE.tab === t.id}" class="tab-btn ${WORKSHOP_STATE.tab === t.id ? "active" : ""}" data-ws-tab="${t.id}">${escHtml(t.label)}</button>`).join("")}
       </div>
 
       <div id="wsStatusBanner" class="ws-status" ${WORKSHOP_STATE.statusMsg ? "" : "hidden"}>${escHtml(WORKSHOP_STATE.statusMsg)}</div>
@@ -328,7 +391,17 @@ export function renderCustomWorkshopModal() {
   `;
 
   bindWorkshopEvents(modal);
-  localizeDOM(modal, appStore.state.lang || "zh");
+  if (appStore.state.lang !== "zh") {
+    localizeDOM(modal, appStore.state.lang || "zh");
+  }
+
+  const dialogEl = modal.querySelector<HTMLElement>(".ws-dialog");
+  if (dialogEl) {
+    wsDetachTrap = attachFocusTrap(dialogEl);
+    if (focusInitial) {
+      focusFirstIn(dialogEl, ".ws-close-x");
+    }
+  }
 
   if (sameTab) {
     const nextList = modal.querySelector<HTMLElement>(".ws-item-list");
@@ -1240,14 +1313,51 @@ function readCharForm(origChar) {
 }
 
 function bindWorkshopEvents(modal: HTMLElement) {
+  // Track unsaved edits inside the active editor form
+  const editorEl = modal.querySelector<HTMLElement>(".ws-editor") || modal.querySelector<HTMLElement>(".ws-content");
+  if (editorEl) {
+    const markDirty = (ev: Event) => {
+      const t = ev.target as HTMLElement | null;
+      if (!t) return;
+      if (t.id === "wsSearchInput" || t.id === "wsStagePickSelect") return;
+      if (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA") {
+        setWorkshopDirty(true);
+      }
+    };
+    editorEl.addEventListener("input", markDirty);
+    editorEl.addEventListener("change", markDirty);
+  }
+
+  // Register active save trigger for the "Save & Leave" dialog option
+  const saveIdByTab: Record<string, string> = {
+    chars: "wsSaveCharBtn",
+    weps: "wsSaveWepBtn",
+    discSets: "wsSaveSetBtn",
+    bangboos: "wsSaveBbBtn",
+    presets: "wsSaveStageBtn"
+  };
+  const activeSaveId = saveIdByTab[WORKSHOP_STATE.tab];
+  wsActiveSaveTrigger =
+    activeSaveId && document.getElementById(activeSaveId)
+      ? () => {
+          document.getElementById(activeSaveId)?.click();
+        }
+      : null;
+
   modal.querySelectorAll<HTMLElement>("[data-ws-close]").forEach(el => {
-    el.addEventListener("click", closeCustomWorkshop);
+    el.addEventListener("click", () => {
+      requestCloseCustomWorkshop();
+    });
   });
   modal.querySelectorAll<HTMLElement>("[data-ws-tab]").forEach(btn => {
     btn.addEventListener("click", () => {
-      WORKSHOP_STATE.tab = btn.dataset.wsTab;
-      WORKSHOP_STATE.statusMsg = "";
-      renderCustomWorkshopModal();
+      const nextTab = btn.dataset.wsTab;
+      if (!nextTab || nextTab === WORKSHOP_STATE.tab) return;
+      void guardWorkshopLeave(() => {
+        WORKSHOP_STATE.tab = nextTab;
+        WORKSHOP_STATE.statusMsg = "";
+        renderCustomWorkshopModal(false);
+      });
     });
   });
 
@@ -1255,7 +1365,7 @@ function bindWorkshopEvents(modal: HTMLElement) {
   if (searchIn) {
     searchIn.addEventListener("input", (e: any) => {
       WORKSHOP_STATE.search = e.target.value;
-      renderCustomWorkshopModal();
+      renderCustomWorkshopModal(false);
       const ni = document.getElementById("wsSearchInput") as HTMLInputElement | null;
       if (ni) {
         ni.focus({ preventScroll: true });
@@ -1266,16 +1376,16 @@ function bindWorkshopEvents(modal: HTMLElement) {
   modal.querySelectorAll<HTMLElement>("[data-ws-rf]").forEach(btn => {
     btn.addEventListener("click", () => {
       WORKSHOP_STATE.roleFilter = btn.dataset.wsRf;
-      renderCustomWorkshopModal();
+      renderCustomWorkshopModal(false);
     });
   });
 
   // Export / Import / Reset Custom Pack
   document.getElementById("wsExportPackBtn")?.addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify({ type: "zzz_v33_custom_pack", exportedAt: new Date().toISOString(), customDB }, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ type: "zzz_v34_custom_pack", exportedAt: new Date().toISOString(), customDB }, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "zzz_v33_custom_data_pack.json";
+    a.download = "zzz_v34_custom_data_pack.json";
     a.click();
     URL.revokeObjectURL(a.href);
     flashWorkshopMsg("已导出自定义数据包 JSON 文件。");
@@ -1309,7 +1419,15 @@ function bindWorkshopEvents(modal: HTMLElement) {
     inp.click();
   });
 
-  document.getElementById("wsResetAllCustomBtn")?.addEventListener("click", () => {
+  document.getElementById("wsResetAllCustomBtn")?.addEventListener("click", async () => {
+    const ans = await showStudioConfirm({
+      title: "清空全部自定义数据",
+      message: "确定要清空所有自定义角色、音擎、驱动盘、邦布、天气与自建配队，恢复官方 v3.4 默认数据库吗？建议先点击「导出自定义包」备份。",
+      confirmLabel: "确认清空",
+      cancelLabel: "取消",
+      danger: true
+    });
+    if (ans !== "confirm") return;
     customDB.chars = {};
     customDB.deletedChars = [];
     customDB.weps = {};
@@ -1323,9 +1441,13 @@ function bindWorkshopEvents(modal: HTMLElement) {
   // Character Tab Actions
   modal.querySelectorAll<HTMLElement>("[data-ws-pick-char]").forEach(btn => {
     btn.addEventListener("click", () => {
-      WORKSHOP_STATE.selectedCharId = btn.dataset.wsPickChar;
-      WORKSHOP_STATE.statusMsg = "";
-      renderCustomWorkshopModal();
+      const nextId = btn.dataset.wsPickChar;
+      if (!nextId || nextId === WORKSHOP_STATE.selectedCharId) return;
+      void guardWorkshopLeave(() => {
+        WORKSHOP_STATE.selectedCharId = nextId;
+        WORKSHOP_STATE.statusMsg = "";
+        renderCustomWorkshopModal(false);
+      });
     });
   });
 
@@ -1353,13 +1475,31 @@ function bindWorkshopEvents(modal: HTMLElement) {
     applyCustomDBChanges(`角色【${updated.n}】自定义参数已保存并实时重算！`);
   });
 
-  document.getElementById("wsRevertCharBtn")?.addEventListener("click", () => {
+  document.getElementById("wsRevertCharBtn")?.addEventListener("click", async () => {
+    const cur = CHAR_MAP[WORKSHOP_STATE.selectedCharId];
+    const ans = await showStudioConfirm({
+      title: "恢复角色官方默认",
+      message: `确定要撤销对【${cur?.n || WORKSHOP_STATE.selectedCharId}】的所有自定义修改并恢复官方默认参数吗？`,
+      confirmLabel: "恢复默认",
+      cancelLabel: "取消",
+      danger: true
+    });
+    if (ans !== "confirm") return;
     delete customDB.chars[WORKSHOP_STATE.selectedCharId];
     applyCustomDBChanges("已将该角色恢复为官方默认参数。");
   });
 
-  document.getElementById("wsDeleteCharBtn")?.addEventListener("click", () => {
+  document.getElementById("wsDeleteCharBtn")?.addEventListener("click", async () => {
     const id = WORKSHOP_STATE.selectedCharId;
+    const cur = CHAR_MAP[id];
+    const ans = await showStudioConfirm({
+      title: "删除自定义角色",
+      message: `确定要永久删除自定义角色【${cur?.n || id}】吗？`,
+      confirmLabel: "确认删除",
+      cancelLabel: "取消",
+      danger: true
+    });
+    if (ans !== "confirm") return;
     delete customDB.chars[id];
     WORKSHOP_STATE.selectedCharId = DEFAULT_CHARS[0].id;
     applyCustomDBChanges("已删除该自定义角色。");
@@ -1370,6 +1510,7 @@ function bindWorkshopEvents(modal: HTMLElement) {
     if (!cur) return;
     const updated = readCharForm(cur);
     customDB.chars[updated.id] = updated;
+    WORKSHOP_STATE.dirty = false;
     saveCustomDBToStorage();
     rebuildDataMaps();
     assignCharacterToSlot(0, updated.id);
@@ -1379,9 +1520,13 @@ function bindWorkshopEvents(modal: HTMLElement) {
   // Weapon Tab Actions
   modal.querySelectorAll<HTMLElement>("[data-ws-pick-wep]").forEach(btn => {
     btn.addEventListener("click", () => {
-      WORKSHOP_STATE.selectedWepId = btn.dataset.wsPickWep;
-      WORKSHOP_STATE.statusMsg = "";
-      renderCustomWorkshopModal();
+      const nextId = btn.dataset.wsPickWep;
+      if (!nextId || nextId === WORKSHOP_STATE.selectedWepId) return;
+      void guardWorkshopLeave(() => {
+        WORKSHOP_STATE.selectedWepId = nextId;
+        WORKSHOP_STATE.statusMsg = "";
+        renderCustomWorkshopModal(false);
+      });
     });
   });
 
@@ -1445,7 +1590,15 @@ function bindWorkshopEvents(modal: HTMLElement) {
     applyCustomDBChanges(`音擎【${updated.n}】修改已保存并全局生效。`);
   });
 
-  document.getElementById("wsRevertWepBtn")?.addEventListener("click", () => {
+  document.getElementById("wsRevertWepBtn")?.addEventListener("click", async () => {
+    const ans = await showStudioConfirm({
+      title: "恢复音擎默认参数",
+      message: "确定要撤销该音擎的自定义修改并恢复官方默认参数吗？",
+      confirmLabel: "恢复默认",
+      cancelLabel: "取消",
+      danger: true
+    });
+    if (ans !== "confirm") return;
     delete customDB.weps[WORKSHOP_STATE.selectedWepId];
     applyCustomDBChanges("已将该音擎恢复官方默认参数。");
   });
@@ -1453,9 +1606,13 @@ function bindWorkshopEvents(modal: HTMLElement) {
   // Drive Set Tab Actions
   modal.querySelectorAll<HTMLElement>("[data-ws-pick-set]").forEach(btn => {
     btn.addEventListener("click", () => {
-      WORKSHOP_STATE.selectedSetId = btn.dataset.wsPickSet;
-      WORKSHOP_STATE.statusMsg = "";
-      renderCustomWorkshopModal();
+      const nextId = btn.dataset.wsPickSet;
+      if (!nextId || nextId === WORKSHOP_STATE.selectedSetId) return;
+      void guardWorkshopLeave(() => {
+        WORKSHOP_STATE.selectedSetId = nextId;
+        WORKSHOP_STATE.statusMsg = "";
+        renderCustomWorkshopModal(false);
+      });
     });
   });
 
@@ -1502,7 +1659,15 @@ function bindWorkshopEvents(modal: HTMLElement) {
     applyCustomDBChanges(`驱动盘套装【${next.name}】修改已保存。`);
   });
 
-  document.getElementById("wsRevertSetBtn")?.addEventListener("click", () => {
+  document.getElementById("wsRevertSetBtn")?.addEventListener("click", async () => {
+    const ans = await showStudioConfirm({
+      title: "恢复驱动盘套装默认",
+      message: "确定要撤销该驱动盘套装的自定义修改吗？",
+      confirmLabel: "恢复默认",
+      cancelLabel: "取消",
+      danger: true
+    });
+    if (ans !== "confirm") return;
     delete customDB.discSets[WORKSHOP_STATE.selectedSetId];
     applyCustomDBChanges("已恢复套装官方默认属性。");
   });
@@ -1510,9 +1675,13 @@ function bindWorkshopEvents(modal: HTMLElement) {
   // Bangboo Tab Actions
   modal.querySelectorAll<HTMLElement>("[data-ws-pick-bb]").forEach(btn => {
     btn.addEventListener("click", () => {
-      WORKSHOP_STATE.selectedBangbooId = btn.dataset.wsPickBb;
-      WORKSHOP_STATE.statusMsg = "";
-      renderCustomWorkshopModal();
+      const nextId = btn.dataset.wsPickBb;
+      if (!nextId || nextId === WORKSHOP_STATE.selectedBangbooId) return;
+      void guardWorkshopLeave(() => {
+        WORKSHOP_STATE.selectedBangbooId = nextId;
+        WORKSHOP_STATE.statusMsg = "";
+        renderCustomWorkshopModal(false);
+      });
     });
   });
 
@@ -1558,7 +1727,15 @@ function bindWorkshopEvents(modal: HTMLElement) {
     applyCustomDBChanges(`邦布【${next.n}】配置已保存。`);
   });
 
-  document.getElementById("wsRevertBbBtn")?.addEventListener("click", () => {
+  document.getElementById("wsRevertBbBtn")?.addEventListener("click", async () => {
+    const ans = await showStudioConfirm({
+      title: "恢复邦布默认配置",
+      message: "确定要撤销该邦布的自定义修改吗？",
+      confirmLabel: "恢复默认",
+      cancelLabel: "取消",
+      danger: true
+    });
+    if (ans !== "confirm") return;
     delete customDB.bangboos[WORKSHOP_STATE.selectedBangbooId];
     applyCustomDBChanges("已恢复邦布默认配置。");
   });
@@ -1590,16 +1767,28 @@ function bindWorkshopEvents(modal: HTMLElement) {
   });
 
   modal.querySelectorAll<HTMLElement>("[data-ws-del-preset]").forEach(btn => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       const idx = Number(btn.dataset.wsDelPreset);
+      const target = customDB.presetTeams[idx];
+      const ans = await showStudioConfirm({
+        title: "删除自定义预设队",
+        message: `确定要删除自建配队【${target?.name || idx}】吗？`,
+        confirmLabel: "删除",
+        cancelLabel: "取消",
+        danger: true
+      });
+      if (ans !== "confirm") return;
       customDB.presetTeams.splice(idx, 1);
       applyCustomDBChanges("已删除该自定义预设队。");
     });
   });
 
   document.getElementById("wsStagePickSelect")?.addEventListener("change", (e: any) => {
-    WORKSHOP_STATE.selectedStageId = e.target.value;
-    renderCustomWorkshopModal();
+    const nextStageId = e.target.value;
+    void guardWorkshopLeave(() => {
+      WORKSHOP_STATE.selectedStageId = nextStageId;
+      renderCustomWorkshopModal(false);
+    });
   });
 
   document.getElementById("wsNewStageBtn")?.addEventListener("click", () => {
@@ -1628,7 +1817,15 @@ function bindWorkshopEvents(modal: HTMLElement) {
     applyCustomDBChanges("深渊天气词条已保存。");
   });
 
-  document.getElementById("wsRevertStageBtn")?.addEventListener("click", () => {
+  document.getElementById("wsRevertStageBtn")?.addEventListener("click", async () => {
+    const ans = await showStudioConfirm({
+      title: "恢复默认深渊天气",
+      message: "确定要撤销该深渊天气的自定义修改吗？",
+      confirmLabel: "恢复默认",
+      cancelLabel: "取消",
+      danger: true
+    });
+    if (ans !== "confirm") return;
     delete customDB.stageBuffs[WORKSHOP_STATE.selectedStageId];
     applyCustomDBChanges("已恢复官方默认深渊天气。");
   });
