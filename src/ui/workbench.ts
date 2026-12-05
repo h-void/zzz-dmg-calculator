@@ -3478,7 +3478,11 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
   const se = sl.slotExtra || {};
   const hasVaultRec = Boolean(enkaVault.agents[ch.id]);
 
-  // Smart 4-cell live combat telemetry per specialty
+  // Smart 4-cell live combat telemetry per specialty (includes self, W-Engine, 4pc, teammate & stage buffs)
+  const fmtCombatCr = (v: number) => {
+    const p = (v || 0) * 100;
+    return Math.abs(p - Math.round(p)) < 0.05 ? String(Math.round(p)) : p.toFixed(1);
+  };
   const stat1Label = ch.wt === "Rupture" ? "局内贯穿" : ch.wt === "Armorer" ? "局内防御" : "局内攻击";
   const stat1Val =
     ch.wt === "Rupture" || ch.wt === "Armorer"
@@ -3488,7 +3492,46 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
   const stat2Val =
     ch.wt === "Anomaly"
       ? `${Math.round(bd?.c_ap || st?.init_ap || 0)} / ${Math.round((st?.init_am || 0) + (st?.eff?.c_am_flat || 0))}`
-      : `${((bd?.c_cr || 0) * 100).toFixed(0)}/${((bd?.c_cd || 0) * 100).toFixed(0)}%`;
+      : `${fmtCombatCr(bd?.c_cr || 0)}/${((bd?.c_cd || 0) * 100).toFixed(0)}%`;
+
+  const baseL = bd?.ledger?.base;
+  const critL = bd?.ledger?.crit;
+  const stat1Parts: string[] = [];
+  if (baseL) {
+    stat1Parts.push(`局外 ${fmtNum(baseL.outCombatVal)}`);
+    if (Math.abs(baseL.selfPct || 0) > 1e-4) stat1Parts.push(`自身 ${(baseL.selfPct * 100).toFixed(1)}%`);
+    if (Math.abs(baseL.setPct || 0) > 1e-4) stat1Parts.push(`4件套 ${(baseL.setPct * 100).toFixed(1)}%`);
+    if (Math.abs(baseL.wepPct || 0) > 1e-4) stat1Parts.push(`音擎 ${(baseL.wepPct * 100).toFixed(1)}%`);
+    if (Math.abs(baseL.teamPct || 0) > 1e-4) stat1Parts.push(`队友 ${(baseL.teamPct * 100).toFixed(1)}%`);
+    if (Math.abs(baseL.stagePct || 0) > 1e-4) stat1Parts.push(`场地 ${(baseL.stagePct * 100).toFixed(1)}%`);
+    if (Math.abs(baseL.selfFlat || 0) > 0.5) stat1Parts.push(`自身固定 +${Math.round(baseL.selfFlat)}`);
+    if (Math.abs(baseL.teamFlat || 0) > 0.5) stat1Parts.push(`队友固定 +${Math.round(baseL.teamFlat)}`);
+  }
+  const stat1Title = baseL
+    ? `${stat1Label} ${stat1Val}（已含队友与场地增益）：${stat1Parts.join(" + ")}`
+    : `${stat1Label}（已含队友与场地增益）`;
+
+  let stat2Title = "";
+  if (ch.wt === "Anomaly") {
+    stat2Title = `局内异常精通 ${Math.round(bd?.c_ap || st?.init_ap || 0)} / 掌控 ${Math.round((st?.init_am || 0) + (st?.eff?.c_am_flat || 0))}（已含音擎、4件套、队友与场地增益）`;
+  } else if (critL) {
+    const crParts = [`局外 ${(critL.initCr * 100).toFixed(1)}%`];
+    if (Math.abs(critL.selfCr || 0) > 1e-4) crParts.push(`自身/核心 +${(critL.selfCr * 100).toFixed(1)}%`);
+    if (Math.abs(critL.setCr || 0) > 1e-4) crParts.push(`4件套 +${(critL.setCr * 100).toFixed(1)}%`);
+    if (Math.abs(critL.wepCr || 0) > 1e-4) crParts.push(`音擎 +${(critL.wepCr * 100).toFixed(1)}%`);
+    if (Math.abs(critL.teamCr || 0) > 1e-4) crParts.push(`队友 +${(critL.teamCr * 100).toFixed(1)}%`);
+    if (Math.abs(critL.stageCr || 0) > 1e-4) crParts.push(`场地 +${(critL.stageCr * 100).toFixed(1)}%`);
+
+    const cdLabel = critL.isArmorer ? "锐暴伤" : "暴伤";
+    const cdParts = [`${critL.isArmorer ? "基础" : "局外"} ${(critL.initCd * 100).toFixed(1)}%`];
+    if (Math.abs(critL.selfCd || 0) > 1e-4) cdParts.push(`自身/额外 +${(critL.selfCd * 100).toFixed(1)}%`);
+    if (Math.abs(critL.setCd || 0) > 1e-4) cdParts.push(`4件套 +${(critL.setCd * 100).toFixed(1)}%`);
+    if (Math.abs(critL.wepCd || 0) > 1e-4) cdParts.push(`音擎 +${(critL.wepCd * 100).toFixed(1)}%`);
+    if (Math.abs(critL.teamCd || 0) > 1e-4) cdParts.push(`队友 +${(critL.teamCd * 100).toFixed(1)}%`);
+    if (Math.abs(critL.stageCd || 0) > 1e-4) cdParts.push(`场地 +${(critL.stageCd * 100).toFixed(1)}%`);
+
+    stat2Title = `局内暴击 ${(critL.totalCr * 100).toFixed(1)}%（已含队友与场地增益）：${crParts.join(" · ")}；${cdLabel} ${(critL.totalCd * 100).toFixed(1)}%：${cdParts.join(" · ")}`;
+  }
 
   const wepSubShort = curWep
     ? curWep.sn === "Anomaly Proficiency"
@@ -3638,11 +3681,11 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
       </div>
 
       <div class="slot-stat-strip">
-        <div class="slot-stat-cell">
+        <div class="slot-stat-cell" title="${escHtml(stat1Title)}">
           <span class="slot-stat-k">${stat1Label}</span>
           <span class="slot-stat-v">${stat1Val}</span>
         </div>
-        <div class="slot-stat-cell">
+        <div class="slot-stat-cell" title="${escHtml(stat2Title)}">
           <span class="slot-stat-k">${stat2Label}</span>
           <span class="slot-stat-v">${stat2Val}</span>
         </div>
