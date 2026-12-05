@@ -4,6 +4,7 @@
 
 import { BANGBOO_MAP, CHAR_MAP, SC_WEPS, STAGE_BUFFS, deepClone } from "../data/store";
 import { escHtml } from "../engine/constants";
+import { resolveMatchedEndgamePreset } from "../engine/endgameBenchmarks";
 import { makeDefaultSwapConfig } from "../engine/swapTimeline";
 import { localizeDOM, translateText } from "../i18n";
 import {
@@ -260,6 +261,7 @@ export function decodeAndApplyShareCode(code: string): boolean {
       }
     }
     appStore.state.env.elemResMap = nextRes;
+    appStore.state.env.activeEndgameId = resolveMatchedEndgamePreset(appStore.state.env)?.id || "";
 
     if (
       parsed.vw &&

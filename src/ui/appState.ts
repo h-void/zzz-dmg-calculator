@@ -9,7 +9,7 @@ import {
   WEP_LIST,
   deepClone
 } from "../data/store";
-import { ENDGAME_BOSS_PRESETS } from "../engine/endgameBenchmarks";
+import { ENDGAME_BOSS_PRESETS, resolveMatchedEndgamePreset } from "../engine/endgameBenchmarks";
 import { analyzeTimeline, generateSmartTimeline, makeDefaultSwapConfig } from "../engine/swapTimeline";
 import type { AgentDef, PresetTeamDef, SlotConfig } from "../types";
 
@@ -216,7 +216,7 @@ export function makeInitialState(): WorkbenchAppState {
       potAwakening: true,
       er2pcCountsInit: true,
       daOpsScore: 4000,
-      activeEndgameId: "da_v34_cur_1"
+      activeEndgameId: ""
     }
   };
 }
@@ -390,9 +390,9 @@ export function normalizeWorkspaceState(parsed: any): WorkbenchAppState {
   // Migrate activeEndgameId from legacy v3.3 presets or invalid IDs
   const rawEndgameId = String(parsed.env?.activeEndgameId || "");
   const mappedEndgameId = LEGACY_ENDGAME_ID_MAP[rawEndgameId] || rawEndgameId;
-  const validEndgameId = ENDGAME_BOSS_PRESETS.some((p) => p.id === mappedEndgameId)
+  const candidateEndgameId = ENDGAME_BOSS_PRESETS.some((p) => p.id === mappedEndgameId)
     ? mappedEndgameId
-    : base.env.activeEndgameId;
+    : "";
 
   // Migrate ownedChars for returning users so newly added patch agents are included
   let mergedOwned = Array.isArray(parsed.ownedChars)
@@ -460,7 +460,7 @@ export function normalizeWorkspaceState(parsed: any): WorkbenchAppState {
       miasmaFactor: safeFinite(rawEnv.miasmaFactor, 0.2, 1.0, 1.0),
       rollBudget: Math.round(safeFinite(rawEnv.rollBudget, 10, 42, 28)),
       daOpsScore: Math.round(safeFinite(rawEnv.daOpsScore, 0, 5000, 4000)),
-      activeEndgameId: validEndgameId,
+      activeEndgameId: candidateEndgameId,
       elemResMap: safeResMap,
       swapConfig: {
         ...makeDefaultSwapConfig(rawEnv.swapMode || "standard"),
@@ -468,6 +468,7 @@ export function normalizeWorkspaceState(parsed: any): WorkbenchAppState {
       }
     }
   };
+  next.env.activeEndgameId = resolveMatchedEndgamePreset(next.env)?.id || "";
 
   next.slots = [0, 1, 2].map((i) => {
     const s = parsed.slots[i];

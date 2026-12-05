@@ -2262,6 +2262,69 @@ html.dark .slot-sheet-row.key .slot-sheet-v {
   color: var(--muted-foreground);
   line-height: 1.35;
 }
+.slot-crit-strip {
+  border-top: 1px dashed var(--card-border);
+  padding: 4px 7px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--well);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+.slot-crit-tag {
+  flex: 0 0 auto;
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.slot-crit-strip.ok .slot-crit-tag {
+  border-color: rgba(34, 197, 94, 0.5);
+  color: #15803d;
+}
+html.dark .slot-crit-strip.ok .slot-crit-tag {
+  color: #4ade80;
+}
+.slot-crit-strip.warn .slot-crit-tag {
+  border-color: rgba(245, 158, 11, 0.6);
+  color: #b45309;
+}
+html.dark .slot-crit-strip.warn .slot-crit-tag {
+  color: #fbbf24;
+}
+.slot-crit-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--foreground);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.slot-crit-status {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.slot-crit-strip.ok .slot-crit-status {
+  color: #15803d;
+}
+html.dark .slot-crit-strip.ok .slot-crit-status {
+  color: #4ade80;
+}
+.slot-crit-strip.warn .slot-crit-status {
+  color: #b45309;
+}
+html.dark .slot-crit-strip.warn .slot-crit-status {
+  color: #fbbf24;
+}
 
 .equip-wep-socket,
 .equip-suit-cell,

@@ -225,12 +225,51 @@ export function buildEnvPatchForEndgamePreset(preset: EndgameBossPreset): Partia
   };
 }
 
+/**
+ * Checks whether the current live environment matches every boss parameter
+ * of a given endgame preset (stage buff, DEF, elemental resistances, stun & miasma).
+ */
+export function doesEnvMatchEndgamePreset(env: any, preset: EndgameBossPreset): boolean {
+  if (!env || !preset) return false;
+  if ((env.stageId || "none") !== preset.stageId) return false;
+  if (Math.abs((Number(env.enemyDef) || 0) - preset.enemyDef) >= 0.5) return false;
+  if (Math.abs((Number(env.stunMultBase) || 0) - preset.stunMultBase) >= 0.005) return false;
+  if (Math.abs((Number(env.dazeThreshold) || 0) - preset.dazeThreshold) >= 1) return false;
+  if (Math.abs((Number(env.stunDurationBase) || 0) - preset.stunDurationBase) >= 0.05) return false;
+  if (Math.abs((Number(env.anomThresholdScale) || 0) - preset.anomThresholdScale) >= 0.005) return false;
+  if (Math.abs(Number(env.miasmaFactor ?? 1) - preset.miasmaFactor) >= 0.005) return false;
+  if (Boolean(env.highAggro) !== Boolean(preset.highAggro)) return false;
+
+  const expectedRes = makeZeroElemResMap(0);
+  for (const w of preset.weaknesses) expectedRes[w] = -0.20;
+  for (const r of preset.resistances) expectedRes[r] = 0.20;
+  const curRes = env.elemResMap || {};
+  for (const eb of Object.keys(expectedRes) as ElementCode[]) {
+    const curVal = curRes[eb] !== undefined ? Number(curRes[eb]) || 0 : Number(env.enemyRes) || 0;
+    if (Math.abs(curVal - expectedRes[eb]) >= 0.005) return false;
+  }
+  return true;
+}
+
+/**
+ * Resolves the endgame boss preset that truly matches the live environment.
+ * Returns undefined when the user is on the neutral default benchmark or custom parameters.
+ */
+export function resolveMatchedEndgamePreset(env: any): EndgameBossPreset | undefined {
+  if (!env) return undefined;
+  if (env.activeEndgameId) {
+    const claimed = ENDGAME_BOSS_PRESETS.find((p) => p.id === env.activeEndgameId);
+    if (claimed && doesEnvMatchEndgamePreset(env, claimed)) return claimed;
+  }
+  return ENDGAME_BOSS_PRESETS.find((p) => doesEnvMatchEndgamePreset(env, p));
+}
+
 export function estimateEndgamePerformance(
   teamActualDps: number,
   da3MinTotal: number,
   env: any
 ): EndgameEstimate {
-  const activePreset = ENDGAME_BOSS_PRESETS.find((p) => p.id === env?.activeEndgameId);
+  const activePreset = resolveMatchedEndgamePreset(env);
   const daRefHp = activePreset?.mode === "da" ? activePreset.refHp : DEFAULT_DA_KILL_HP;
   const shiyuRefHp = activePreset?.mode === "shiyu" ? activePreset.refHp : DEFAULT_SHIYU_SIDE_HP;
   const daOpsScore = Math.max(0, Math.min(5000, Math.round(Number(env?.daOpsScore ?? 4000))));

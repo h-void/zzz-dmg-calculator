@@ -41,8 +41,10 @@ import {
   renderWeaponThumb
 } from "../data/enkaAssets";
 import {
+  type CritRollRequirement,
   buildDefaultSixPieces,
   calcLimitedGold,
+  computeCritRollRequirement,
   computeMindscapeLadder,
   computeNextGoldROI,
   findViableTeams,
@@ -74,7 +76,8 @@ import { computeGoldMatrix } from "../engine/goldMatrix";
 import {
   ENDGAME_BOSS_PRESETS,
   buildEnvPatchForEndgamePreset,
-  estimateEndgamePerformance
+  estimateEndgamePerformance,
+  resolveMatchedEndgamePreset
 } from "../engine/endgameBenchmarks";
 import { enkaVault, mergeDiscsIntoPool, saveEnkaVaultToStorage } from "../enka/client";
 import {
@@ -602,9 +605,21 @@ function renderActiveEnvQuickChip(): void {
   const host = document.getElementById("activeEnvQuickChip");
   if (!host) return;
   const env = appStore.state.env;
-  const boss = ENDGAME_BOSS_PRESETS.find((b) => b.id === env.activeEndgameId);
+  const boss = resolveMatchedEndgamePreset(env);
   const stage = STAGE_BUFFS[env.stageId || "none"];
-  const bossShort = boss ? boss.name.split(/[（(]/)[0].trim() : `防御 ${Math.round(env.enemyDef || 953)}`;
+  const allNeutralRes = Object.values(env.elemResMap || {}).every((v) => Math.abs(Number(v) || 0) < 0.005);
+  const isDefaultNeutral =
+    !boss &&
+    (env.stageId || "none") === "none" &&
+    Math.abs((Number(env.enemyDef) || 953) - 953) < 0.5 &&
+    allNeutralRes &&
+    Math.abs((Number(env.miasmaFactor ?? 1)) - 1) < 0.005 &&
+    !env.highAggro;
+  const bossShort = boss
+    ? boss.name.split(/[（(]/)[0].trim()
+    : isDefaultNeutral
+    ? `标准木桩(${Math.round(env.enemyDef || 953)}防)`
+    : `自定义环境(${Math.round(env.enemyDef || 953)}防)`;
   const stageShort = stage && stage.id !== "none" ? stage.name.split(/[（(]/)[0].trim() : "无场地Buff";
   host.innerHTML = `
     <button type="button" class="env-quick-chip" id="jumpToEnvChipBtn" title="当前伤害计算所用的敌人防御/抗性与场地天气，点击切换到「05 敌人与环境」修改">
@@ -624,6 +639,7 @@ export function refreshAllUI() {
   if (STAGE_BUFFS[appStore.state.env.stageId]) {
     appStore.state.env.stageBuffs = deepClone(STAGE_BUFFS[appStore.state.env.stageId]);
   }
+  appStore.state.env.activeEndgameId = resolveMatchedEndgamePreset(appStore.state.env)?.id || "";
   ensureTimelineInitialized(false);
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   appStore.lastSimResult = simulateTeamV2(appStore.state.slots, appStore.state.env, CHAR_MAP, SC_WEPS);
@@ -751,7 +767,11 @@ function renderCompactTelemetryBar(sim: any) {
   const aaAllOk = sim.activeCount > 0 && sim.aaLitCount === sim.activeCount;
   const limGold = calcLimitedGold(appStore.state.slots, CHAR_MAP, SC_WEPS);
   const active = getActiveMembersForUI();
+  const activeBoss = resolveMatchedEndgamePreset(appStore.state.env);
   const eg = estimateEndgamePerformance(sim.teamActualDps || 0, sim.da3MinTotal || 0, appStore.state.env);
+  const compactEgTitle = activeBoss
+    ? `已套用首领：${activeBoss.name}（${fmtWan(activeBoss.refHp)} 血线，按 0.90 实战有效输出率折算）`
+    : `当前为标准/自定义环境（按 ${fmtWan(eg.daRefHp)} 危局参考血线与 0.90 实战有效输出率折算；可在「05 敌人与环境」套用具体首领）`;
 
   const heroVal = isDps ? fmtNum(sim.teamActualDps) : fmtWan(sim.teamDpr);
   const heroUnit = isDps ? "/ 秒" : "/ 轮";
@@ -812,10 +832,15 @@ function renderCompactTelemetryBar(sim: any) {
         </span>
         ${
           sim.activeCount > 0
-            ? `<span class="compact-stat-chip compact-stat-da" title="按 0.90 实战有效输出率折算的危局强袭战参考分">
-                <span class="compact-stat-k">危局</span>
-                <span class="compact-stat-v mono">${fmtNum(eg.daTotalScore)} 分</span>
-              </span>`
+            ? activeBoss?.mode === "shiyu"
+              ? `<span class="compact-stat-chip compact-stat-da" title="${escHtml(compactEgTitle)}">
+                  <span class="compact-stat-k">式舆</span>
+                  <span class="compact-stat-v mono">${eg.shiyuClearSec >= 300 ? ">300s" : `~${Math.round(eg.shiyuClearSec)}s`}</span>
+                </span>`
+              : `<span class="compact-stat-chip compact-stat-da" title="${escHtml(compactEgTitle)}">
+                  <span class="compact-stat-k">危局</span>
+                  <span class="compact-stat-v mono">${fmtNum(eg.daTotalScore)} 分</span>
+                </span>`
             : ""
         }
         ${avatarsHtml ? `<span class="compact-squad-avs" data-no-i18n>${avatarsHtml}</span>` : ""}
@@ -879,7 +904,11 @@ function renderLiveTelemetryBar(sim: any) {
   const heroUnit = isDps ? "/ 秒" : "/ 轮";
   const heroCaption = isDps ? "合轴后每秒伤害 (DPS)" : "一轮爆发总伤害 (DPR)";
 
+  const activeBoss = resolveMatchedEndgamePreset(appStore.state.env);
   const eg = estimateEndgamePerformance(sim.teamActualDps || 0, sim.da3MinTotal || 0, appStore.state.env);
+  const bmStripTitle = activeBoss
+    ? `已套用首领：${activeBoss.name}（按 0.90 实战有效输出率折算）；点击前往「05 敌人与环境」切换`
+    : `当前为标准/自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 0.90 实战有效输出率折算）；点击前往「05 敌人与环境」套用具体首领`;
 
   const shareRows = (sim.slotResults || []).map((r: any, i: number) => ({
     color: CHART_COLORS[i],
@@ -938,7 +967,7 @@ function renderLiveTelemetryBar(sim: any) {
     ${
       sim.activeCount > 0
         ? `
-      <div class="tele-benchmark-strip" title="按 0.90 实战有效输出率折算；点击可前往「05 敌人与环境」切换当期危局/式舆首领与调节操作分">
+      <div class="tele-benchmark-strip" title="${escHtml(bmStripTitle)}">
         <button type="button" class="tele-bm-cell" data-rail-jump="env">
           <span class="tele-bm-k">危局参考线</span>
           <span class="tele-bm-v mono">${fmtNum(eg.daTotalScore)} 分</span>
@@ -2285,9 +2314,38 @@ function renderSection02KPIsAndDiag(sim) {
     if (cid === "1341") threshItems.push({ who: r.ch.n, name: "局外生命转满40%增伤(需27000)", cur: Math.round(st.init_hp), target: 27000, ok: st.init_hp >= 27000 });
     if (cid === "1661") threshItems.push({ who: r.ch.n, name: "局外生命转满1000固定防御(需26000)", cur: Math.round(st.init_hp), target: 26000, ok: st.init_hp >= 26000 });
     if (cid === "1651") threshItems.push({ who: r.ch.n, name: "局外回能转满+140掌控上限(需2.88回能)", cur: st.init_er.toFixed(2), target: "2.88", ok: st.init_er >= 2.875 });
-    if (cid === "1601") {
+    const slCfg = appStore.state.slots[r.slotIdx];
+    const critReq = computeCritRollRequirement(r, slCfg, appStore.state.env);
+    if (cid === "1601" || cid === "1611") {
       const crPct = Number(((r.bd?.c_cr || 0) * 100).toFixed(1));
-      threshItems.push({ who: r.ch.n, name: "局内暴击率二次撕裂满额(上限200%)", cur: crPct + "%", target: "190~200%", ok: crPct >= 180 && crPct <= 203 });
+      const outCrPct = Number(((st.outSheet?.cr ?? st.init_cr) * 100).toFixed(1));
+      const needOutCrPct = critReq ? Number((critReq.targetOutCr * 100).toFixed(1)) : Math.max(0, Number((200 - (crPct - outCrPct)).toFixed(1)));
+      const rollHint = critReq && !critReq.isPanelMode
+        ? critReq.extraCdRolls > 0
+          ? `需 ${critReq.cappedCrRolls}暴+${critReq.extraCdRolls}暴伤=${critReq.totalNeedRolls}词（纯暴${critReq.pureCrRolls}词）`
+          : `需 ${critReq.pureCrRolls} 暴击词条`
+        : "";
+      threshItems.push({
+        who: r.ch.n,
+        name: `锋御满暴参考（局外需 ${needOutCrPct}% → 局内 200%${rollHint ? ` · ${rollHint}` : ""}）`,
+        cur: `局外 ${outCrPct}% / 局内 ${crPct}%`,
+        target: `局外 ${needOutCrPct}% / 局内 200%`,
+        ok: crPct >= 180 && crPct <= 203
+      });
+    } else if (critReq && (r.ch.wt === "Attack" || r.ch.wt === "Rupture" || cid === "1091")) {
+      const crPct = Number((critReq.curEvalCr * 100).toFixed(1));
+      const outCrPct = Number((critReq.curOutCr * 100).toFixed(1));
+      const needOutCrPct = Number((critReq.targetOutCr * 100).toFixed(1));
+      const rollHint = critReq.isPanelMode
+        ? (critReq.reached ? "已满暴" : `还差约 ${critReq.remRollsFromCur} 暴击词条`)
+        : `需 ${critReq.pureCrRolls} 暴击词条`;
+      threshItems.push({
+        who: r.ch.n,
+        name: `满暴参考（局外需 ${needOutCrPct}% → 局内 100% · ${rollHint}）`,
+        cur: `局外 ${outCrPct}% / 局内 ${crPct}%`,
+        target: `局外 ${needOutCrPct}% / 局内 100%`,
+        ok: crPct >= 88 && crPct <= 103
+      });
     }
     if (cid === "1391") threshItems.push({ who: r.ch.n, name: "局外攻击转满50%暴伤/+20潜能冲击(需3400)", cur: Math.round(st.init_atk), target: 3400, ok: st.init_atk >= 3400 });
     if (cid === "1161") {
@@ -2296,11 +2354,13 @@ function renderSection02KPIsAndDiag(sim) {
     }
     if (r.fourPc === "山大王" && r.ch.wt === "Stun") {
       const crPct = Number(((st.init_cr + (r.ch.prof?.self_cr || 0) + st.eff.c_cr) * 100).toFixed(1));
-      threshItems.push({ who: r.ch.n, name: "山大王4件套+30%暴伤阈值(需50%暴击)", cur: crPct + "%", target: "50%", ok: crPct >= 50 });
+      const needRollNote = critReq && !critReq.isPanelMode && critReq.targetCombatCr === 0.50 ? ` · 需${critReq.pureCrRolls}暴词条` : "";
+      threshItems.push({ who: r.ch.n, name: `山大王4件套+30%暴伤阈值(需50%暴击${needRollNote})`, cur: crPct + "%", target: "50%", ok: crPct >= 50 });
     }
     if (r.fourPc === "赤翼" && r.ch.wt === "Stun") {
       const crPct = Number(((st.init_cr + (r.ch.prof?.self_cr || 0) + st.eff.c_cr) * 100).toFixed(1));
-      threshItems.push({ who: r.ch.n, name: "赤翼夜曲4件套全队+8%锐化伤阈值(需50%暴击)", cur: crPct + "%", target: "50%", ok: crPct >= 50 });
+      const needRollNote = critReq && !critReq.isPanelMode && critReq.targetCombatCr === 0.50 ? ` · 需${critReq.pureCrRolls}暴词条` : "";
+      threshItems.push({ who: r.ch.n, name: `赤翼夜曲4件套全队+8%锐化伤阈值(需50%暴击${needRollNote})`, cur: crPct + "%", target: "50%", ok: crPct >= 50 });
     }
   });
 
@@ -3041,6 +3101,80 @@ function computeSlotBuildRating(sl: any, sr: any, ch: any) {
   };
 }
 
+function buildPanelFromSheet(st: any, ch: any) {
+  const os = st?.outSheet;
+  return {
+    hp: Math.round(os?.hp ?? st?.init_hp ?? ch?.hp ?? 11000),
+    atk: Math.round(os?.atk ?? st?.init_atk ?? ch?.atk ?? 2800),
+    def: Math.round(os?.def ?? st?.init_def ?? ch?.def ?? 800),
+    cr: Number((((os?.cr ?? st?.init_cr ?? ch?.cr ?? 0.65) as number) * 100).toFixed(1)),
+    cd: Number((((os?.cd ?? st?.init_cd ?? ch?.cd ?? 1.4) as number) * 100).toFixed(1)),
+    elemBonus: Number((((os?.elemBonus ?? st?.m_elem ?? 0.3) as number) * 100).toFixed(1)),
+    penRatio: Number((((os?.pen ?? st?.init_pen ?? 0) as number) * 100).toFixed(1)),
+    penFlat: Math.round(os?.penFlat ?? st?.s_pen_flat ?? 0),
+    ap: Math.round(os?.ap ?? st?.init_ap ?? ch?.ap ?? 120),
+    am: Math.round(os?.am ?? st?.init_am ?? ch?.am ?? 100),
+    imp: Math.round(os?.imp ?? st?.init_imp ?? ch?.imp ?? 90),
+    er: Number(((os?.er ?? st?.init_er ?? ch?.er ?? 1.2) as number).toFixed(2)),
+    includesEnterCombat: false
+  };
+}
+
+function formatCritReqDisplay(req: CritRollRequirement | null) {
+  if (!req) return null;
+  const outPct = (req.targetOutCr * 100).toFixed(1);
+  const combPct = Math.round(req.targetCombatCr * 100);
+  const inBonusPct = (req.inCombatBonusCr * 100).toFixed(1);
+  const zeroOutPct = (req.zeroSubOutCr * 100).toFixed(1);
+  const gapPct = (req.gapFromZero * 100).toFixed(1);
+
+  let needCompact = "";
+  let needLong = "";
+  if (req.isPanelMode) {
+    needCompact = `局外需 ${outPct}%→${combPct}%`;
+    needLong = `局外需 ${outPct}%（进战+${inBonusPct}% → ${combPct}%）`;
+  } else if (req.pureCrRolls === 0) {
+    needCompact = `局外${outPct}%→${combPct}% · 0词即满`;
+    needLong = `局外需 ${outPct}%→${combPct}%：当前主词条/套装已满足，0 暴击副词条即可达标`;
+  } else if (req.isArmorer && req.pureCrRolls > req.subCap) {
+    needCompact = `局外${outPct}%→${combPct}% · 需${req.cappedCrRolls}暴+${req.extraCdRolls}暴伤(${req.totalNeedRolls}词)`;
+    needLong = `局外需 ${outPct}%→${combPct}%：纯暴击需 ${req.pureCrRolls} 词，受单属性上限 ${req.subCap} 词约束 → 需 ${req.cappedCrRolls}暴+${req.extraCdRolls}暴伤 = ${req.totalNeedRolls} 词（当前预算 ${req.rollBudget} 词${req.exceedsBudget ? "不足" : "充足"}）`;
+  } else {
+    needCompact = `局外${outPct}%→${combPct}% · 需${req.pureCrRolls}暴`;
+    needLong = `局外需 ${outPct}%→${combPct}%：当前配装需 ${req.pureCrRolls} 条暴击副词条（预算 ${req.rollBudget} 词${req.exceedsCap ? `，超单属性上限${req.subCap}词` : req.exceedsBudget ? "不足" : "充足"}）`;
+  }
+
+  let cls = "";
+  let status = "";
+  if (req.reached && req.overflowCr > 0.03) {
+    cls = "warn";
+    status = `溢出+${(req.overflowCr * 100).toFixed(1)}%`;
+  } else if (req.reached) {
+    cls = "ok";
+    status = "已达标";
+  } else if (req.exceedsBudget && !req.isPanelMode) {
+    cls = "warn";
+    status = `超${req.rollBudget}词预算`;
+  } else if (req.isPanelMode) {
+    status = `差${((req.targetCombatCr - req.curEvalCr) * 100).toFixed(1)}%≈${req.remRollsFromCur}暴`;
+  } else if (req.isArmorer && req.remCdRollsFromCur > 0) {
+    status = `差${req.remCrRollsFromCur > 0 ? `${req.remCrRollsFromCur}暴+` : ""}${req.remCdRollsFromCur}暴伤`;
+  } else {
+    status = `差${req.remRollsFromCur}暴`;
+  }
+
+  const wpTip =
+    req.woodpeckerTotalRolls !== null && req.woodpeckerTotalRolls < req.totalNeedRolls
+      ? `；换 2PC 啄木鸟(+8%暴击) 可降至 ${req.woodpeckerTotalRolls} 词`
+      : "";
+  const tooltip = req.isPanelMode
+    ? `${needLong}。当前局外 ${(req.curOutCr * 100).toFixed(1)}% → 局内 ${(req.curEvalCr * 100).toFixed(1)}%`
+    : `${needLong}。0副词条局外 ${zeroOutPct}%，缺口 ${gapPct}%（每条暴击+2.4%${req.isArmorer ? "，每条暴伤转+1.68%暴击" : ""}）${wpTip}。当前副词条暴击×${req.curCrRolls}${req.isArmorer ? `、暴伤×${req.curCdRolls}` : ""} → 局外 ${(req.curOutCr * 100).toFixed(1)}% / 局内 ${(req.curEvalCr * 100).toFixed(1)}%`;
+  const detailLine = `${needLong}${wpTip}`;
+
+  return { cls, text: needCompact, status, tooltip, detailLine };
+}
+
 function computeSlotSubstatGains(slotIdx: number, sim: any) {
   const sl = appStore.state.slots[slotIdx];
   const sr = sim.slotResults?.find((r: any) => r.slotIdx === slotIdx);
@@ -3219,6 +3353,7 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
   }
 
   const rating = computeSlotBuildRating(sl, sr, ch);
+  const critReqDisp = formatCritReqDisplay(computeCritRollRequirement(sr, sl, appStore.state.env));
   const tuneOpen = Boolean(appStore.state.slotTuneOpen?.[slotIdx]) || bm !== "auto";
   const advOpen = Boolean(appStore.state.slotAdvOpen?.[slotIdx]);
   const subGains = tuneOpen ? computeSlotSubstatGains(slotIdx, sim) : [];
@@ -3266,6 +3401,7 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
             }).join("")}
           </div>
         ` : `<div class="muted mono" style="font-size:11px;">${subMode === "optimal" ? "精准最优" : "快速分配"}: ${Object.entries(sr?.bestSub || {}).filter(([, v]) => Number(v) > 0).map(([k, v]) => `${k}×${v}`).join(" · ") || "无"}</div>`}
+        ${critReqDisp ? `<div class="muted" style="font-size:10.5px;margin-top:4px;line-height:1.4;">满暴词条参考：${escHtml(critReqDisp.detailLine)}</div>` : ""}
       </div>
     `;
   } else if (bm === "pieces") {
@@ -3303,21 +3439,7 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
     `;
   } else {
     if (!sl.panel) {
-      sl.panel = {
-        hp: Math.round(st?.init_hp || 11000),
-        atk: Math.round(st?.init_atk || 2800),
-        def: Math.round(st?.init_def || 800),
-        cr: Number(((st?.init_cr || 0.65) * 100).toFixed(1)),
-        cd: Number(((st?.init_cd || 1.40) * 100).toFixed(1)),
-        elemBonus: Number(((st?.m_elem || 0.30) * 100).toFixed(1)),
-        penRatio: Number(((st?.init_pen || 0) * 100).toFixed(1)),
-        penFlat: Math.round(st?.s_pen_flat || 0),
-        ap: Math.round(st?.init_ap || 120),
-        am: Math.round(st?.init_am || ch.am),
-        imp: Math.round(st?.init_imp || ch.imp),
-        er: Number((st?.init_er || ch.er).toFixed(2)),
-        includesEnterCombat: true
-      };
+      sl.panel = buildPanelFromSheet(st, ch);
     }
     const pn = sl.panel;
     buildModePanelHtml = `
@@ -3541,6 +3663,17 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
           <span class="slot-sheet-caret" data-no-i18n>${sheetOpen ? "▴" : "▾"}</span>
         </button>
         ${
+          critReqDisp
+            ? `
+          <div class="slot-crit-strip ${critReqDisp.cls}" title="${escHtml(critReqDisp.tooltip)}">
+            <span class="slot-crit-tag">满暴词条</span>
+            <span class="slot-crit-text mono">${escHtml(critReqDisp.text)}</span>
+            <span class="slot-crit-status mono">${escHtml(critReqDisp.status)}</span>
+          </div>
+        `
+            : ""
+        }
+        ${
           sheetOpen
             ? `
           <div class="slot-sheet-drawer">
@@ -3557,7 +3690,7 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
                 .join("")}
             </div>
             <div class="slot-sheet-foot">
-              <span class="slot-sheet-note">口径：Lv.+核心+音擎副词条+2件套+1~6号盘（不含进战转模/被动与队友拐）</span>
+              <span class="slot-sheet-note">${ch.wt === "Armorer" ? "口径：Lv.+核心(含暴伤×0.35转暴击)+音擎副词条+2件套+1~6号盘（不含音擎被动/进战特效与队友拐）" : "口径：Lv.+核心+音擎副词条+2件套+1~6号盘（不含进战转模/被动与队友拐）"}</span>
             </div>
           </div>
         `
@@ -3889,13 +4022,7 @@ function bindSlotCardEvents(grid: HTMLElement, sim: any) {
         sl.pieces = buildDefaultSixPieces(CHAR_MAP[sl.cid], sl.fourPc, sl.twoPc, sr?.st?.d4 || "CR", sr?.st?.d5 || "ELEM", sr?.st?.d6 || "ATK%", sr?.bestSub || { CR: 10, CD: 10, "ATK%": 8 });
       }
       if (mode === "panel" && !sl.panel && sr?.st) {
-        sl.panel = {
-          hp: Math.round(sr.st.init_hp), atk: Math.round(sr.st.init_atk), def: Math.round(sr.st.init_def),
-          cr: Number((sr.st.init_cr * 100).toFixed(1)), cd: Number((sr.st.init_cd * 100).toFixed(1)),
-          elemBonus: Number(((sr.st.m_elem || 0) * 100).toFixed(1)), penRatio: Number((sr.st.init_pen * 100).toFixed(1)),
-          penFlat: Math.round(sr.st.s_pen_flat || 0), ap: Math.round(sr.st.init_ap), am: Math.round(sr.st.init_am),
-          imp: Math.round(sr.st.init_imp), er: Number(sr.st.init_er.toFixed(2)), includesEnterCombat: true
-        };
+        sl.panel = buildPanelFromSheet(sr.st, CHAR_MAP[sl.cid]);
       }
       sl.buildMode = mode;
       refreshAllUI();
@@ -4065,13 +4192,7 @@ function bindSlotCardEvents(grid: HTMLElement, sim: any) {
       const tempSim = simulateTeamV2(tempSlots, appStore.state.env, CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
       const sr = tempSim.slotResults.find(r => r.slotIdx === idx);
       if (sr?.st) {
-        sl.panel = {
-          hp: Math.round(sr.st.init_hp), atk: Math.round(sr.st.init_atk), def: Math.round(sr.st.init_def),
-          cr: Number((sr.st.init_cr * 100).toFixed(1)), cd: Number((sr.st.init_cd * 100).toFixed(1)),
-          elemBonus: Number(((sr.st.m_elem || 0) * 100).toFixed(1)), penRatio: Number((sr.st.init_pen * 100).toFixed(1)),
-          penFlat: Math.round(sr.st.s_pen_flat || 0), ap: Math.round(sr.st.init_ap), am: Math.round(sr.st.init_am),
-          imp: Math.round(sr.st.init_imp), er: Number(sr.st.init_er.toFixed(2)), includesEnterCombat: true
-        };
+        sl.panel = buildPanelFromSheet(sr.st, CHAR_MAP[sl.cid]);
         refreshAllUI();
       }
     });
@@ -5798,6 +5919,7 @@ function renderSection05EvalCenter(sim) {
 // ============================================================================
 function renderEndgameBossCardsHtml(): string {
   const env = appStore.state.env;
+  const activePreset = resolveMatchedEndgamePreset(env);
   const elemZhMap = Object.fromEntries(ALL_ELEMENTS.map((x) => [x.eb, x.zh]));
   const filteredBosses = ENDGAME_BOSS_PRESETS.filter(
     (b) => endgameFilterTab === "all" || b.mode === endgameFilterTab
@@ -5811,7 +5933,7 @@ function renderEndgameBossCardsHtml(): string {
 
   return filteredBosses
     .map((bp) => {
-      const isActive = env.activeEndgameId === bp.id;
+      const isActive = activePreset?.id === bp.id;
       const st = statusMeta[bp.status] || statusMeta.archive;
       let predHtml = `<span class="muted">上阵角色后预估</span>`;
       if (hasSquad) {
@@ -5821,18 +5943,13 @@ function renderEndgameBossCardsHtml(): string {
           ...patch,
           stageBuffs: deepClone(STAGE_BUFFS[bp.stageId] || STAGE_BUFFS.none)
         };
-        const matchesLiveEnv =
-          isActive &&
-          appStore.lastSimResult &&
-          env.stageId === bp.stageId &&
-          Number(env.enemyDef) === Number(bp.enemyDef) &&
-          Math.abs((env.miasmaFactor ?? 1) - bp.miasmaFactor) < 0.005;
-        const tSim = matchesLiveEnv
-          ? appStore.lastSimResult
-          : simulateTeamV2(appStore.state.slots, testEnv, CHAR_MAP, SC_WEPS, {
-              fastMode: false,
-              skipSoloBaseline: true
-            });
+        const tSim =
+          isActive && appStore.lastSimResult
+            ? appStore.lastSimResult
+            : simulateTeamV2(appStore.state.slots, testEnv, CHAR_MAP, SC_WEPS, {
+                fastMode: false,
+                skipSoloBaseline: true
+              });
         const est = estimateEndgamePerformance(tSim.teamActualDps, tSim.da3MinTotal, testEnv);
         if (bp.mode === "da") {
           predHtml = `
@@ -5909,6 +6026,7 @@ function renderSection06Environment() {
   const curView = appStore.state.studioView || "build";
   if (curView !== "env" && curView !== "all") return;
   const env = appStore.state.env;
+  const activeBoss = resolveMatchedEndgamePreset(env);
   const resMap = env.elemResMap || makeDefaultElemResMap();
   const bossCardsHtml = renderEndgameBossCardsHtml();
 
@@ -5916,7 +6034,14 @@ function renderSection06Environment() {
     <div class="card" style="margin-bottom:14px;">
       <div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
         <div>
-          <div class="sec-mini-title" style="margin:0;">v3.4 危局强袭战 &amp; 式舆剧变 7 首领档期档案（实时模拟当前队过本表现）</div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">
+            <div class="sec-mini-title" style="margin:0;">v3.4 危局强袭战 &amp; 式舆剧变 7 首领档期档案（实时模拟当前队过本表现）</div>
+            ${
+              activeBoss
+                ? `<span class="badge b-ok">当前已套用：${escHtml(activeBoss.name.split(/[（(]/)[0].trim())}</span>`
+                : `<span class="badge b-info">当前未套用首领预设（卡片为实时预览，点击「套用首领」同步顶部输出）</span>`
+            }
+          </div>
           <div class="muted" style="font-size:11.5px;margin-top:2px;">点击「套用首领」一键同步该首领防御、弱点/逆抗、秽盾、失衡条与场地 Buff（按 0.90 实战输出率折算参考线）</div>
         </div>
         <div class="row" style="gap:8px;flex-wrap:wrap;">
