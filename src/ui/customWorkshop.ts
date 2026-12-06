@@ -260,7 +260,7 @@ function createBlankCharTemplate(baseChar = null) {
       safety: "safe_iframe",
       channelPenalty: 0.0,
       cancelGain: 0.07,
-      qaOut: 0.25,
+      qaOut: 0,
       qaCoef: 0.05,
       heavySpeed: 0.78,
       note: "自定义代理人合轴帧数据"

@@ -96,9 +96,12 @@ export function makeDefaultElemResMap(): Record<string, number> {
   };
 }
 
+export const WORKSPACE_SCHEMA_VERSION = 2;
+
 export type StudioViewTab = "build" | "enka" | "timeline" | "diag" | "eval" | "env" | "wiki" | "all";
 
 export interface WorkbenchAppState {
+  schemaVersion?: number;
   lang: "zh" | "en" | "ja";
   theme: "dark" | "light";
   studioView: StudioViewTab;
@@ -151,6 +154,7 @@ export function makeInitialState(): WorkbenchAppState {
   }
   const allRosterIds = SC_CHARS.map((c) => c.id);
   return {
+    schemaVersion: WORKSPACE_SCHEMA_VERSION,
     lang: "zh",
     theme: "light",
     studioView: "build",
@@ -427,9 +431,17 @@ export function normalizeWorkspaceState(parsed: any): WorkbenchAppState {
     ? parsed.pickerTab
     : "presets";
 
+  const prevSchemaVersion = Number(parsed.schemaVersion) || 0;
+  let migratedDaOpsScore = Math.round(safeFinite(rawEnv.daOpsScore, 0, 5000, 5000));
+  if (prevSchemaVersion < 2 && migratedDaOpsScore === 4000) {
+    // Legacy pre-v3.4.1 saves persisted the old 4000 default; upgrade once to full 5000 ops score.
+    migratedDaOpsScore = 5000;
+  }
+
   const next: WorkbenchAppState = {
     ...base,
     ...parsed,
+    schemaVersion: WORKSPACE_SCHEMA_VERSION,
     pickerTab: validPickerTab,
     ownedChars: mergedOwned,
     knownRosterIds: allRosterIds,
@@ -462,7 +474,7 @@ export function normalizeWorkspaceState(parsed: any): WorkbenchAppState {
       disorderSec: safeFinite(rawEnv.disorderSec, 0, 10, 7.0),
       miasmaFactor: safeFinite(rawEnv.miasmaFactor, 0.2, 1.0, 1.0),
       rollBudget: Math.round(safeFinite(rawEnv.rollBudget, 10, 42, 28)),
-      daOpsScore: Math.round(safeFinite(rawEnv.daOpsScore, 0, 5000, 5000)),
+      daOpsScore: migratedDaOpsScore,
       activeEndgameId: candidateEndgameId,
       elemResMap: safeResMap,
       swapConfig: {
@@ -515,8 +527,12 @@ export function loadWorkspaceFromStorage(): void {
     if (!raw) return;
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.slots)) return;
+    const needsMigrationSave = (Number(parsed.schemaVersion) || 0) < WORKSPACE_SCHEMA_VERSION;
     appStore.state = normalizeWorkspaceState(parsed);
     loadedFromStorageFlag = true;
+    if (needsMigrationSave) {
+      saveWorkspaceToStorage();
+    }
   } catch {
     // Ignore malformed storage
   }

@@ -3006,7 +3006,13 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       else if (fp === "静听") {
         squadSetBuff.dmg += qaSwap.astralDmg * u;
         if (emitNotes && activeMembers.length >= 2 && qaSwap.astralStacks < 2.2) {
-          ctxNotes.push(`[叠层偏低] 当前手法每轮快速支援约 ${qaSwap.totalQA.toFixed(1)} 次，【静听嘉音4】平均仅叠 ${qaSwap.astralStacks.toFixed(1)}/3层 (+${(qaSwap.astralDmg * 100).toFixed(1)}%)，单支援建议改带【月光骑士颂4(+18%)】`);
+          const hasArmorer = activeMembers.some(x => x.ch.wt === "Armorer");
+          const altHint = m.ch.wt === "Stun"
+            ? (hasArmorer ? "击破位建议改带【赤翼夜曲4(+8%独立锐化)】" : "击破位建议改带【山大王4(+30%暴伤)】或【摇摆爵士4(+15%)】")
+            : m.ch.wt === "Support"
+            ? "支援位建议改带【月光骑士颂4(+18%)】"
+            : "建议改带【摇摆爵士4(+15%)】或【原始朋克4】";
+          ctxNotes.push(`[叠层偏低] 当前队伍每轮真实快速支援约 ${qaSwap.totalQA.toFixed(1)} 次（招架支援不叠层），【静听嘉音4】受 15s 刷新限制平均仅维持 ${qaSwap.astralStacks.toFixed(1)}/3 层 (+${(qaSwap.astralDmg * 100).toFixed(1)}%)，${altHint}`);
         }
       }
       else if (fp === "雪兔") squadSetBuff.dmg += 0.18 * u;

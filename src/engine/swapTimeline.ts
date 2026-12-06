@@ -142,11 +142,26 @@ export function getCharSwapProfile(ch: any) {
     safety: "assist_protected",
     channelPenalty: 0.0,
     cancelGain: 0.06,
-    qaOut: wt === "Support" || wt === "Defense" ? 1.5 : wt === "Stun" ? 0.6 : 0.2,
+    qaOut: wt === "Support" ? 1.15 : 0.0,
     qaCoef: 0.04,
     heavySpeed: 0.80,
     note: "自定义角色通用合轴动作模组"
   };
+}
+
+/**
+ * Computes realistic combat-average Astral Voice (静听嘉音4) stack count (0–3)
+ * for a 15-second refreshing 3-stack buff given real Quick Assist triggers per cycle.
+ * Defensive Assist / Parry NEVER stacks Astral Voice; non-Astra single/moderate QA
+ * squads decay during stun/invuln/cooldown gaps instead of capping 3 stacks.
+ */
+export function computeAstralStacksFromQA(totalQA: number, cycleSec = 20.0): number {
+  if (!Number.isFinite(totalQA) || totalQA <= 0.05) return 0;
+  const effCyc = Math.max(12.0, Math.min(30.0, Number(cycleSec) || 20.0));
+  const x = totalQA * (15.0 / effCyc);
+  const uActive = 1.0 - Math.exp(-1.75 * x);
+  const pKeep = 1.0 / (1.0 + Math.exp(-2.2 * (x - 1.45)));
+  return Math.min(3.0, Math.max(0, uActive * (1.0 + pKeep + pKeep * pKeep)));
 }
 
 /**
@@ -224,23 +239,23 @@ export function evalSwapCancelEngine(
     activeMembers.some((m) => getCharSwapProfile(m.ch).shieldProtectsSwap) || !!(bangboo && bangboo.safeHeal);
 
   // 1. Quick Assist Ping-Pong & Astral Voice 4pc Stacking
+  // Only genuine Quick Assist triggers count (Defensive Assist / Parry NEVER stacks Astral Voice).
   const perMemberQA = activeMembers.map((m, i) => {
     const cid = m.ch.id;
     let base = profiles[i].qaOut;
-    if (base === undefined) base = m.ch.wt === "Support" || m.ch.wt === "Defense" ? 1.4 : m.ch.wt === "Stun" ? 0.5 : 0.2;
+    if (base === undefined) base = m.ch.wt === "Support" ? 1.15 : 0.0;
     if (cid === "1311" && m.m >= 2) base += 0.6;
-    if (cid === "1411" && m.m >= 2) base += 0.4;
-    return base;
+    if (cid === "1411" && m.m >= 4) base += 0.5;
+    return Math.max(0, base);
   });
-  const qaGenerators = perMemberQA.filter((v) => v >= 1.25).length;
+  const qaGenerators = perMemberQA.filter((v) => v >= 1.05).length;
   const pingPong = qaGenerators >= 2 && (hasAstra || sc.commitOverlap >= 0.45);
-  const parryQA = hasDefAssist ? Math.min(2.2, sc.parryCount * 0.42) : 0;
-  const rawQASum = 0.55 + perMemberQA.reduce((a, b) => a + b, 0) + (pingPong ? 0.55 : 0) + parryQA * 0.35;
+  const rawQASum = perMemberQA.reduce((a, b) => a + b, 0) + (pingPong ? 0.25 : 0);
   const totalQA =
     sc.qaManual !== null && sc.qaManual !== undefined && sc.qaManual >= 0
       ? Number(sc.qaManual)
       : Math.max(0, rawQASum * (sc.qaMult ?? 1.0));
-  const astralStacks = Math.min(3.0, Math.max(0.4, totalQA * 0.58));
+  const astralStacks = computeAstralStacksFromQA(totalQA, 20.0);
   const astralDmg = (astralStacks / 3.0) * 0.24;
 
   // 2. Commit Animation Frame Overlap, Safety Policy & Channeled Truncation
@@ -303,7 +318,7 @@ export function evalSwapCancelEngine(
   const weave = Math.max(0.4, Math.min(1.0, sc.buffWeave ?? 0.90));
   const nicoleBase = 0.62 + 0.34 * weave + (hasAstra ? 0.05 : 0) + (pingPong ? 0.03 : 0);
   const nicoleCov = Math.min(1.0, Math.max(0.55, nicoleBase));
-  const rinaCovM0 = Math.min(1.0, Math.max(0.60, 0.66 + 0.32 * weave + (totalQA >= 3.5 ? 0.04 : 0)));
+  const rinaCovM0 = Math.min(1.0, Math.max(0.60, 0.66 + 0.32 * weave + (totalQA >= 2.2 ? 0.04 : 0)));
   const hormoneCov = Math.min(1.0, 0.68 + 0.28 * weave);
   const protoCov =
     hasDefAssist && sc.parryCount >= 1.5
@@ -478,7 +493,7 @@ export function evalSwapCancelEngine(
   // Per-Slot Action Multiplier
   const slotActionMult = activeMembers.map((m, i) => {
     const p = profiles[i];
-    const qaIn = Math.min(1.0, Math.max(0, (totalQA - perMemberQA[i] * 0.50) / 3.6));
+    const qaIn = Math.min(1.0, Math.max(0, (totalQA - perMemberQA[i] * 0.50) / 3.2));
     const qaBonus = (p.qaCoef || 0.035) * qaIn;
     const cancelBonus = (p.cancelGain || 0.06) * ((sc.cancelDensity ?? 0.60) - 0.50) * 1.15;
     const chainSh = m.ch.prof?.shares?.chain || 0.08;
@@ -503,7 +518,7 @@ export function evalSwapCancelEngine(
     const tlAstralStacks =
       timelineOverride.astralStacksAvg !== undefined && timelineOverride.astralStacksAvg !== null
         ? timelineOverride.astralStacksAvg
-        : Math.min(3.0, Math.max(0.4, tlQA * 0.58));
+        : computeAstralStacksFromQA(tlQA, cycleSec);
     const tlAstralDmg = (tlAstralStacks / 3.0) * 0.24;
 
     const coupledActionMult = slotActionMult.map((v, idx) => {
@@ -733,7 +748,7 @@ export function getMovePoolForChar(ch: any, mLevel = 0) {
       energyGen: 0,
       decibelGen: 340,
       safety: isChan ? "unsafe_exposed" : "safe_iframe",
-      triggersQA: ch.wt === "Support" || ch.wt === "Defense" || (sp.qaOut || 0) >= 1.3,
+      triggersQA: (sp.qaOut || 0) >= 0.75,
       buffTag:
         ch.id === "1211"
           ? { id: "rina", label: mLevel >= 1 ? "丽娜1影11s穿透" : "丽娜0影5.5s穿透", dur: rinaDur }
@@ -2011,7 +2026,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     rinaCovByCid,
     hormoneCovByCid,
     frostbiteCovByCid,
-    totalQA: Math.max(0.5, totalQA),
+    totalQA: Math.max(0, totalQA),
     parryCount,
     assistEarned,
     assistSpent,
