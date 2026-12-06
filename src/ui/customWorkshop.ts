@@ -1111,6 +1111,7 @@ function renderPresetStageWorkshopBody() {
           ${isBuiltInStage(sb.id) && customDB.stageBuffs[sb.id] ? `<button class="btn btn-danger" id="wsRevertStageBtn">恢复默认天气</button>` : ""}
           <button class="btn btn-primary" id="wsSaveStageBtn">保存此天气词条</button>
         </div>
+        ${Array.isArray(sb.rules) && sb.rules.length > 0 ? `<div class="muted" style="font-size:11.5px;margin-bottom:8px;padding:6px 10px;border-radius:6px;background:rgba(255,204,0,0.08);border:1px solid rgba(255,204,0,0.22);">此官方当期天气包含 <strong>${sb.rules.length} 条职业/属性/机制条件触发规则</strong>（仅符合条件的角色或配队生效）；修改下方通用数值并保存时将自动保留这些条件规则。</div>` : ""}
         <div class="ws-grid-6">
           <label class="ws-field" style="grid-column:span 4;"><span>天气显示名称</span><input id="wst_name" type="text" value="${escHtml(sb.name)}"></label>
           <label class="ws-field" style="grid-column:span 2;"><span>高攻击欲高压环境标记</span>
@@ -1805,7 +1806,9 @@ function bindWorkshopEvents(modal: HTMLElement) {
     const g = (id: string): any => document.getElementById(id);
     const num = id => { const v = parseFloat(g(id)?.value); return Number.isFinite(v) ? v : 0; };
     const sid = WORKSHOP_STATE.selectedStageId;
+    const prev = STAGE_BUFFS[sid];
     customDB.stageBuffs[sid] = {
+      ...(prev ? deepClone(prev) : {}),
       id: sid,
       name: g("wst_name").value.trim() || "自定义天气",
       highAggro: g("wst_aggro").value === "1",

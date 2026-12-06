@@ -1,13 +1,14 @@
 // ============================================================================
-// ZZZ v3.4 Endgame Cycle Archives & Practical Clear/Score Benchmarks
+// ZZZ v3.4.1 Live Endgame Cycle Archives & Practical Clear/Score Benchmarks
 // ============================================================================
-// Calibrated against zzz-dmg-calculator's true DPS & 180s total output scale,
-// providing concrete Deadly Assault (危局强袭战) & Shiyu Defense (式舆防卫战)
-// reference lines and 1-click real Boss presets.
+// Aligned to live 2026/12/05 ZZZ v3.4.1 Deadly Assault (3 Trial + 1 Adversity)
+// and ongoing Shiyu Defense Critical Node 5th Frontier (3 rooms, 50,000-pt
+// time-bracket scoring, 2026/11/27 – 2026/12/11), plus upcoming v3.4.1 Shiyu
+// (12/11) and v3.4.2 Deadly Assault (12/18) previews.
 // ============================================================================
 
-import { makeZeroElemResMap } from "./dilutionEngine";
-import type { ElementCode, EnvConfig } from "../types";
+import { ALL_ELEMENTS } from "./constants";
+import type { BossRoomMods, ElementCode, EnvConfig } from "../types";
 
 export type EndgameMode = "da" | "shiyu";
 export type CycleStatus = "ongoing" | "upcoming" | "archive";
@@ -23,7 +24,11 @@ export interface EndgameBossPreset {
   weaknesses: ElementCode[];
   resistances: ElementCode[];
   stageId: string;
-  /** Reference full-point HP (Deadly Assault 60k dmg kill HP, or Shiyu single-side clear HP) */
+  /** Optional list of selectable cycle stage buffs (e.g. Deadly Assault's 3 selectable buffs) */
+  allowedStageIds?: string[];
+  /** True for Deadly Assault Adversity (绝境) bosses that use the nonlinear 15k/25k/60k score curve */
+  isAdversity?: boolean;
+  /** Live full-point HP (DA 60k kill HP in live scale, or Shiyu 5th Frontier room total HP) */
   refHp: number;
   enemyDef: number;
   stunMultBase: number;
@@ -32,7 +37,13 @@ export interface EndgameBossPreset {
   anomThresholdScale: number;
   miasmaFactor: number;
   highAggro: boolean;
+  roomMods?: BossRoomMods;
   mechanicsNote: string;
+}
+
+export interface EndgameSquadMeta {
+  carryWt?: string;
+  anomCount?: number;
 }
 
 export interface EndgameEstimate {
@@ -44,95 +55,173 @@ export interface EndgameEstimate {
   daTierClass: "ok" | "info" | "warn";
   daKillPct: number;
   daRefHp: number;
+  isAdversity: boolean;
+  opsCappedReason: string | null;
+  shiyuScore: number;
   shiyuClearSec: number;
+  shiyuTimedOut: boolean;
   shiyuGradeLabel: string;
   shiyuGradeClass: "ok" | "info" | "warn";
   shiyuRefHp: number;
   /** Practical combat uptime factor applied to theoretical DPS (boss invuln / phase swaps) */
   combatUptimeFactor: number;
+  /** Simulator DPS scaled to live ZZZ v3.4 HP scale */
+  liveDps: number;
 }
 
-/** Realistic combat uptime ratio converting theoretical sheet DPS to real-fight output */
-export const PRACTICAL_COMBAT_UPTIME = 0.90;
-export const DEFAULT_DA_KILL_HP = 72_000_000;
-export const DEFAULT_SHIYU_SIDE_HP = 11_500_000;
+/**
+ * Conversion factor from simulator normalized mvScale DPS (~10–35万/s) to live
+ * ZZZ v3.4 combat HP scale (DA Trial 2.25–3.40亿 / Adversity 6.14亿 / Shiyu 6100–6400万).
+ */
+export const LIVE_DMG_SCALE = 4.8;
+/** Typical wave-transition & spawn run-up overhead (seconds) in 2-wave Shiyu 5th Frontier rooms */
+export const SHIYU_WAVE_OVERHEAD_SEC = 10;
+/** Default practical combat uptime ratio when no boss-specific archetype uptime is specified */
+export const PRACTICAL_COMBAT_UPTIME = 0.88;
+export const DEFAULT_DA_KILL_HP = 265_000_000;
+export const DEFAULT_SHIYU_SIDE_HP = 62_000_000;
+
+export const DA_V34_P1_STAGE_IDS = ["da_34_armorer", "da_34_encircle", "da_34_blazing"];
+
+function makeZeroResMap(): Record<ElementCode, number> {
+  const out = {} as Record<ElementCode, number>;
+  for (const e of ALL_ELEMENTS) out[e.eb] = 0;
+  return out;
+}
 
 export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
+  // ======================== Live v3.4.1 Deadly Assault (2026/12/02 – 2026/12/18) ========================
   {
     id: "da_v34_cur_1",
     mode: "da",
-    cycleTag: "v3.4 危局强袭战 · 一期当期",
-    dateRange: "2026/12/02 – 2026/12/20",
+    cycleTag: "v3.4.1 危局强袭战 · 试炼 1 路",
+    dateRange: "2026/12/02 – 2026/12/18",
     status: "ongoing",
-    name: "异构·库萨里库 / 新生之结·？？？",
-    subtitle: "危局 1 路 · 弱火/物理 + 1180 重甲",
-    weaknesses: ["Fire", "Physical"],
+    name: "试炼 1 路 · 新生之结·？？？",
+    subtitle: "危局试炼 · 3.40亿血 · 弱火/抗冰 · 异常减伤40%/裂核",
+    weaknesses: ["Fire"],
     resistances: ["Ice"],
     stageId: "da_34_armorer",
-    refHp: 74_000_000,
-    enemyDef: 1180,
+    allowedStageIds: DA_V34_P1_STAGE_IDS,
+    refHp: 339_619_179,
+    enemyDef: 953,
     stunMultBase: 1.5,
     dazeThreshold: 4400,
     stunDurationBase: 12.0,
-    anomThresholdScale: 1.15,
+    anomThresholdScale: 1.05,
     miasmaFactor: 1.0,
     highAggro: true,
-    mechanicsNote: "v3.4 一期锋御主场首领（极端首领异构·库萨里库 / 试炼首领新生之结·？？？）：高频招架可抬升撕裂伤并回喧响，极度利好挽昼+洛克茜/诺姆+知更鸟体系。"
+    roomMods: {
+      anomDmgTakenMult: 0.60,
+      roomSharpDmg: 0.30,
+      roomStunMult: 0.20,
+      uptimeByArchetype: { armorer: 0.88, anomaly: 0.80, rupture: 0.82, attack: 0.82 },
+      mechanicSummary: "异常伤-40% · 裂核(锐化+30%/易伤+20%) · 紫盾弹刀"
+    },
+    mechanicsNote: "v3.4.1 当期试炼 1 路（3.40亿血，953防，弱火抗冰）：自带属性异常受伤-40%，招架/击破紫盾叠2层「裂核」使锋御锐化+30%、失衡易伤+20%，强推火锋御挽昼体系。"
   },
   {
     id: "da_v34_cur_2",
     mode: "da",
-    cycleTag: "v3.4 危局强袭战 · 一期当期",
-    dateRange: "2026/12/02 – 2026/12/20",
+    cycleTag: "v3.4.1 危局强袭战 · 试炼 2 路",
+    dateRange: "2026/12/02 – 2026/12/18",
     status: "ongoing",
-    name: "焚昼余火·法厄同（感电紊乱特化）",
-    subtitle: "危局 2 路 · 弱电/以太 + 感电减防",
-    weaknesses: ["Electric", "Ether"],
-    resistances: ["Fire"],
-    stageId: "da_34_elec_anom",
-    refHp: 72_000_000,
-    enemyDef: 1050,
+    name: "试炼 2 路 · 焚昼余火·法厄同",
+    subtitle: "危局试炼 · 2.25亿血 · 弱冰·风/抗物理 · 赴火清层/异放+30%",
+    weaknesses: ["Ice", "Wind"],
+    resistances: ["Physical"],
+    stageId: "da_34_encircle",
+    allowedStageIds: DA_V34_P1_STAGE_IDS,
+    refHp: 225_371_214,
+    enemyDef: 953,
     stunMultBase: 1.5,
     dazeThreshold: 4200,
     stunDurationBase: 12.0,
-    anomThresholdScale: 0.95,
+    anomThresholdScale: 1.0,
     miasmaFactor: 1.0,
     highAggro: false,
-    mechanicsNote: "v3.4 一期试炼首领：触发感电附带 25% 减防与 10% 减全抗，卡芙卡+潜能薇薇安+蕾米埃尔/柚叶极性紊乱轴可大幅压血线。"
+    roomMods: {
+      abloomBonusIfAnom: 0.30,
+      critDmgResMult: 0.65,
+      critDmgResOnlyWithoutAnom: true,
+      uptimeByArchetype: { anomaly: 0.90, armorer: 0.84, rupture: 0.84, attack: 0.84 },
+      mechanicSummary: "焚风5层赴火(无异常大幅降暴伤/锐暴) · 异常驱散+30%异放 · 招架+部位破坏满5000操作分"
+    },
+    mechanicsNote: "v3.4.1 当期试炼 2 路（2.25亿血，953防，弱冰/风，抗物理）：完美反制(2000)+升空三招架(1500)+焚风期异常部位破坏(1250×2)均可打满5000操作分；但焚风5层「赴火」每层削减25%暴击/锐暴伤，非异常队清层慢、输出受损明显。"
   },
   {
     id: "da_v34_cur_3",
     mode: "da",
-    cycleTag: "v3.4 危局强袭战 · 一期当期",
-    dateRange: "2026/12/02 – 2026/12/20",
+    cycleTag: "v3.4.1 危局强袭战 · 试炼 3 路",
+    dateRange: "2026/12/02 – 2026/12/18",
     status: "ongoing",
-    name: "以太异体·特里薇亚（多异常/紊乱异放）",
-    subtitle: "危局 3 路 · 弱火/以太/流明 + 高攻击欲",
-    weaknesses: ["Fire", "Ether", "Lumiflux"],
-    resistances: ["Physical"],
-    stageId: "da_34_anom_ab",
-    refHp: 74_000_000,
-    enemyDef: 1150,
+    name: "试炼 3 路 · 以太异体·特里薇亚",
+    subtitle: "危局试炼 · 2.65亿血 · 弱火/抗冰 · 蜡翼异常+30%/双紫盾",
+    weaknesses: ["Fire"],
+    resistances: ["Ice"],
+    stageId: "da_34_blazing",
+    allowedStageIds: DA_V34_P1_STAGE_IDS,
+    refHp: 264_564_427,
+    enemyDef: 953,
     stunMultBase: 1.5,
-    dazeThreshold: 4800,
-    stunDurationBase: 10.5,
-    anomThresholdScale: 1.0,
+    dazeThreshold: 4600,
+    stunDurationBase: 11.0,
+    anomThresholdScale: 0.95,
     miasmaFactor: 1.0,
     highAggro: true,
-    mechanicsNote: "v3.4 一期试炼首领：紊乱与异放增伤高达 +40%，蕾菲维三异常与卡薇蕾/爱蕾维均具极强统治力；高频攻击需注意护盾或无敌帧合轴。"
+    roomMods: {
+      buildupBonus: 0.10,
+      anomDmgTakenMultByAnom: [1.0, 1.12, 1.25],
+      critDmgResMult: 0.72,
+      uptimeByArchetype: { anomaly: 0.88, armorer: 0.80, rupture: 0.78, attack: 0.78 },
+      mechanicSummary: "积蓄+10% · 蜡翼(异常受创+30%) · 双紫侵蚀护盾压直伤"
+    },
+    mechanicsNote: "v3.4.1 当期试炼 3 路（2.65亿血，953防，弱火抗冰）：自带积蓄+10%与「蜡翼」异常易伤+30%，并开启双段紫色侵蚀护盾压制非异常直伤；极度利好菲尼克斯/蕾菲维/卡薇火异放体系。"
   },
   {
-    id: "shiyu_v34_p1_a",
-    mode: "shiyu",
-    cycleTag: "v3.4 式舆防卫战 · 一期剧变",
-    dateRange: "2026/12/04 – 2026/12/18",
+    id: "da_v34_adv_1",
+    mode: "da",
+    cycleTag: "v3.4.1 危局强袭战 · 绝境首领",
+    dateRange: "2026/12/02 – 2026/12/18",
     status: "ongoing",
-    name: "剧变节点 7 · 1/3 间（锋御无视火抗 / 强攻风伤）",
-    subtitle: "式舆单路 S 线 ≤ 120s · 弱火/风",
-    weaknesses: ["Fire", "Wind"],
-    resistances: ["Electric"],
-    stageId: "shiyu_33_3",
-    refHp: 11_500_000,
+    isAdversity: true,
+    name: "绝境首领 · 异构·库萨里库",
+    subtitle: "绝境非线性计分 · 6.14亿血 · 弱火 · 识破锐化+50%/3万满奖",
+    weaknesses: ["Fire"],
+    resistances: [],
+    stageId: "da_34_armorer",
+    allowedStageIds: DA_V34_P1_STAGE_IDS,
+    refHp: 613_956_869,
+    enemyDef: 953,
+    stunMultBase: 1.5,
+    dazeThreshold: 4800,
+    stunDurationBase: 11.5,
+    anomThresholdScale: 1.15,
+    miasmaFactor: 1.0,
+    highAggro: true,
+    roomMods: {
+      roomSharpDmg: 0.50,
+      roomLacDmg: 0.15,
+      critDmgResMult: 0.75,
+      uptimeByArchetype: { armorer: 0.88, anomaly: 0.84, rupture: 0.80, attack: 0.80 },
+      mechanicSummary: "绝境6.14亿(28%=1.5万/39%=2.5万分) · 识破(锐化+50%/锐暴+15%) · 侵蚀盾"
+    },
+    mechanicsNote: "v3.4.1 当期绝境首领（6.14亿血，953防，弱火无抗）：采用非线性计分（打28%血=1.5万伤害分/2万总分3★，39%血=2.5万伤害分/3万总分满奖）；招架叠4层「识破」大幅放大锋御锐化与锐暴，非锋御常规双暴队受侵蚀盾压制。"
+  },
+
+  // ======================== Ongoing Shiyu 5th Frontier (2026/11/27 – 2026/12/11) ========================
+  {
+    id: "shiyu_v333_r1",
+    mode: "shiyu",
+    cycleTag: "当期式舆 · 第五防线 1 间",
+    dateRange: "2026/11/27 – 2026/12/11",
+    status: "ongoing",
+    name: "第五防线 · 1 间「征服者」",
+    subtitle: "5万分制(S≥2.5万) · 6379万总血 · 弱电·风/抗物理 · 瞬风裂界",
+    weaknesses: ["Electric", "Wind"],
+    resistances: ["Physical"],
+    stageId: "shiyu_333_r1",
+    refHp: 63_790_000,
     enemyDef: 953,
     stunMultBase: 1.5,
     dazeThreshold: 4000,
@@ -140,62 +229,132 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     anomThresholdScale: 1.0,
     miasmaFactor: 1.0,
     highAggro: false,
-    mechanicsNote: "v3.4 式舆一期：1间防御+15%/锐化+20%/锋御无视20%火抗；3间强攻风伤+30%/攻击+10%/强化E无视20%风抗且普攻+40%，挽昼/赛维里安/满影佩洛伊斯均极度顺风。"
+    roomMods: {
+      uptimeByArchetype: { attack: 0.85, armorer: 0.84, anomaly: 0.84, rupture: 0.84 },
+      mechanicSummary: "小怪+4705万首领 · 光学迷彩紫盾 · 强攻暴伤+40%/风伤+30%"
+    },
+    mechanicsNote: "2026/11/27 – 12/11 当期式舆第五防线 1 间（总血6379万，S线25,000分，三间S+需10万分）：弱电/风抗物理，征服者具备光学迷彩紫盾机制；房间增益「瞬风裂界」仅利好强攻/风属性。"
   },
   {
-    id: "shiyu_v34_p1_b",
+    id: "shiyu_v333_r2",
     mode: "shiyu",
-    cycleTag: "v3.4 式舆防卫战 · 一期剧变",
-    dateRange: "2026/12/04 – 2026/12/18",
+    cycleTag: "当期式舆 · 第五防线 2 间",
+    dateRange: "2026/11/27 – 2026/12/11",
     status: "ongoing",
-    name: "剧变节点 7 · 2 间（异常火暴击 / 帷幕高压）",
-    subtitle: "式舆单路 S 线 ≤ 120s · 弱火/以太 + 秽盾",
-    weaknesses: ["Fire", "Ether"],
-    resistances: ["Electric"],
-    stageId: "da_veil",
-    refHp: 12_200_000,
-    enemyDef: 1150,
+    name: "第五防线 · 2 间「秽蚀·『骇鸟』」",
+    subtitle: "5万分制(S≥2.5万) · 6111万总血 · 弱火·电/抗以太 · 炎霆焚星",
+    weaknesses: ["Fire", "Electric"],
+    resistances: ["Ether"],
+    stageId: "shiyu_333_r2",
+    refHp: 61_110_000,
+    enemyDef: 953,
     stunMultBase: 1.5,
-    dazeThreshold: 4400,
+    dazeThreshold: 4200,
     stunDurationBase: 12.0,
     anomThresholdScale: 1.0,
-    miasmaFactor: 0.80,
+    miasmaFactor: 0.88,
     highAggro: false,
-    mechanicsNote: "v3.4 式舆一期 2 间（火异常积蓄+10%/火异常伤+10%/异常暴击+60精通）兼顾以太帷幕与贯穿压血，蕾菲维三异常与仪玄+潜能橘福福+卢西娅优势明显。"
+    roomMods: {
+      uptimeByArchetype: { armorer: 0.88, anomaly: 0.88, rupture: 0.88, attack: 0.88 },
+      mechanicSummary: "小怪+4498万秽盾首领 · 锋御防+15%/锐化+15% · 无视10%火电抗"
+    },
+    mechanicsNote: "2026/11/27 – 12/11 当期式舆第五防线 2 间（总血6111万，弱火/电，抗以太，带秽息盾）：房间增益「炎霆焚星」赋予锋御+15%防/+15%锐化与火·电10%无视抗，是挽昼与克拉蕾本期的绝对优势间。"
+  },
+  {
+    id: "shiyu_v333_r3",
+    mode: "shiyu",
+    cycleTag: "当期式舆 · 第五防线 3 间",
+    dateRange: "2026/11/27 – 2026/12/11",
+    status: "ongoing",
+    name: "第五防线 · 3 间「秽蚀·色雷斯人」",
+    subtitle: "5万分制(S≥2.5万) · 6224万总血 · 弱以太·风/抗电 · 灵域碎壁",
+    weaknesses: ["Ether", "Wind"],
+    resistances: ["Electric"],
+    stageId: "shiyu_333_r3",
+    refHp: 62_240_000,
+    enemyDef: 953,
+    stunMultBase: 1.5,
+    dazeThreshold: 4200,
+    stunDurationBase: 11.5,
+    anomThresholdScale: 1.0,
+    miasmaFactor: 0.85,
+    highAggro: true,
+    roomMods: {
+      uptimeByArchetype: { armorer: 0.82, anomaly: 0.84, rupture: 0.84, attack: 0.82 },
+      mechanicSummary: "2精英+5067万秽盾首领 · 抗电 · 升空无敌轴 · 帷幕无视20%以太抗"
+    },
+    mechanicsNote: "2026/11/27 – 12/11 当期式舆第五防线 3 间（总血6224万，弱以太/风，抗电，带秽息盾与滞空机制）：「灵域碎壁」利好以太帷幕/异常体系，电属性队伍遭遇20%抗性与秽盾双重压制。"
+  },
+
+  // ======================== Upcoming Previews (12/11 Shiyu & 12/18 DA) ========================
+  {
+    id: "shiyu_v34_p1_r1",
+    mode: "shiyu",
+    cycleTag: "下期式舆 3.4 一期 · 12/11 预告",
+    dateRange: "2026/12/11 – 2026/12/25",
+    status: "upcoming",
+    name: "3.4 一期式舆 · 第五防线 1 间预告",
+    subtitle: "12/11 换期 · 6300万总血 · 弱火/抗冰 · 锋御无视20%火抗",
+    weaknesses: ["Fire"],
+    resistances: ["Ice"],
+    stageId: "shiyu_341_r1",
+    refHp: 63_000_000,
+    enemyDef: 953,
+    stunMultBase: 1.5,
+    dazeThreshold: 4200,
+    stunDurationBase: 12.0,
+    anomThresholdScale: 1.0,
+    miasmaFactor: 1.0,
+    highAggro: false,
+    roomMods: {
+      uptimeByArchetype: { armorer: 0.88, anomaly: 0.86, rupture: 0.86, attack: 0.86 },
+      mechanicSummary: "12/11 新期 · 全员防+15% · 锋御锐化+20%/火锋御无视20%火抗"
+    },
+    mechanicsNote: "2026/12/11 上线的 v3.4.1 式舆第五防线 1 间预告：防+15%、锋御锐化+20%且锋御无视20%火抗（同期的 2 间为火异常暴击、3 间为强攻风伤普攻+40%）。"
   },
   {
     id: "da_v34_next_1",
     mode: "da",
-    cycleTag: "v3.4 危局强袭战 · 二期预告",
-    dateRange: "2026/12/20 – 2027/01/07",
+    cycleTag: "v3.4.2 危局强袭战 · 12/18 预告",
+    dateRange: "2026/12/18 – 2027/01/01",
     status: "upcoming",
-    name: "异构·基塔布鲁·滞变畸兽（1480重甲高压）",
-    subtitle: "二期极端首领压力测试 · 1480 防 + 1.30× 异常条",
-    weaknesses: ["Fire", "Electric"],
-    resistances: ["Ice"],
+    isAdversity: true,
+    name: "二期绝境预告 · 异构·基塔布鲁·滞变畸兽",
+    subtitle: "12/18 换期绝境 · 6.20亿血 · 弱火·风 · 1.25×异常条压力",
+    weaknesses: ["Fire", "Wind"],
+    resistances: [],
     stageId: "da_34_armorer",
-    refHp: 78_000_000,
-    enemyDef: 1480,
+    allowedStageIds: ["da_34_armorer", "da_34_elec_anom", "da_34_blazing"],
+    refHp: 620_000_000,
+    enemyDef: 953,
     stunMultBase: 1.5,
     dazeThreshold: 4800,
     stunDurationBase: 11.0,
-    anomThresholdScale: 1.30,
+    anomThresholdScale: 1.25,
     miasmaFactor: 1.0,
     highAggro: true,
-    mechanicsNote: "v3.4 二期危局极端首领（同期试炼：新生之结·？？？ / 魇缚者·叶释渊 / 基塔布鲁）：1480 超高重甲大幅放大无视防御（挽昼+星之碑4件套40%无视防/知更鸟M1 20%减防）与命破贯穿收益。"
+    roomMods: {
+      roomSharpDmg: 0.35,
+      critDmgResMult: 0.78,
+      uptimeByArchetype: { armorer: 0.86, anomaly: 0.82, rupture: 0.80, attack: 0.80 },
+      mechanicSummary: "12/18 绝境预告 · 6.20亿非线性计分 · 1.25×异常抗性"
+    },
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局绝境首领预告（同期试炼：新生之结·？？？ / 魇缚者·叶释渊 / 滞变畸兽）：高压多段攻势与 1.25× 异常积蓄门槛。"
   },
+
+  // ======================== Archive Neutral Reference ========================
   {
     id: "da_v33_arc_1",
     mode: "da",
     cycleTag: "跨版本基准 · 往期档案",
-    dateRange: "2026/10/14 – 2026/11/11",
+    dateRange: "2026/11/06 – 2026/11/20",
     status: "archive",
     name: "提丰·重装破坏者（标准感电木桩）",
-    subtitle: "往期标准木桩 · 953 防 + 175% 易伤",
+    subtitle: "往期标准木桩 · 2.15亿血 · 953防 + 175%易伤 · 无场地Buff",
     weaknesses: ["Electric", "Wind"],
     resistances: ["Fire"],
     stageId: "none",
-    refHp: 64_000_000,
+    refHp: 215_000_000,
     enemyDef: 953,
     stunMultBase: 1.75,
     dazeThreshold: 4000,
@@ -203,16 +362,27 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     anomThresholdScale: 1.0,
     miasmaFactor: 1.0,
     highAggro: false,
-    mechanicsNote: "经典弹刀破韧型首领，高失衡易伤窗口适合作为跨版本队伍横向对比的标准参考桩。"
+    roomMods: {
+      uptimeByArchetype: { armorer: 0.90, anomaly: 0.90, rupture: 0.90, attack: 0.90 },
+      mechanicSummary: "标准弹刀高易伤参考桩 · 无特殊减伤机制"
+    },
+    mechanicsNote: "经典弹刀破韧型首领，953 标准防御 + 175% 高失衡易伤 + 无场地 Buff，适合作为跨版本电/风队伍横向对比基准。"
   }
 ];
 
-export function buildEnvPatchForEndgamePreset(preset: EndgameBossPreset): Partial<EnvConfig> {
-  const elemResMap = makeZeroElemResMap(0);
+export function buildEnvPatchForEndgamePreset(
+  preset: EndgameBossPreset,
+  overrideStageId?: string
+): Partial<EnvConfig> {
+  const elemResMap = makeZeroResMap();
   for (const w of preset.weaknesses) elemResMap[w] = -0.20;
   for (const r of preset.resistances) elemResMap[r] = 0.20;
+  const chosenStage =
+    overrideStageId && preset.allowedStageIds?.includes(overrideStageId)
+      ? overrideStageId
+      : preset.stageId;
   return {
-    stageId: preset.stageId,
+    stageId: chosenStage,
     elemResMap,
     enemyDef: preset.enemyDef,
     stunMultBase: preset.stunMultBase,
@@ -221,17 +391,23 @@ export function buildEnvPatchForEndgamePreset(preset: EndgameBossPreset): Partia
     anomThresholdScale: preset.anomThresholdScale,
     miasmaFactor: preset.miasmaFactor,
     highAggro: preset.highAggro,
+    bossRoomMods: preset.roomMods ? { ...preset.roomMods } : null,
     activeEndgameId: preset.id
   };
 }
 
 /**
  * Checks whether the current live environment matches every boss parameter
- * of a given endgame preset (stage buff, DEF, elemental resistances, stun & miasma).
+ * of a given endgame preset (stage buff or allowed cycle buff, DEF, elemental
+ * resistances, stun & miasma).
  */
 export function doesEnvMatchEndgamePreset(env: any, preset: EndgameBossPreset): boolean {
   if (!env || !preset) return false;
-  if ((env.stageId || "none") !== preset.stageId) return false;
+  const sid = env.stageId || "none";
+  const stageOk = preset.allowedStageIds?.length
+    ? (sid === preset.stageId || preset.allowedStageIds.includes(sid))
+    : sid === preset.stageId;
+  if (!stageOk) return false;
   if (Math.abs((Number(env.enemyDef) || 0) - preset.enemyDef) >= 0.5) return false;
   if (Math.abs((Number(env.stunMultBase) || 0) - preset.stunMultBase) >= 0.005) return false;
   if (Math.abs((Number(env.dazeThreshold) || 0) - preset.dazeThreshold) >= 1) return false;
@@ -240,7 +416,7 @@ export function doesEnvMatchEndgamePreset(env: any, preset: EndgameBossPreset): 
   if (Math.abs(Number(env.miasmaFactor ?? 1) - preset.miasmaFactor) >= 0.005) return false;
   if (Boolean(env.highAggro) !== Boolean(preset.highAggro)) return false;
 
-  const expectedRes = makeZeroElemResMap(0);
+  const expectedRes = makeZeroResMap();
   for (const w of preset.weaknesses) expectedRes[w] = -0.20;
   for (const r of preset.resistances) expectedRes[r] = 0.20;
   const curRes = env.elemResMap || {};
@@ -264,19 +440,124 @@ export function resolveMatchedEndgamePreset(env: any): EndgameBossPreset | undef
   return ENDGAME_BOSS_PRESETS.find((p) => doesEnvMatchEndgamePreset(env, p));
 }
 
+const SHIYU_TIME_BRACKETS: Array<{ end: number; mult: number }> = [
+  { end: 60, mult: 5.0 },
+  { end: 70, mult: 4.2 },
+  { end: 80, mult: 3.5 },
+  { end: 90, mult: 3.0 },
+  { end: 105, mult: 2.5 },
+  { end: 120, mult: 2.0 },
+  { end: 135, mult: 1.6 },
+  { end: 150, mult: 1.3 },
+  { end: 300, mult: 1.0 }
+];
+
+function getShiyuTimeMult(t: number): number {
+  for (const b of SHIYU_TIME_BRACKETS) {
+    if (t <= b.end) return b.mult;
+  }
+  return 1.0;
+}
+
+/**
+ * Computes Shiyu Defense Critical Node 5th Frontier score (0–50,000 per room)
+ * by integrating continuous damage points (8,000 base) + wave clear bonuses
+ * (500 mob wave at 25% time + 1,500 boss kill at 100% time) across official
+ * time-bracket multipliers (5.0× down to 1.0×, 300s hard cap).
+ */
+export function computeShiyu5Score(clearSec: number): { score: number; timedOut: boolean } {
+  if (!Number.isFinite(clearSec) || clearSec <= 0) return { score: 0, timedOut: true };
+  const capT = 300;
+  const timedOut = clearSec > capT;
+  const effectiveT = Math.min(clearSec, capT);
+  let total = 0;
+
+  // Integrate continuous 8,000 base damage points across [0, effectiveT]
+  let prev = 0;
+  for (const b of SHIYU_TIME_BRACKETS) {
+    if (prev >= effectiveT) break;
+    const segEnd = Math.min(b.end, effectiveT);
+    const dt = Math.max(0, segEnd - prev);
+    if (dt > 0) {
+      total += (dt / clearSec) * 8000 * b.mult;
+    }
+    prev = b.end;
+  }
+
+  // Wave 1 (mob wave) clear bonus: 500 base pts at 25% of clearSec
+  const mobClearT = clearSec * 0.25;
+  if (mobClearT <= capT) {
+    total += 500 * getShiyuTimeMult(mobClearT);
+  }
+  // Final boss kill bonus: 1,500 base pts at clearSec (only if cleared within 300s)
+  if (!timedOut) {
+    total += 1500 * getShiyuTimeMult(clearSec);
+  }
+  return { score: Math.min(50000, Math.round(total)), timedOut };
+}
+
+function resolveCombatUptime(roomMods: BossRoomMods | null | undefined, carryWt?: string): number {
+  const byArch = roomMods?.uptimeByArchetype;
+  if (!byArch) return PRACTICAL_COMBAT_UPTIME;
+  const key =
+    carryWt === "Armorer" ? "armorer" :
+    carryWt === "Anomaly" ? "anomaly" :
+    carryWt === "Rupture" ? "rupture" :
+    carryWt ? "attack" : null;
+  if (key && typeof byArch[key] === "number" && Number.isFinite(byArch[key])) {
+    return byArch[key] as number;
+  }
+  const vals = Object.values(byArch).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (vals.length > 0) return vals.reduce((a, b) => a + b, 0) / vals.length;
+  return PRACTICAL_COMBAT_UPTIME;
+}
+
 export function estimateEndgamePerformance(
   teamActualDps: number,
   da3MinTotal: number,
-  env: any
+  env: any,
+  squadMeta?: EndgameSquadMeta
 ): EndgameEstimate {
   const activePreset = resolveMatchedEndgamePreset(env);
+  const roomMods: BossRoomMods | null = env?.bossRoomMods || activePreset?.roomMods || null;
+  const isAdversity = Boolean(activePreset?.isAdversity);
   const daRefHp = activePreset?.mode === "da" ? activePreset.refHp : DEFAULT_DA_KILL_HP;
   const shiyuRefHp = activePreset?.mode === "shiyu" ? activePreset.refHp : DEFAULT_SHIYU_SIDE_HP;
-  const daOpsScore = Math.max(0, Math.min(5000, Math.round(Number(env?.daOpsScore ?? 4000))));
 
-  const eff3mDmg = Math.max(0, Number(da3MinTotal) || 0) * PRACTICAL_COMBAT_UPTIME;
-  const daKillPct = daRefHp > 0 ? eff3mDmg / daRefHp : 0;
-  const daDmgScore = Math.min(60000, Math.round(daKillPct * 60000));
+  const rawOps = Math.max(0, Math.min(5000, Math.round(Number(env?.daOpsScore ?? 5000))));
+  let daOpsScore = rawOps;
+  let opsCappedReason: string | null = null;
+  if (
+    typeof roomMods?.opsScoreCapNoAnom === "number" &&
+    squadMeta !== undefined &&
+    (squadMeta.anomCount ?? 0) === 0
+  ) {
+    if (rawOps > roomMods.opsScoreCapNoAnom) {
+      daOpsScore = roomMods.opsScoreCapNoAnom;
+      opsCappedReason = `无异常角色驱散赴火，操作分封顶 ${roomMods.opsScoreCapNoAnom}`;
+    }
+  }
+
+  const combatUptimeFactor = resolveCombatUptime(roomMods, squadMeta?.carryWt);
+  const liveDps = Math.max(0, Number(teamActualDps) || 0) * LIVE_DMG_SCALE;
+  const effLive3mDmg = Math.max(0, Number(da3MinTotal) || 0) * LIVE_DMG_SCALE * combatUptimeFactor;
+  const daKillPct = daRefHp > 0 ? effLive3mDmg / daRefHp : 0;
+
+  let daDmgScore = 0;
+  if (isAdversity) {
+    // Official v3.4 Deadly Assault Adversity piecewise nonlinear curve:
+    // 0–28% HP -> 0–15,000 pts | 28–39% HP -> 15,000–25,000 pts | 39–100% HP -> 25,000–60,000 pts
+    const p = Math.max(0, Math.min(1, daKillPct));
+    if (p <= 0.28) {
+      daDmgScore = Math.round((p / 0.28) * 15000);
+    } else if (p <= 0.39) {
+      daDmgScore = Math.round(15000 + ((p - 0.28) / 0.11) * 10000);
+    } else {
+      daDmgScore = Math.round(25000 + ((p - 0.39) / 0.61) * 35000);
+    }
+  } else {
+    daDmgScore = Math.min(60000, Math.round(daKillPct * 60000));
+  }
   const daTotalScore = Math.min(65000, daDmgScore + daOpsScore);
 
   let daStars: 0 | 1 | 2 | 3 = 0;
@@ -286,38 +567,74 @@ export function estimateEndgamePerformance(
     daStars = 3;
     daTierLabel = "3★ 击杀满分";
     daTierClass = "ok";
-  } else if (daTotalScore >= 40000) {
-    daStars = 3;
-    daTierLabel = "3★ 高分强杀";
-    daTierClass = "ok";
-  } else if (daTotalScore >= 20000) {
-    daStars = 3;
-    daTierLabel = "3★ 稳过满星";
-    daTierClass = "ok";
-  } else if (daTotalScore >= 14000) {
-    daStars = 2;
-    daTierLabel = "2★ 接近满星";
-    daTierClass = "info";
-  } else if (daTotalScore >= 6000) {
-    daStars = 1;
-    daTierLabel = "1★ 待提练度";
-    daTierClass = "warn";
+  } else if (isAdversity) {
+    if (daTotalScore >= 40000) {
+      daStars = 3;
+      daTierLabel = "3★ 绝境高分";
+      daTierClass = "ok";
+    } else if (daTotalScore >= 30000) {
+      daStars = 3;
+      daTierLabel = "3★ 绝境满奖";
+      daTierClass = "ok";
+    } else if (daTotalScore >= 20000) {
+      daStars = 3;
+      daTierLabel = "3★ 绝境过线";
+      daTierClass = "info";
+    } else if (daTotalScore >= 14000) {
+      daStars = 2;
+      daTierLabel = "2★ 绝境吃力";
+      daTierClass = "warn";
+    } else if (daTotalScore >= 6000) {
+      daStars = 1;
+      daTierLabel = "1★ 绝境未过3★";
+      daTierClass = "warn";
+    }
+  } else {
+    if (daTotalScore >= 40000) {
+      daStars = 3;
+      daTierLabel = "3★ 高分强杀";
+      daTierClass = "ok";
+    } else if (daTotalScore >= 24000) {
+      daStars = 3;
+      daTierLabel = "3★ 稳过满星";
+      daTierClass = "ok";
+    } else if (daTotalScore >= 20000) {
+      daStars = 3;
+      daTierLabel = "3★ 压线满星";
+      daTierClass = "info";
+    } else if (daTotalScore >= 14000) {
+      daStars = 2;
+      daTierLabel = "2★ 差临门一脚";
+      daTierClass = "warn";
+    } else if (daTotalScore >= 6000) {
+      daStars = 1;
+      daTierLabel = "1★ 练度/对策不足";
+      daTierClass = "warn";
+    }
   }
 
-  const effDps = Math.max(1, (Number(teamActualDps) || 0) * PRACTICAL_COMBAT_UPTIME);
-  const shiyuClearSec = teamActualDps > 0 ? Math.min(999, shiyuRefHp / effDps) : 999;
+  const effLiveDps = Math.max(1, liveDps * combatUptimeFactor);
+  const shiyuClearSec = liveDps > 0 ? Math.min(999, shiyuRefHp / effLiveDps + SHIYU_WAVE_OVERHEAD_SEC) : 999;
+  const { score: shiyuScore, timedOut: shiyuTimedOut } =
+    liveDps > 0 ? computeShiyu5Score(shiyuClearSec) : { score: 0, timedOut: true };
 
-  let shiyuGradeLabel = "超时风险";
+  let shiyuGradeLabel = "B 级/超时";
   let shiyuGradeClass: "ok" | "info" | "warn" = "warn";
-  if (shiyuClearSec <= 50) {
-    shiyuGradeLabel = "S 极速竞速";
+  if (!shiyuTimedOut && shiyuScore >= 40000) {
+    shiyuGradeLabel = "S+ 极速冲榜";
     shiyuGradeClass = "ok";
-  } else if (shiyuClearSec <= 95) {
+  } else if (!shiyuTimedOut && shiyuScore >= 33334) {
+    shiyuGradeLabel = "S+ 冲10万";
+    shiyuGradeClass = "ok";
+  } else if (!shiyuTimedOut && shiyuScore >= 28000) {
     shiyuGradeLabel = "S 级舒适";
     shiyuGradeClass = "ok";
-  } else if (shiyuClearSec <= 150) {
-    shiyuGradeLabel = "S 级及格";
+  } else if (!shiyuTimedOut && shiyuScore >= 25000) {
+    shiyuGradeLabel = "S 级压线";
     shiyuGradeClass = "info";
+  } else if (!shiyuTimedOut && shiyuScore >= 18000) {
+    shiyuGradeLabel = "A 级未满S";
+    shiyuGradeClass = "warn";
   }
 
   return {
@@ -329,10 +646,15 @@ export function estimateEndgamePerformance(
     daTierClass,
     daKillPct,
     daRefHp,
+    isAdversity,
+    opsCappedReason,
+    shiyuScore,
     shiyuClearSec,
+    shiyuTimedOut,
     shiyuGradeLabel,
     shiyuGradeClass,
     shiyuRefHp,
-    combatUptimeFactor: PRACTICAL_COMBAT_UPTIME
+    combatUptimeFactor,
+    liveDps
   };
 }

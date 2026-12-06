@@ -138,10 +138,70 @@ export interface BangbooDef {
   [key: string]: any;
 }
 
+export interface StageBuffRule {
+  /** Optional specialty filter for the recipient agent (e.g. ["Armorer"], ["Anomaly"], ["Attack"]) */
+  roles?: Array<SpecialtyCode | string>;
+  /** Optional element filter for the recipient agent (e.g. ["Fire"], ["Ice", "Ether"], ["Wind"]) */
+  elems?: Array<ElementCode | string>;
+  /** Optional squad-level mechanic requirement */
+  requireTeam?: "veil" | "anomCrit" | "elecAnom" | "fireAnom" | "anomaly" | "armorer";
+  dmg?: number;
+  dmg_basic?: number;
+  atk_pct?: number;
+  hp_pct?: number;
+  def_pct?: number;
+  cr?: number;
+  cd?: number;
+  def_shred?: number;
+  res_shred?: number;
+  anom_dmg?: number;
+  disorder_dmg?: number;
+  abloom_dmg?: number;
+  buildup?: number;
+  ap?: number;
+  sheer_dmg?: number;
+  lac_dmg?: number;
+  sharp_dmg?: number;
+  stun_mult?: number;
+}
+
+export interface BossRoomMods {
+  /** Multiplier on all Anomaly/Disorder/Abloom damage taken (e.g. 0.60 for Newborn Chain -40% Anomaly DMG) */
+  anomDmgTakenMult?: number;
+  /** Anomaly/Disorder/Abloom damage taken multiplier indexed by squad Anomaly count [0, 1, 2+] (e.g. Truvia 蜡翼) */
+  anomDmgTakenMultByAnom?: [number, number, number];
+  /** Bonus Abloom DMG granted when squad has >=1 Anomaly agent (e.g. Phaethon 赴火 dispel +30% Abloom) */
+  abloomBonusIfAnom?: number;
+  /** Bonus anomaly buildup rate granted by room effect (e.g. Truvia +10%) */
+  buildupBonus?: number;
+  /** Effective CRIT DMG taken multiplier for regular CRIT teams (Attack/Rupture) under Corruptive Barrier / 赴火 */
+  critDmgResMult?: number;
+  /** Apply critDmgResMult only when squad has 0 Anomaly agents (e.g. Phaethon 赴火 dispelled by Anomaly) */
+  critDmgResOnlyWithoutAnom?: boolean;
+  /** Room Sharp DMG bonus for Armorer (e.g. Newborn Chain 裂核 +30%, Adversity Kusarikku 识破 +45%) */
+  roomSharpDmg?: number;
+  /** Room Laceration DMG bonus for Armorer (e.g. Adversity Kusarikku 识破 +15%) */
+  roomLacDmg?: number;
+  /** Room Stun DMG Multiplier bonus (e.g. Newborn Chain 裂核 +20%) */
+  roomStunMult?: number;
+  /** Practical combat uptime overrides by primary carry archetype (reflects purple shields / phase invuln / parry stalls) */
+  uptimeByArchetype?: {
+    armorer?: number;
+    anomaly?: number;
+    rupture?: number;
+    attack?: number;
+  };
+  /** Cap on realistic Deadly Assault ops score when squad lacks Anomaly triggers (e.g. Phaethon 焚风 3500 max) */
+  opsScoreCapNoAnom?: number;
+  /** Short badge summary displayed on boss cards / environment bar */
+  mechanicSummary?: string;
+}
+
 export interface StageBuffDef {
   id: string;
   name: string;
   desc?: string;
+  rules?: StageBuffRule[];
   [key: string]: any;
 }
 
@@ -256,6 +316,7 @@ export interface EnvConfig {
   er2pcCountsInit: boolean;
   swapConfig: SwapConfig;
   timelineBlocks?: TimelineBlock[];
+  bossRoomMods?: BossRoomMods | null;
   [key: string]: any;
 }
 

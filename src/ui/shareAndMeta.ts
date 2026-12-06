@@ -20,16 +20,16 @@ import { attachFocusTrap, clampNum, focusFirstIn, restoreFocusSafe, showStudioPr
 const REPO_ISSUES_URL = "https://github.com/h-void/zzz-dmg-calculator/issues/new";
 
 export const STUDIO_VERSION = "v3.4.1";
-export const STUDIO_UPDATED_AT = "2026/12/02";
+export const STUDIO_UPDATED_AT = "2026/12/05";
 
 export const MODULE_UPDATES: Array<{ module: string; date: string; summary: string }> = [
+  { module: "05 敌人环境 · v3.4.1 正式服当期对齐", date: "2026/12/05", summary: "校准 2026/12/05 线上危局 3.4.1（3 试炼：新生之结 3.40亿 / 法厄同 2.25亿 / 特里薇亚 2.65亿 + 1 绝境：异构·库萨里库 6.14亿非线性计分，全员 953 防，自动匹配淬火/环缭/炽灭三选一增益）与当期式舆第五防线 3 间（50,000 分制分段计时，S≥25,000）；补全场地 Buff 职业/属性/机制条件门控与首领房间特殊机制（异常减伤40%/裂核/赴火/蜡翼/侵蚀盾/识破）" },
   { module: "v3.4.1 公测正式服实装精校", date: "2026/12/02", summary: "对照 EnkaNetwork v3.4 正式服解包与 12/02 更新公告全量校准：挽昼(极昼+40%暴击/20%无视防、M1-M6、掌控78/精通77)、卡芙卡(生命7788/核心+90精通/蛛蜕遗歌35%伤+15%紊乱/M1-M6)、知更鸟(M6全队+15%锐化伤、防拐无额外能力锁)、赤翼夜曲4件套50%暴击阈值门控修正、薇薇安/橘福福潜能终值、Enka 公共跨域中继升级(r.jina.ai)、槽位新增「局外面板」速览与全12项角色详情抽屉、锋御基防显示与立绘锚点精校、老用户本地存档自动迁移与 v3.4 危局/式舆正式首领档期" },
   { module: "v3.4.0 数据大更 · 长日终尽", date: "2026/11/28", summary: "基于 3.4.5 创作体验服 (Beta V5) 与官方前瞻预校准（12/02 公测上线）：新增挽昼、卡芙卡、知更鸟 3 名 S 级代理人及专武、星之碑/赤翼夜曲驱动盘、梦游布/帕姆邦布、薇薇安&橘福福潜能激发、佩洛伊斯免费 M6 满影与 v3.4 危局/式舆首领档期" },
   { module: "04 养成收益 · 金数矩阵", date: "2026/11/20", summary: "新增主C×队友二维金数矩阵 DPS 热力图、金数效率前沿与 1→N 金最优加金路径，点击格子一键套用" },
   { module: "01 词条寻优 & 03 乘区账本", date: "2026/11/20", summary: "升级 1 词条精度边际爬山+局部交换最优分配（极限最优/快速均衡/自定义三态）；开放全 3 槽位乘区来源账本" },
   { module: "02 合轴排轴 · 单招明细", date: "2026/11/20", summary: "点击甘特图任意动作块实时展示该招式伤害占比、瞬时六维乘区与短轴拐覆盖窗口状态" },
   { module: "06 机制百科 & 回能计算器", date: "2026/11/20", summary: "新增四大伤害公式与异常系数表、全 65 代理人底层帧数表、独立回能/喧响阈值计算器、新手术语速查表与全装备图鉴" },
-  { module: "05 敌人环境 · 实战参考线", date: "2026/12/02", summary: "对齐 v3.4 正式服危局强袭战（异构·库萨里库 / 焚昼余火·法厄同 / 以太异体·特里薇亚）与式舆剧变一期档期预设，右侧输出轨实时折算危局预估分与式舆单路通关秒数" },
   { module: "分享码 & 站点透明度", date: "2026/11/20", summary: "支持纯前端 URL 配置分享链接 (#s=...)、站内更新公告、公开开发计划与强制重新加载页面" }
 ];
 
@@ -141,7 +141,7 @@ export function encodeWorkspaceToShareCode(): string {
       mi: st.env.miasmaFactor ?? 1,
       ag: st.env.highAggro ? 1 : 0,
       eg: st.env.activeEndgameId || "",
-      op: st.env.daOpsScore ?? 4000,
+      op: st.env.daOpsScore ?? 5000,
       rs: Object.keys(nonZeroRes).length > 0 ? nonZeroRes : undefined
     }
   };
@@ -253,7 +253,7 @@ export function decodeAndApplyShareCode(code: string): boolean {
     if (e.mi !== undefined) appStore.state.env.miasmaFactor = clampNum(e.mi, 0.2, 1.0, 1.0).value;
     appStore.state.env.highAggro = Boolean(e.ag);
     if (e.eg !== undefined) appStore.state.env.activeEndgameId = e.eg;
-    if (e.op !== undefined) appStore.state.env.daOpsScore = clampNum(e.op, 0, 5000, 4000, true).value;
+    if (e.op !== undefined) appStore.state.env.daOpsScore = clampNum(e.op, 0, 5000, 5000, true).value;
     const nextRes = makeDefaultElemResMap();
     if (e.rs && typeof e.rs === "object") {
       for (const k of Object.keys(nextRes)) {
@@ -261,7 +261,9 @@ export function decodeAndApplyShareCode(code: string): boolean {
       }
     }
     appStore.state.env.elemResMap = nextRes;
-    appStore.state.env.activeEndgameId = resolveMatchedEndgamePreset(appStore.state.env)?.id || "";
+    const matchedPreset = resolveMatchedEndgamePreset(appStore.state.env);
+    appStore.state.env.activeEndgameId = matchedPreset?.id || "";
+    appStore.state.env.bossRoomMods = matchedPreset?.roomMods ? deepClone(matchedPreset.roomMods) : null;
 
     if (
       parsed.vw &&
@@ -479,9 +481,9 @@ function renderMetaModal(): void {
           </p>
         </div>
         <div class="meta-row">
-          <strong>危局强袭战 / 式舆防卫战参考线说明</strong>
+          <strong>危局强袭战 / 式舆第五防线参考线说明</strong>
           <p class="muted" style="font-size:12px;line-height:1.65;margin:6px 0 0;">
-            右侧输出轨与「05 敌人与环境」中的危局预估分与式舆预估秒数，默认对理论全轴 DPS 乘以 <code>0.90</code> 实战有效输出率（扣除首领转场/无敌帧），并按参考首领血量与操作分（默认 4,000 分，可手动微调 0~5,000）换算，帮助将抽象 DPS 锚定到实际满星门槛。
+            右侧输出轨与「05 敌人与环境」中的危局预估分与式舆第五防线积分，会先将理论全轴输出按正式服血量尺度校准并乘以各首领与流派对应的实战有效输出率（约 <code>78%~90%</code>，扣除转场/紫盾/升空无敌帧），同时严格结算场地 Buff 的职业/属性/机制触发条件与首领房间特殊机制；危局绝境首领采用 <code>28%→15,000 / 39%→25,000</code> 非线性计分（30,000 分满奖），式舆第五防线按 <code>5.0×→1.0×</code> 官方分段计时积分（单间 S≥25,000，三间 S+≥100,000），并结合操作分（默认 5,000 满操作分，可手动微调 0~5,000）给出实战过本参考。
           </p>
         </div>
         <div class="meta-row">

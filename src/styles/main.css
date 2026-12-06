@@ -3340,6 +3340,27 @@ html.dark .gm-cell.is-cur .gm-cell-val { color: #fff; }
   border-color: var(--error);
   background: var(--error-soft);
 }
+.eg-card.adversity {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+.eg-mech-bar {
+  font-size: 10.5px;
+  line-height: 1.38;
+  padding: 3px 7px;
+  border-left: 2px solid var(--accent);
+  background: var(--card);
+  color: var(--foreground-soft);
+}
+.eg-buff-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: var(--foreground-soft);
+}
 .eg-note {
   font-size: 11px;
   line-height: 1.45;

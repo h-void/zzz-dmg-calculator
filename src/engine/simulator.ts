@@ -1089,6 +1089,96 @@ export function getEffectiveAnomSplit(ch, slotCfg) {
   return ch.prof.anom_split;
 }
 
+export function resolveEffectiveStageBuff(rawStage: any, ch: any, ctx: any, roomMods: any = null) {
+  const s = rawStage || STAGE_BUFFS.none;
+  const out = {
+    dmg: Number(s.dmg) || 0,
+    dmg_basic: Number(s.dmg_basic) || 0,
+    atk_pct: Number(s.atk_pct) || 0,
+    hp_pct: Number(s.hp_pct) || 0,
+    def_pct: Number(s.def_pct) || 0,
+    cr: Number(s.cr) || 0,
+    cd: Number(s.cd) || 0,
+    def_shred: Number(s.def_shred) || 0,
+    res_shred: Number(s.res_shred) || 0,
+    anom_dmg: Number(s.anom_dmg) || 0,
+    disorder_dmg: Number(s.disorder_dmg) || 0,
+    abloom_dmg: Number(s.abloom_dmg) || 0,
+    buildup: Number(s.buildup) || 0,
+    ap: Number(s.ap) || 0,
+    sheer_dmg: Number(s.sheer_dmg) || 0,
+    lac_dmg: Number(s.lac_dmg) || 0,
+    sharp_dmg: Number(s.sharp_dmg) || 0,
+    stun_mult: Number(s.stun_mult) || 0,
+    anomTakenMult: 1.0,
+    critDmgResMult: 1.0
+  };
+
+  if (Array.isArray(s.rules)) {
+    for (const r of s.rules) {
+      if (!r || typeof r !== "object") continue;
+      if (Array.isArray(r.roles) && r.roles.length > 0 && !r.roles.includes(ch.wt)) continue;
+      if (Array.isArray(r.elems) && r.elems.length > 0 && !r.elems.includes(ch.eb)) continue;
+      let teamScale = 1.0;
+      if (r.requireTeam) {
+        if (r.requireTeam === "veil" && !ctx?.teamHasVeil) continue;
+        else if (r.requireTeam === "anomCrit" && !ctx?.teamHasAnomCrit) continue;
+        else if (r.requireTeam === "anomaly" && (ctx?.anomCount || 0) < 1) continue;
+        else if (r.requireTeam === "armorer" && (ctx?.armorerCount || 0) < 1) continue;
+        else if (r.requireTeam === "elecAnom") {
+          teamScale = Number(ctx?.elecAnomCov) || 0;
+          if (teamScale <= 0) continue;
+        } else if (r.requireTeam === "fireAnom") {
+          teamScale = Number(ctx?.fireAnomCov) || 0;
+          if (teamScale <= 0) continue;
+        }
+      }
+      if (r.dmg) out.dmg += r.dmg * teamScale;
+      if (r.dmg_basic) out.dmg_basic += r.dmg_basic * teamScale;
+      if (r.atk_pct) out.atk_pct += r.atk_pct * teamScale;
+      if (r.hp_pct) out.hp_pct += r.hp_pct * teamScale;
+      if (r.def_pct) out.def_pct += r.def_pct * teamScale;
+      if (r.cr) out.cr += r.cr * teamScale;
+      if (r.cd) out.cd += r.cd * teamScale;
+      if (r.def_shred) out.def_shred += r.def_shred * teamScale;
+      if (r.res_shred) out.res_shred += r.res_shred * teamScale;
+      if (r.anom_dmg) out.anom_dmg += r.anom_dmg * teamScale;
+      if (r.disorder_dmg) out.disorder_dmg += r.disorder_dmg * teamScale;
+      if (r.abloom_dmg) out.abloom_dmg += r.abloom_dmg * teamScale;
+      if (r.buildup) out.buildup += r.buildup * teamScale;
+      if (r.ap) out.ap += r.ap * teamScale;
+      if (r.sheer_dmg) out.sheer_dmg += r.sheer_dmg * teamScale;
+      if (r.lac_dmg) out.lac_dmg += r.lac_dmg * teamScale;
+      if (r.sharp_dmg) out.sharp_dmg += r.sharp_dmg * teamScale;
+      if (r.stun_mult) out.stun_mult += r.stun_mult * teamScale;
+    }
+  }
+
+  if (roomMods && typeof roomMods === "object") {
+    if (roomMods.roomSharpDmg && ch.wt === "Armorer") out.sharp_dmg += Number(roomMods.roomSharpDmg) || 0;
+    if (roomMods.roomLacDmg && ch.wt === "Armorer") out.lac_dmg += Number(roomMods.roomLacDmg) || 0;
+    if (roomMods.roomStunMult) out.stun_mult += Number(roomMods.roomStunMult) || 0;
+    if (roomMods.buildupBonus) out.buildup += Number(roomMods.buildupBonus) || 0;
+    if (roomMods.abloomBonusIfAnom && (ctx?.anomCount || 0) >= 1) {
+      out.abloom_dmg += Number(roomMods.abloomBonusIfAnom) || 0;
+    }
+    if (typeof roomMods.anomDmgTakenMult === "number" && Number.isFinite(roomMods.anomDmgTakenMult)) {
+      out.anomTakenMult *= Math.max(0.1, roomMods.anomDmgTakenMult);
+    }
+    if (Array.isArray(roomMods.anomDmgTakenMultByAnom) && roomMods.anomDmgTakenMultByAnom.length >= 3) {
+      const idx = Math.min(2, Math.max(0, ctx?.anomCount || 0));
+      const mVal = Number(roomMods.anomDmgTakenMultByAnom[idx]);
+      if (Number.isFinite(mVal) && mVal > 0) out.anomTakenMult *= mVal;
+    }
+    if (typeof roomMods.critDmgResMult === "number" && Number.isFinite(roomMods.critDmgResMult)) {
+      const applies = !roomMods.critDmgResOnlyWithoutAnom || (ctx?.anomCount || 0) === 0;
+      if (applies) out.critDmgResMult *= Math.max(0.2, Math.min(1.0, roomMods.critDmgResMult));
+    }
+  }
+
+  return out;
+}
+
 export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, sub, aaActive, tbInput, env, ctx, slotCfg = null, memberIdx = 0, selfMemberCtx: any = null) {
   const mods = getMindscapeMods(ch, m, slotCfg);
   const st = evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, sub, mods, ctx, slotCfg);
@@ -1096,7 +1186,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   const prof = ch.prof || {}, cid = ch.id, wt = ch.wt;
   const sh = getEffectiveSlotShares(ch, slotCfg, ctx, memberIdx);
   const potOn = slotCfg?.potOverride === "on" ? true : (slotCfg?.potOverride === "off" ? false : (ctx.potAwakening !== false));
-  const stage = env.stageBuffs || STAGE_BUFFS.none;
+  const stage = resolveEffectiveStageBuff(env.stageBuffs || STAGE_BUFFS.none, ch, ctx, env.bossRoomMods || null);
 
   // Merge candidate-sheet self-buff (if separated from tbInput) + per-slot custom extra combat buffs
   const tb = { ...tbInput };
@@ -1200,7 +1290,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   if (cid === "1301") c_atk_flat += (init_er >= 1.6 ? Math.min(700, 280 + ((init_er - 1.6) / 0.1) * 20) : 280) * coreBuffScale;
 
   const combat_atk = init_atk * (1 + c_atk_pct) + c_atk_flat;
-  const combat_hp = init_hp * (1 + tb.hp_pct);
+  const combat_hp = init_hp * (1 + tb.hp_pct + (stage.hp_pct || 0));
   const combat_def = init_def * (1 + eff.c_def + tb.def_pct + (stage.def_pct || 0)) + (wt === "Armorer" ? 250.0 * coreBuffScale : 0.0) + tb.def_flat;
 
   const c_cr = init_cr + (prof.self_cr || 0) * coreBuffScale + aa_cr + f4.c_cr + eff.c_cr + tb.cr + (stage.cr || 0);
@@ -1271,9 +1361,11 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   let breakdown: any = {};
   const subParts: Record<string, number> = {};
   const anomSplit = getEffectiveAnomSplit(ch, slotCfg);
+  const cdResM = stage.critDmgResMult ?? 1.0;
+  const anomTakenM = stage.anomTakenMult ?? 1.0;
 
   const catSpecBonus = {
-    basic: eff.dmg_basic + d2a.dmg_basic + d2b.dmg_basic + f4.dmg_basic,
+    basic: eff.dmg_basic + d2a.dmg_basic + d2b.dmg_basic + f4.dmg_basic + (stage.dmg_basic || 0),
     dash: eff.dmg_dash + d2a.dmg_dash + d2b.dmg_dash + f4.dmg_dash,
     ex: eff.dmg_ex + f4.dmg_ex + aa_ex,
     chain: tb.dmg_chain + (mods.dmg_chain || 0),
@@ -1288,7 +1380,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
 
   if (wt === "Rupture") {
     const sheer = Math.floor(0.1 * combat_hp) + Math.floor(0.3 * combat_atk) + (prof.self_sheer_flat || 0) * coreBuffScale + eff.c_sheer + tb.sheer;
-    const critM = 1.0 + Math.min(1.0, Math.max(0, c_cr)) * c_cd;
+    const critM = 1.0 + Math.min(1.0, Math.max(0, c_cr)) * (c_cd * cdResM);
     const resM = calcResMult(0);
     const sheerIndepM = 1.0 + f4.dmg_sheer + (stage.sheer_dmg || 0);
     const dmgM = (1.0 + base_dmg_bonus + (sh.basic || 0) * catSpecBonus.basic + (sh.ex || 0) * catSpecBonus.ex + (sh.ult || 0) * catSpecBonus.ult) * sheerIndepM;
@@ -1296,7 +1388,10 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     subParts.sheer = rawDmg;
     breakdown = { formulaType: "命破·贯穿直伤", baseLabel: "贯穿力", baseVal: sheer, combat_atk, combat_hp, critM, dmgM, defM: 1.0, resM, stunMult, sShare, c_cr, c_cd, totalPen, shred: 1.0, enemyElemRes, sheerIndepM, subParts };
   } else if (wt === "Armorer") {
-    const lacDmg = ch.scd + (prof.self_lac_dmg || 0) * coreBuffScale + aa_lac + tb.lac_dmg + (stage.lac_dmg || 0);
+    const rawLacDmg = ch.scd + (prof.self_lac_dmg || 0) * coreBuffScale + aa_lac + tb.lac_dmg + (stage.lac_dmg || 0);
+    // On non-Armorer-favored bosses (no roomSharpDmg, e.g. Phaethon Blazing or Trivia barrier), Armorer CRIT/Laceration also faces the room's CRIT/barrier resistance.
+    const armorerCdResM = env.bossRoomMods?.roomSharpDmg ? 1.0 : cdResM;
+    const lacDmg = rawLacDmg * armorerCdResM;
     const cr1 = Math.min(1.0, Math.max(0, c_cr)), cr2 = Math.max(0, Math.min(1.0, c_cr - 1.0));
     const critM = (1 - cr1) + cr1 * (1 - cr2) * (1 + lacDmg) + cr1 * cr2 * Math.pow(1 + lacDmg, 2);
     const defM = calcDefMult(0), resM = calcResMult(0);
@@ -1304,16 +1399,16 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     const dmgM = (1 + base_dmg_bonus + (sh.basic || 0) * catSpecBonus.basic) * sharpIndepM * miasmaMult;
     rawDmg = combat_def * critM * dmgM * defM * resM * stunMult * mods.skill_lv_mult * mods.proc_mult * aa_proc;
     subParts.sharp = rawDmg;
-    breakdown = { formulaType: "锋御·锐利二次撕裂", baseLabel: "局内防御", baseVal: combat_def, combat_def, critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd: lacDmg, cr2, totalPen, shred: Math.min(1, baseShred), enemyElemRes, sharpIndepM, subParts };
+    breakdown = { formulaType: "锋御·锐利二次撕裂", baseLabel: "局内防御", baseVal: combat_def, combat_def, critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd: rawLacDmg, cr2, totalPen, shred: Math.min(1, baseShred), enemyElemRes, sharpIndepM, subParts };
   } else if (anomSplit) {
     const sp = anomSplit;
-    const critM = 1.0 + Math.min(1.0, Math.max(0, c_cr)) * c_cd;
+    const critM = 1.0 + Math.min(1.0, Math.max(0, c_cr)) * (c_cd * cdResM);
     const defM = calcDefMult(0), resM = calcResMult(0);
     const directDmgM = (1.0 + base_dmg_bonus + (sh.basic || 0) * catSpecBonus.basic + (sh.dash || 0) * catSpecBonus.dash + (sh.ex || 0) * catSpecBonus.ex + (sh.ult || 0) * catSpecBonus.ult) * miasmaMult;
     const directVal = combat_atk * critM * directDmgM * defM * resM * stunMult;
     const freeBuildup = ctx.freedomBluesElems.has(ch.eb) ? 0.20 : 0;
     const bbBuildup = ctx.bangboo?.elemBuildup?.[ch.eb] || 0;
-    const buildupBonus = eff.buildup + aa_buildup + tb.buildup + freeBuildup + bbBuildup + (prof.cr_to_buildup ? Math.min(0.80, Math.min(1.0, Math.max(0, c_cr))) : 0);
+    const buildupBonus = eff.buildup + aa_buildup + tb.buildup + (stage.buildup || 0) + freeBuildup + bbBuildup + (prof.cr_to_buildup ? Math.min(0.80, Math.min(1.0, Math.max(0, c_cr))) : 0);
     const anomResScale = Math.max(0.5, Number(env.anomThresholdScale) || 1.0);
     const amFactor = Math.pow(combat_am / (130.0 * anomResScale), 0.55) * Math.pow(1 + Math.max(0, buildupBonus), 0.45);
     const anomDmgM = (1.0 + base_dmg_bonus + f4.dmg_anom + (prof.self_anom || 0) + aa_anom + tb.anom_dmg + eff.dmg_anom + (stage.anom_dmg || 0)) * miasmaMult;
@@ -1358,16 +1453,16 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       ? (sShare * inStunVal + (1 - sShare) * (outStunVal + Math.max(0, (env.stunMultBase ?? 1.50) - 1.0) * 0.72))
       : stunMult;
     const kafkaErLoop = cid === "1651" ? Math.pow(Math.min(3.4, Math.max(1.2, eff_er)) / 2.6, 0.20) : 1.0;
-    const anomVal = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * defM * resM * stunMult * anomCrit * refringeM * amFactor * 0.45 * ownReal.anomRealizationMult * dilutionMult * anomMechM * kafkaErLoop;
+    const anomVal = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * defM * resM * stunMult * anomCrit * refringeM * amFactor * 0.45 * ownReal.anomRealizationMult * dilutionMult * anomMechM * kafkaErLoop * anomTakenM;
     const disDmgM = anomDmgM + disorder_extra * miasmaMult;
-    const disVal = combat_atk * (c_ap / 100) * anomLvMult * disDmgM * defM * resM * disStunMult * anomCrit * refringeM * amFactor * 0.45 * disDurM * disAvailM * (mods.yanagi_pol_mult || 1) * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop;
+    const disVal = combat_atk * (c_ap / 100) * anomLvMult * disDmgM * defM * resM * disStunMult * anomCrit * refringeM * amFactor * 0.45 * disDurM * disAvailM * (mods.yanagi_pol_mult || 1) * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop * anomTakenM;
     const abDefM = calcDefMult(tb.def_ign_abloom || 0);
-    const abMult = 1 + eff.dmg_abloom + (cid === "1541" ? Math.max(0, init_am - 150) * 0.0035 : 0) + (cid === "1331" && potOn ? 0.65 : 0);
+    const abMult = 1 + eff.dmg_abloom + (stage.abloom_dmg || 0) + (cid === "1541" ? Math.max(0, init_am - 150) * 0.0035 : 0) + (cid === "1331" && potOn ? 0.65 : 0);
     const abScale = cid === "1501" ? (init_am / 150) : 1.0;
     const abFac = Math.pow(1 + Math.max(0, buildupBonus), 0.25);
     const abModMult = cid === "1641" ? (mods.phx_ab_mult || 1) : 1.0;
     const abAvailM = (cid === "1561" && !ctx.velinaVortexOk) ? 0.65 : 1.0;
-    const abVal = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * abDefM * resM * stunMult * anomCrit * refringeM * abMult * abScale * abFac * 0.45 * abModMult * abAvailM;
+    const abVal = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * abDefM * resM * stunMult * anomCrit * refringeM * abMult * abScale * abFac * 0.45 * abModMult * abAvailM * anomTakenM;
 
     const pDirect = (sp.direct || 0) * directVal * mods.skill_lv_mult * mods.proc_mult * aa_proc;
     const pAnom   = (sp.anom || 0) * anomVal * mods.proc_mult * aa_proc;
@@ -1406,8 +1501,8 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       c_cr, c_cd, totalPen, shred: Math.min(1, baseShred), enemyElemRes, effDisSec, anomTelemetry, subParts
     };
   } else {
-    let critM = 1.0 + Math.min(1.0, Math.max(0, c_cr)) * c_cd;
-    if (cid === "1481" && aaActive) critM = (1 - (sh.ex || 0)) * critM + (sh.ex || 0) * (1 + Math.min(1, Math.max(0, c_cr)) * (c_cd + 0.50));
+    let critM = 1.0 + Math.min(1.0, Math.max(0, c_cr)) * (c_cd * cdResM);
+    if (cid === "1481" && aaActive) critM = (1 - (sh.ex || 0)) * critM + (sh.ex || 0) * (1 + Math.min(1, Math.max(0, c_cr)) * ((c_cd + 0.50) * cdResM));
     const defM = calcDefMult(((sh.basic || 0) + (sh.ult || 0)) * eff.def_ign_bu);
     const resM = calcResMult(((sh.chain || 0) + (sh.ult || 0)) * eff.res_ign_cu);
     const dmgM = (1.0 + base_dmg_bonus + (sh.basic || 0) * catSpecBonus.basic + (sh.dash || 0) * catSpecBonus.dash + (sh.ex || 0) * catSpecBonus.ex + (sh.ult || 0) * catSpecBonus.ult) * miasmaMult;
@@ -1423,7 +1518,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     if (cid === "1031") {
       const freeBuildup = ctx.freedomBluesElems.has(ch.eb) ? 0.20 : 0;
       const bbBuildup = ctx.bangboo?.elemBuildup?.[ch.eb] || 0;
-      const buildupBonus = eff.buildup + tb.buildup + freeBuildup + bbBuildup;
+      const buildupBonus = eff.buildup + tb.buildup + (stage.buildup || 0) + freeBuildup + bbBuildup;
       const erCastFactor = Math.pow(Math.min(4.8, Math.max(1.4, eff_er)) / 2.80, 0.22);
       const amFactor = Math.pow(combat_am / 95.0, 0.55) * Math.pow(1 + Math.max(0, buildupBonus), 0.45) * erCastFactor;
       const anomDmgM = (1.0 + base_dmg_bonus + f4.dmg_anom + tb.anom_dmg + eff.dmg_anom + (stage.anom_dmg || 0)) * miasmaMult;
@@ -1431,7 +1526,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       const hasAnomMate = ctx.anomCount >= 1 || ctx.freedomBluesElems.size >= 1;
       const disRate = !ctx.canDisorder ? 0 : (hasAnomMate ? 0.28 : 0.04);
       const disBonus = disRate * (anomDmgM + disorder_extra) / Math.max(1, anomDmgM);
-      const corrDmg = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * defM * resM * stunMult * phxCritM * amFactor * (0.14 + disBonus);
+      const corrDmg = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * defM * resM * stunMult * phxCritM * amFactor * (0.14 + disBonus) * anomTakenM;
       rawDmg += corrDmg;
       subParts.corruption = corrDmg;
     }
@@ -1452,6 +1547,8 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   breakdown.totalResIgn = totalResIgn;
   breakdown.defLvFactor = defLvFactor;
   breakdown.miasmaMult = miasmaMult;
+  breakdown.anomTakenMult = anomTakenM;
+  breakdown.critDmgResMult = cdResM;
   breakdown.inStunVal = inStunVal;
   breakdown.outStunVal = outStunVal;
   breakdown.s_pen_flat = s_pen_flat;
@@ -1482,7 +1579,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       setPct: wt === "Armorer" ? 0 : f4.c_atk,
       wepPct: wt === "Armorer" ? eff.c_def : eff.c_atk,
       teamPct: wt === "Armorer" ? tb.def_pct : (wt === "Rupture" ? tb.hp_pct : tb.atk_pct),
-      stagePct: wt === "Armorer" ? (stage.def_pct || 0) : (stage.atk_pct || 0),
+      stagePct: wt === "Armorer" ? (stage.def_pct || 0) : (wt === "Rupture" ? (stage.hp_pct || 0) : (stage.atk_pct || 0)),
       selfFlat: wt === "Armorer" ? 250.0 * coreBuffScale : (wt === "Rupture" ? (prof.self_sheer_flat || 0) * coreBuffScale + eff.c_sheer : (c_atk_flat - tb.atk_flat)),
       teamFlat: wt === "Armorer" ? tb.def_flat : (wt === "Rupture" ? tb.sheer : tb.atk_flat),
       finalVal: breakdown.baseVal
@@ -2115,6 +2212,7 @@ function buildSubOptCacheKey(
     env.er2pcCountsInit !== false ? 1 : 0,
     env.stunPhysicsMode || "physics",
     env.stageBuffs || null,
+    env.bossRoomMods || null,
     ctx?.bangboo?.id || "none",
     Math.round((ctx?.effStunShare?.[m.ch.id] ?? 0) * 1e5),
     Math.round((ctx?.teamDazeBuff ?? 0) * 1e4),
@@ -2645,6 +2743,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
   const teamElems = new Set(activeMembers.map(m => m.ch.eb));
   const anomBars = new Set(activeMembers.map(m => m.ch.anomBar || m.ch.eb));
   const anomCount = activeMembers.filter(m => m.ch.wt === "Anomaly").length;
+  const armorerCount = activeMembers.filter(m => m.ch.wt === "Armorer").length;
   const stunCount = activeMembers.filter(m => m.ch.wt === "Stun").length;
   const attackCount = activeMembers.filter(m => m.ch.wt === "Attack").length;
   const windCount = activeMembers.filter(m => m.ch.eb === "Wind").length;
@@ -2653,6 +2752,13 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
   const teamHasVeil = activeMembers.some(m => m.ch.prof?.has_ether_veil);
   const teamHasPhoenix = activeMembers.some(m => m.ch.id === "1641");
   const teamHasJane = activeMembers.some(m => m.ch.id === "1261");
+  const teamHasAnomCrit = teamHasPhoenix || teamHasJane || activeMembers.some(m => m.ch.id === "1501" && m.m >= 2);
+  const elecAnomCov = activeMembers.some(m => m.ch.eb === "Electric" && m.ch.wt === "Anomaly")
+    ? 1.0
+    : (activeMembers.some(m => m.ch.eb === "Electric") ? 0.35 : 0);
+  const fireAnomCov = activeMembers.some(m => m.ch.eb === "Fire" && m.ch.wt === "Anomaly")
+    ? 1.0
+    : (activeMembers.some(m => m.ch.eb === "Fire") ? 0.35 : 0);
   const velinaVortexOk = nonWindCount >= 1 && activeMembers.length >= 2;
   const teamHasContam = windCount >= 1 && nonWindCount >= 1;
   const canDisorder = anomBars.size >= 2;
@@ -2715,8 +2821,9 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     qaSwap,
     bangboo,
     activeCount: activeMembers.length,
-    teamElems, anomCount, stunCount, attackCount, windCount, nonWindCount,
-    hasAtkOrRup, teamHasVeil, mateHasVeil, teamHasPhoenix, teamHasJane,
+    teamElems, anomCount, armorerCount, stunCount, attackCount, windCount, nonWindCount,
+    hasAtkOrRup, teamHasVeil, mateHasVeil, teamHasPhoenix, teamHasJane, teamHasAnomCrit,
+    elecAnomCov, fireAnomCov,
     velinaVortexOk, teamHasContam, canDisorder, anomDurBonus, barDurExt, hasNangongPol,
     effStunShare, freedomBluesElems, teamDazeBuff: bangboo?.dazeBonus || 0,
     slotMvMult: Object.fromEntries(activeMembers.map(m => [m.ch.id, safeFiniteNum(m.cfg.mvMult, 0.2, 3.0, 1.0)])),

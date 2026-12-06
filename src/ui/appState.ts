@@ -215,8 +215,9 @@ export function makeInitialState(): WorkbenchAppState {
       subRollCap: 18,
       potAwakening: true,
       er2pcCountsInit: true,
-      daOpsScore: 4000,
-      activeEndgameId: ""
+      daOpsScore: 5000,
+      activeEndgameId: "",
+      bossRoomMods: null
     }
   };
 }
@@ -366,8 +367,10 @@ const LEGACY_ENDGAME_ID_MAP: Record<string, string> = {
   da_v33_cur_1: "da_v34_cur_1",
   da_v33_cur_2: "da_v34_cur_2",
   da_v33_cur_3: "da_v34_cur_3",
-  shiyu_v33_p3_a: "shiyu_v34_p1_a",
-  shiyu_v33_p3_b: "shiyu_v34_p1_b",
+  shiyu_v33_p3_a: "shiyu_v333_r1",
+  shiyu_v33_p3_b: "shiyu_v333_r2",
+  shiyu_v34_p1_a: "shiyu_v333_r1",
+  shiyu_v34_p1_b: "shiyu_v333_r2",
   da_v33_next_1: "da_v34_next_1"
 };
 
@@ -459,7 +462,7 @@ export function normalizeWorkspaceState(parsed: any): WorkbenchAppState {
       disorderSec: safeFinite(rawEnv.disorderSec, 0, 10, 7.0),
       miasmaFactor: safeFinite(rawEnv.miasmaFactor, 0.2, 1.0, 1.0),
       rollBudget: Math.round(safeFinite(rawEnv.rollBudget, 10, 42, 28)),
-      daOpsScore: Math.round(safeFinite(rawEnv.daOpsScore, 0, 5000, 4000)),
+      daOpsScore: Math.round(safeFinite(rawEnv.daOpsScore, 0, 5000, 5000)),
       activeEndgameId: candidateEndgameId,
       elemResMap: safeResMap,
       swapConfig: {
@@ -468,7 +471,9 @@ export function normalizeWorkspaceState(parsed: any): WorkbenchAppState {
       }
     }
   };
-  next.env.activeEndgameId = resolveMatchedEndgamePreset(next.env)?.id || "";
+  const matchedPreset = resolveMatchedEndgamePreset(next.env);
+  next.env.activeEndgameId = matchedPreset?.id || "";
+  next.env.bossRoomMods = matchedPreset?.roomMods ? deepClone(matchedPreset.roomMods) : null;
 
   next.slots = [0, 1, 2].map((i) => {
     const s = parsed.slots[i];
@@ -524,6 +529,7 @@ export function fmtNum(v: unknown): string {
 
 export function fmtWan(v: unknown): string {
   const n = Number(v) || 0;
+  if (Math.abs(n) >= 100000000) return `${(n / 100000000).toFixed(2)}亿`;
   if (Math.abs(n) >= 10000) return `${(n / 10000).toFixed(1)}万`;
   return fmtNum(n);
 }
