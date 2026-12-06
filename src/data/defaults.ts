@@ -217,7 +217,7 @@ export const DEFAULT_DISC_SETS: Record<string, DiscSetDef> = {
 
 export const DEFAULT_BANGBOOS: BangbooDef[] = [
   {"id":"none","n":"不携带邦布 (纯3人基准)","r":"A","elem":"Physical","camp":"通用","dazeBonus":0.0,"teamDmg":0.0,"teamAtkFlat":0,"teamAp":0,"teamSheer":0,"erFlat":0.0,"elemBuildup":{},"chainMv":0,"desc":"不计入4号位邦布增益与失衡/异常积蓄辅助，用于纯三人面板纸面对比"},
-  {"id":"b_snap","n":"咔嚓仔","r":"S","elem":"Ether","camp":"天琴座","dazeBonus":0.025,"teamDmg":0.085,"teamAtkFlat":0,"teamAp":0,"teamSheer":0,"erFlat":0.0,"elemBuildup":{"Ether":0.06},"chainMv":420,"desc":"相机快门增益：触发快速支援或极限闪避时为前台代理提供最高约8.5%~10%增伤覆盖，耀嘉音/合轴队通用首选"},
+  {"id":"b_snap","n":"咔嚓仔","r":"S","elem":"Ether","camp":"天琴座","dazeBonus":0.025,"teamDmg":0.085,"teamAtkFlat":0,"teamAp":0,"teamSheer":0,"erFlat":0.0,"elemBuildup":{"Ether":0.06},"chainMv":420,"desc":"相机快门增益：触发快速支援或极限闪避时为前台代理提供增伤覆盖（随星级 1★+6.8% ~ 5★+10.0% 实时缩放），耀嘉音/合轴队通用首选"},
   {"id":"b_butler","n":"巴特勒","r":"S","elem":"Physical","camp":"维多利亚家政","dazeBonus":0.03,"teamDmg":0.0,"teamAtkFlat":0,"teamAp":0,"teamSheer":0,"erFlat":0.28,"elemBuildup":{},"chainMv":480,"desc":"制作热香饼周期性为前台角色输送能量(折算等效+0.28回能)，缓解缺能主C/辅助强化特殊技循环"},
   {"id":"b_resonaboo","n":"共鸣布","r":"S","elem":"Ether","camp":"通用以太","dazeBonus":0.025,"teamDmg":0.0,"teamAtkFlat":0,"teamAp":0,"teamSheer":0,"erFlat":0.0,"elemBuildup":{"Ether":0.18},"chainMv":430,"desc":"召唤以太黑洞聚怪并高额积蓄以太侵蚀(+18%以太积蓄贡献)，辅助耀妮/朱鸢/薇薇安/爱芮快速挂侵蚀压条"},
   {"id":"b_sharkboo","n":"鲨牙布","r":"S","elem":"Ice","camp":"通用冰系","dazeBonus":0.025,"teamDmg":0.0,"teamAtkFlat":0,"teamAp":0,"teamSheer":0,"erFlat":0.0,"elemBuildup":{"Ice":0.18},"chainMv":460,"desc":"布置旱地猎鲨陷阱高频积蓄冰属性异常(+18%冰积蓄贡献)，辅助星见雅/艾莲/希格莉德/极地4件套触发冻结碎冰"},
@@ -236,8 +236,8 @@ export const DEFAULT_BANGBOOS: BangbooDef[] = [
   {"id":"b_knightboo","n":"骑士布","r":"A","elem":"Ether","camp":"通用免费","dazeBonus":0.02,"teamDmg":0.0,"teamAtkFlat":100,"teamAp":0,"teamSheer":0,"erFlat":0.16,"elemBuildup":{},"chainMv":320,"desc":"A级免费满星活动邦布：拾取星徽提供+100固定攻击力与回能续航"},
   {"id":"b_sumoboo","n":"扑击布","r":"A","elem":"Physical","camp":"通用击破","dazeBonus":0.06,"teamDmg":0.0,"teamAtkFlat":0,"teamAp":0,"teamSheer":0,"erFlat":0.0,"elemBuildup":{},"chainMv":380,"desc":"A级平民破韧神布：敌人失衡值高于50%时大幅提升邦布削韧效率(+6.0%等效破韧提速)"},
   {"id":"b_avocaboo","n":"果核布","r":"A","elem":"Ether","camp":"通用生存","dazeBonus":0.01,"teamDmg":0.0,"teamAtkFlat":0,"teamAp":0,"teamSheer":0,"erFlat":0.0,"elemBuildup":{},"chainMv":240,"safeHeal":true,"desc":"周期性发射回血甜点，鏖战高塔高压环境下提升危险合轴存活容错"},
-  {"id":"b_sleepwalker","n":"梦游布","r":"S","elem":"Physical","camp":"罗斯凯利法","dazeBonus":0.045,"teamDmg":0.0,"teamAtkFlat":0,"teamAp":0,"teamSheer":0,"erFlat":0.0,"elemBuildup":{"Physical":0.08},"chainMv":590,"desc":"罗斯凯利法锋御专配：高失衡削韧(+4.5%)并为挽昼提供独立伤害增幅(1★+2.5%~5★+5%，默认按约3★+4%建模)"},
-  {"id":"b_pompom","n":"帕姆","r":"A","elem":"Physical","camp":"未知之域","dazeBonus":0.025,"teamDmg":0.0,"teamAtkFlat":0,"teamAp":0,"teamSheer":0,"erFlat":0.0,"elemBuildup":{"Physical":0.14},"chainMv":380,"desc":"v3.4活动免费满星A级邦布：为「未知之域」阵营角色(卡芙卡/知更鸟)提供独立伤害+1.5%与物理协同"}
+  {"id":"b_sleepwalker","n":"梦游布","r":"S","elem":"Physical","camp":"罗斯凯利法","dazeBonus":0.045,"teamDmg":0.0,"teamAtkFlat":0,"teamAp":0,"teamSheer":0,"erFlat":0.0,"elemBuildup":{"Physical":0.08},"chainMv":590,"desc":"罗斯凯利法锋御专配：高失衡削韧并为挽昼提供独立伤害增幅（随星级 1★+2.5% ~ 5★+5.0% 实时缩放）"},
+  {"id":"b_pompom","n":"帕姆","r":"A","elem":"Physical","camp":"未知之域","dazeBonus":0.025,"teamDmg":0.0,"teamAtkFlat":0,"teamAp":0,"teamSheer":0,"erFlat":0.0,"elemBuildup":{"Physical":0.14},"chainMv":380,"desc":"v3.4活动免费满星A级邦布：为「未知之域」阵营角色(卡芙卡/知更鸟)提供独立伤害增幅（1★+0.75% ~ 5★+1.5%）与物理协同"}
 ];
 
 export const DEFAULT_STAGE_BUFFS: Record<string, StageBuffDef> = {

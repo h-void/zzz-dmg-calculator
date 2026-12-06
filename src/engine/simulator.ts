@@ -28,7 +28,7 @@ import {
   resolveAgentAnomalyBar
 } from "./anomalyEngine";
 import { analyzeTimeline, evalSwapCancelEngine, makeDefaultSwapConfig } from "./swapTimeline";
-import type { GlobalDiscOptResult, GlobalDiscOptSlotDiff } from "../types";
+import type { BangbooDef, GlobalDiscOptResult, GlobalDiscOptSlotDiff } from "../types";
 
 // ============================================================================
 // Weapon Effects (Built-in + Full Custom Override/Additive Support)
@@ -38,6 +38,71 @@ function safeFiniteNum(v: unknown, min: number, max: number, fallback: number): 
   const n = Number(v);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
+}
+
+export function getDefaultBangbooStar(bb: BangbooDef | null | undefined): number {
+  if (!bb || bb.id === "none") return 1;
+  return bb.r === "A" ? 5 : 1;
+}
+
+export interface ScaledBangboo extends BangbooDef {
+  star: number;
+  sleepwalkerMult?: number;
+  pompomMult?: number;
+}
+
+/**
+ * Scales a Bangboo definition according to its star level (1★ ~ 5★).
+ * Built-in S-rank entries are authored at ~3★ baseline (0.80×..1.20× across 1★..5★),
+ * while built-in A-rank entries are authored at 5★ baseline (0.66×..1.00× across 1★..5★).
+ */
+export function resolveScaledBangboo(
+  bb: BangbooDef | null | undefined,
+  starInput?: number | null
+): ScaledBangboo {
+  const base = bb || BANGBOO_MAP.none;
+  if (!base || base.id === "none") {
+    return { ...(base || ({ id: "none", n: "不携带邦布", r: "-", elem: "Physical", camp: "通用", dazeBonus: 0, teamDmg: 0, teamAtkFlat: 0, teamAp: 0, teamSheer: 0, erFlat: 0, elemBuildup: {}, chainMv: 0, desc: "" } as BangbooDef)), star: 0 };
+  }
+  const defStar = getDefaultBangbooStar(base);
+  const star = starInput !== undefined && starInput !== null
+    ? Math.round(safeFiniteNum(starInput, 1, 5, defStar))
+    : defStar;
+  const isARank = base.r === "A";
+  const statScale = isARank ? (0.66 + (star - 1) * 0.085) : (0.80 + (star - 1) * 0.10);
+  const utilScale = isARank ? (0.70 + (star - 1) * 0.075) : (0.82 + (star - 1) * 0.09);
+
+  const scaledBuildup: Record<string, number> = {};
+  if (base.elemBuildup) {
+    for (const [k, v] of Object.entries(base.elemBuildup)) {
+      scaledBuildup[k] = Number(((Number(v) || 0) * utilScale).toFixed(4));
+    }
+  }
+
+  let scaledTeamDmg = (base.teamDmg || 0) * statScale;
+  if (base.id === "b_snap" && Math.abs((base.teamDmg || 0) - 0.085) < 1e-6) {
+    scaledTeamDmg = 0.068 + (star - 1) * 0.008; // Authentic Snap 1★ 6.8% ~ 5★ 10.0%
+  }
+
+  const out: ScaledBangboo = {
+    ...base,
+    star,
+    dazeBonus: Number(((base.dazeBonus || 0) * utilScale).toFixed(4)),
+    teamDmg: Number(scaledTeamDmg.toFixed(4)),
+    teamAtkFlat: Math.round((base.teamAtkFlat || 0) * statScale),
+    teamAp: Math.round((base.teamAp || 0) * statScale),
+    teamSheer: Math.round((base.teamSheer || 0) * statScale),
+    erFlat: Number(((base.erFlat || 0) * statScale).toFixed(4)),
+    elemBuildup: scaledBuildup,
+    chainMv: Math.round((base.chainMv || 0) * statScale)
+  };
+  if (base.id === "b_sleepwalker") {
+    out.sleepwalkerMult = 1 + 0.025 + (star - 1) * 0.00625; // 1★ +2.5% ~ 5★ +5.0%
+  }
+  if (base.id === "b_pompom") {
+    out.pompomMult = 1 + 0.0075 + (star - 1) * 0.001875; // 1★ +0.75% ~ 5★ +1.5%
+  }
+  return out;
 }
 
 export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = null) {
@@ -2213,7 +2278,7 @@ function buildSubOptCacheKey(
     env.stunPhysicsMode || "physics",
     env.stageBuffs || null,
     env.bossRoomMods || null,
-    ctx?.bangboo?.id || "none",
+    `${ctx?.bangboo?.id || "none"}:${ctx?.bangboo?.star ?? 0}`,
     Math.round((ctx?.effStunShare?.[m.ch.id] ?? 0) * 1e5),
     Math.round((ctx?.teamDazeBuff ?? 0) * 1e4),
     ctx?.freedomBluesElems ? [...ctx.freedomBluesElems].sort().join(",") : "",
@@ -2737,8 +2802,8 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
   };
 
   const bangboo = (!opts.ignoreBangboo && env.bangbooId && BANGBOO_MAP[env.bangbooId])
-    ? BANGBOO_MAP[env.bangbooId]
-    : BANGBOO_MAP.none;
+    ? resolveScaledBangboo(BANGBOO_MAP[env.bangbooId], env.bangbooStar)
+    : resolveScaledBangboo(BANGBOO_MAP.none, 0);
 
   const teamElems = new Set(activeMembers.map(m => m.ch.eb));
   const anomBars = new Set(activeMembers.map(m => m.ch.anomBar || m.ch.eb));
@@ -3050,8 +3115,8 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
         tbOther.buildup += anomCtx.icefireUptime * 0.20; // Miyabi Icefire (冰焰): +20% teammate Anomaly Buildup!
       }
       if (m.ch.wt === "Rupture") tbOther.sheer += bangboo?.teamSheer || 0;
-      if (bangboo?.id === "b_sleepwalker" && m.ch.id === "1601") tbOther.extra_mult *= 1.04;
-      if (bangboo?.id === "b_pompom" && m.ch.campId === "18") tbOther.extra_mult *= 1.015;
+      if (bangboo?.id === "b_sleepwalker" && m.ch.id === "1601") tbOther.extra_mult *= bangboo.sleepwalkerMult ?? 1.04;
+      if (bangboo?.id === "b_pompom" && m.ch.campId === "18") tbOther.extra_mult *= bangboo.pompomMult ?? 1.015;
 
       // Merge teammate buffs ONLY; self-buff is evaluated dynamically from each candidate sheet inside evalSlotDamage!
       activeMembers.forEach(src => {

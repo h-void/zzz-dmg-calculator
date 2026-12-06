@@ -48,9 +48,11 @@ import {
   computeMindscapeLadder,
   computeNextGoldROI,
   findViableTeams,
+  getDefaultBangbooStar,
   optimizeTeamDiscsGlobal,
   rankDiscSetsForSlot,
   rankWeaponsForSlot,
+  resolveScaledBangboo,
   resolveSubAllocMode,
   simulateTeamV2
 } from "../engine/simulator";
@@ -1184,7 +1186,7 @@ function renderSnapshotBar(sim: any) {
       }
       ${
         bb && bb.id !== "none"
-          ? `<span class="squad-pill squad-pill-bb"><span class="squad-meta">邦布</span><span>${escHtml(bb.n)}</span></span>`
+          ? `<button type="button" class="squad-pill squad-pill-bb" data-hud-jump="build" title="点击定位 4号位邦布星级配置"><span class="squad-meta">邦布</span><span>${escHtml(bb.n)}</span><span class="squad-meta mono" data-no-i18n>${appStore.state.env.bangbooStar ?? getDefaultBangbooStar(bb)}★</span></button>`
           : ""
       }
     </div>
@@ -3297,24 +3299,77 @@ function computeSlotSubstatGains(slotIdx: number, sim: any) {
   return sorted;
 }
 
+function formatBangbooStarSummary(scaledBb: ReturnType<typeof resolveScaledBangboo>): string {
+  if (!scaledBb || scaledBb.id === "none") return "";
+  const parts: string[] = [];
+  if (scaledBb.id === "b_sleepwalker" && scaledBb.sleepwalkerMult) {
+    parts.push(`挽昼独立+${((scaledBb.sleepwalkerMult - 1) * 100).toFixed(2).replace(/\.?0+$/, "")}%`);
+  }
+  if (scaledBb.id === "b_pompom" && scaledBb.pompomMult) {
+    parts.push(`未知之域独立+${((scaledBb.pompomMult - 1) * 100).toFixed(2).replace(/\.?0+$/, "")}%`);
+  }
+  if ((scaledBb.teamDmg || 0) > 0) parts.push(`增伤+${(scaledBb.teamDmg * 100).toFixed(1)}%`);
+  if ((scaledBb.teamAtkFlat || 0) > 0) parts.push(`攻+${scaledBb.teamAtkFlat}`);
+  if ((scaledBb.teamAp || 0) > 0) parts.push(`精通+${scaledBb.teamAp}`);
+  if ((scaledBb.teamSheer || 0) > 0) parts.push(`贯穿+${scaledBb.teamSheer}`);
+  if ((scaledBb.erFlat || 0) > 0) parts.push(`回能+${scaledBb.erFlat.toFixed(2)}/s`);
+  if ((scaledBb.dazeBonus || 0) > 0) parts.push(`削韧+${(scaledBb.dazeBonus * 100).toFixed(1)}%`);
+  const buEntries = Object.entries(scaledBb.elemBuildup || {}).filter(([, v]) => (Number(v) || 0) >= 0.10);
+  if (buEntries.length > 0 && parts.length < 3) {
+    const [eb, val] = buEntries[0];
+    const elZh = ALL_ELEMENTS.find((x) => x.eb === eb)?.zh || eb;
+    parts.push(`${elZh}积蓄+${Math.round(Number(val) * 100)}%`);
+  }
+  return parts.slice(0, 3).join(" · ");
+}
+
 function renderSection03SlotCards(sim: any) {
   const bbBar = document.getElementById("sec03BangbooBar");
   const grid = document.getElementById("sec03SlotGrid");
   if (!bbBar || !grid) return;
 
   const curBb = BANGBOO_MAP[appStore.state.env.bangbooId] || BANGBOOS[0];
+  const curBbStar = curBb.id === "none" ? 0 : (appStore.state.env.bangbooStar ?? getDefaultBangbooStar(curBb));
+  const scaledBb = resolveScaledBangboo(curBb, curBbStar);
+  const bbSummary = formatBangbooStarSummary(scaledBb);
+
   bbBar.innerHTML = `
     <span class="badge b-info">4号位邦布</span>
     <select id="bangbooSelect" style="width:210px;" title="${escHtml(curBb.desc)}">
       ${BANGBOOS.map(b => `<option value="${escHtml(b.id)}" ${b.id === curBb.id ? "selected" : ""}>[${b.r}] ${escHtml(b.n)} (${escHtml(b.camp)})</option>`).join("")}
     </select>
+    ${
+      curBb.id !== "none"
+        ? `<div class="bb-star-group" role="group" aria-label="邦布星级" title="切换邦布星级（1★~5★实时缩放增益、削韧、异常积蓄与连携直伤）">
+            ${[1, 2, 3, 4, 5].map(st => `<button type="button" class="bb-star-btn ${curBbStar === st ? "active" : ""}" data-bb-star="${st}" aria-pressed="${curBbStar === st ? "true" : "false"}" data-no-i18n>${st}★</button>`).join("")}
+          </div>`
+        : ""
+    }
+    ${bbSummary ? `<span class="bb-star-effect" title="${escHtml(curBb.desc)}">${escHtml(bbSummary)}</span>` : ""}
     <label class="chk-pill"><input type="checkbox" id="includeBbDmgChk" ${appStore.state.env.includeBangbooDmg !== false ? "checked" : ""}> 计入直伤 (+${fmtNum(sim.bangbooDmg)})</label>
     <button type="button" class="btn btn-xs btn-ghost" id="editBangbooBtn">精改邦布</button>
   `;
 
   document.getElementById("bangbooSelect")?.addEventListener("change", (e: any) => {
-    appStore.state.env.bangbooId = e.target.value;
+    const prevBb = BANGBOO_MAP[appStore.state.env.bangbooId];
+    const nextId = e.target.value;
+    const nextBb = BANGBOO_MAP[nextId];
+    appStore.state.env.bangbooId = nextId;
+    if (nextBb && nextBb.id !== "none" && (!prevBb || prevBb.id === "none" || prevBb.r !== nextBb.r)) {
+      appStore.state.env.bangbooStar = getDefaultBangbooStar(nextBb);
+    }
+    ensureTimelineInitialized(false);
     refreshAllUI();
+  });
+  bbBar.querySelectorAll<HTMLButtonElement>("[data-bb-star]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextStar = Math.max(1, Math.min(5, Number(btn.dataset.bbStar) || 1));
+      if (nextStar === appStore.state.env.bangbooStar) return;
+      pushUndoSnapshot(`调整邦布星级 → ${nextStar}★`);
+      appStore.state.env.bangbooStar = nextStar;
+      ensureTimelineInitialized(false);
+      refreshAllUI();
+    });
   });
   document.getElementById("includeBbDmgChk")?.addEventListener("change", (e: any) => {
     appStore.state.env.includeBangbooDmg = e.target.checked;

@@ -10,6 +10,7 @@ import {
   deepClone
 } from "../data/store";
 import { ENDGAME_BOSS_PRESETS, resolveMatchedEndgamePreset } from "../engine/endgameBenchmarks";
+import { getDefaultBangbooStar, resolveScaledBangboo } from "../engine/simulator";
 import { analyzeTimeline, generateSmartTimeline, makeDefaultSwapConfig } from "../engine/swapTimeline";
 import type { AgentDef, PresetTeamDef, SlotConfig } from "../types";
 
@@ -195,6 +196,7 @@ export function makeInitialState(): WorkbenchAppState {
     env: {
       metricMode: "dps",
       bangbooId: defPreset?.bangboo || "b_snap",
+      bangbooStar: getDefaultBangbooStar(BANGBOO_MAP[defPreset?.bangboo || "b_snap"]),
       includeBangbooDmg: true,
       swapMode: "standard",
       swapConfig: makeDefaultSwapConfig("standard"),
@@ -464,6 +466,14 @@ export function normalizeWorkspaceState(parsed: any): WorkbenchAppState {
     env: {
       ...base.env,
       ...rawEnv,
+      bangbooId: rawEnv.bangbooId && BANGBOO_MAP[rawEnv.bangbooId] ? rawEnv.bangbooId : base.env.bangbooId,
+      bangbooStar: (() => {
+        const bid = rawEnv.bangbooId && BANGBOO_MAP[rawEnv.bangbooId] ? rawEnv.bangbooId : base.env.bangbooId;
+        const defStar = getDefaultBangbooStar(BANGBOO_MAP[bid]);
+        return rawEnv.bangbooStar !== undefined
+          ? Math.round(safeFinite(rawEnv.bangbooStar, 1, 5, defStar))
+          : defStar;
+      })(),
       stageId: validStageId,
       stageBuffs: deepClone(STAGE_BUFFS[validStageId]),
       enemyDef: safeFinite(rawEnv.enemyDef, 50, 4000, 953),
@@ -587,7 +597,9 @@ export function ensureTimelineInitialized(forceRegen = false): void {
     state.timelineStale = true;
   }
   state.env.timelineBlocks = state.timelineBlocks;
-  const bb = state.env.bangbooId ? BANGBOO_MAP[state.env.bangbooId] : null;
+  const bb = state.env.bangbooId
+    ? resolveScaledBangboo(BANGBOO_MAP[state.env.bangbooId], state.env.bangbooStar)
+    : null;
   state.env.timelineAnalysis = analyzeTimeline(state.timelineBlocks, active, state.env, bb);
 }
 
@@ -667,6 +679,7 @@ export function applyPresetTeam(preset: PresetTeamDef | undefined): void {
   }
   if (preset.bangboo && BANGBOO_MAP[preset.bangboo]) {
     state.env.bangbooId = preset.bangboo;
+    state.env.bangbooStar = getDefaultBangbooStar(BANGBOO_MAP[preset.bangboo]);
   }
   if (preset.swapConfig) {
     state.env.swapConfig = deepClone(preset.swapConfig);

@@ -1025,7 +1025,7 @@ function renderBangbooWorkshopBody() {
         <div class="ws-editor-head">
           <div>
             <strong style="font-size:16px;">${escHtml(bb.n)} (ID: ${escHtml(bb.id)})</strong>
-            <div class="muted" style="font-size:12px;">邦布4号位参与破韧提速(压缩失衡外时间)、属性异常积蓄贡献、全队增益与连携直伤。</div>
+            <div class="muted" style="font-size:12px;">邦布4号位参与破韧提速(压缩失衡外时间)、属性异常积蓄贡献、全队增益与连携直伤（S级参数以3★、A级以5★为基准，主工作台切换 1★~5★ 时实时按星级缩放）。</div>
           </div>
           <div class="row" style="gap:6px;">
             ${builtIn && isMod ? `<button class="btn btn-danger" id="wsRevertBbBtn">恢复官方默认</button>` : ""}

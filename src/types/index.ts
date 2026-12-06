@@ -301,6 +301,7 @@ export interface EnvConfig {
   stageBuffId?: string;
   stageId?: string;
   bangbooId: string;
+  bangbooStar?: number;
   elemResMap: Record<string, number>;
   enemyDef: number;
   stunMultBase: number;

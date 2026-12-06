@@ -5,6 +5,7 @@
 import { BANGBOO_MAP, CHAR_MAP, SC_WEPS, STAGE_BUFFS, deepClone } from "../data/store";
 import { escHtml } from "../engine/constants";
 import { resolveMatchedEndgamePreset } from "../engine/endgameBenchmarks";
+import { getDefaultBangbooStar } from "../engine/simulator";
 import { makeDefaultSwapConfig } from "../engine/swapTimeline";
 import { localizeDOM, translateText } from "../i18n";
 import {
@@ -23,7 +24,7 @@ export const STUDIO_VERSION = "v3.4.1";
 export const STUDIO_UPDATED_AT = "2026/12/06";
 
 export const MODULE_UPDATES: Array<{ module: string; date: string; summary: string }> = [
-  { module: "02 合轴 & 驱动盘寻优 · 静听嘉音4真叠层 + 旧存档操作分迁移", date: "2026/12/06", summary: "修正全 65 代理人真实快速支援产出（清零无快支主C/击破/防护的虚高快支），移除招架支援误计入快支与基础 +0.55 虚高保底，改用 15 秒刷新衰减模型结算【静听嘉音4】层数（非耀嘉音队不再误压【赤翼夜曲4】/【山大王4】/【月光骑士颂4】）；老用户本地缓存中遗留的危局默认操作分 4000 自动迁移为满分 5000" },
+  { module: "02 合轴 & 驱动盘寻优 · 静听嘉音4真叠层 + 邦布1★~5★切换 + 旧存档操作分迁移", date: "2026/12/06", summary: "修正全 65 代理人真实快速支援产出（清零无快支主C/击破/防护的虚高快支），移除招架支援误计入快支与基础 +0.55 虚高保底，改用 15 秒刷新衰减模型结算【静听嘉音4】层数；4号位邦布新增 1★~5★ 快捷切换按钮并实时缩放梦游布/咔嚓仔/狮耶等增益、削韧、异常积蓄与连携直伤；老用户本地缓存中遗留的危局默认操作分 4000 自动迁移为满分 5000" },
   { module: "05 敌人环境 · v3.4.1 正式服当期对齐", date: "2026/12/05", summary: "校准 2026/12/05 线上危局 3.4.1（3 试炼：新生之结 3.40亿 / 法厄同 2.25亿 / 特里薇亚 2.65亿 + 1 绝境：异构·库萨里库 6.14亿非线性计分，全员 953 防，自动匹配淬火/环缭/炽灭三选一增益）与当期式舆第五防线 3 间（50,000 分制分段计时，S≥25,000）；补全场地 Buff 职业/属性/机制条件门控与首领房间特殊机制（异常减伤40%/裂核/赴火/蜡翼/侵蚀盾/识破）" },
   { module: "v3.4.1 公测正式服实装精校", date: "2026/12/02", summary: "对照 EnkaNetwork v3.4 正式服解包与 12/02 更新公告全量校准：挽昼(极昼+40%暴击/20%无视防、M1-M6、掌控78/精通77)、卡芙卡(生命7788/核心+90精通/蛛蜕遗歌35%伤+15%紊乱/M1-M6)、知更鸟(M6全队+15%锐化伤、防拐无额外能力锁)、赤翼夜曲4件套50%暴击阈值门控修正、薇薇安/橘福福潜能终值、Enka 公共跨域中继升级(r.jina.ai)、槽位新增「局外面板」速览与全12项角色详情抽屉、锋御基防显示与立绘锚点精校、老用户本地存档自动迁移与 v3.4 危局/式舆正式首领档期" },
   { module: "v3.4.0 数据大更 · 长日终尽", date: "2026/11/28", summary: "基于 3.4.5 创作体验服 (Beta V5) 与官方前瞻预校准（12/02 公测上线）：新增挽昼、卡芙卡、知更鸟 3 名 S 级代理人及专武、星之碑/赤翼夜曲驱动盘、梦游布/帕姆邦布、薇薇安&橘福福潜能激发、佩洛伊斯免费 M6 满影与 v3.4 危局/式舆首领档期" },
@@ -133,6 +134,9 @@ export function encodeWorkspaceToShareCode(): string {
     e: {
       mm: st.env.metricMode || "dps",
       bb: st.env.bangbooId || "none",
+      bs: st.env.bangbooId && st.env.bangbooId !== "none"
+        ? (st.env.bangbooStar ?? getDefaultBangbooStar(BANGBOO_MAP[st.env.bangbooId]))
+        : undefined,
       st: st.env.stageId || "none",
       sw: st.env.swapConfig?.preset || st.env.swapMode || "standard",
       df: st.env.enemyDef ?? 953,
@@ -238,7 +242,13 @@ export function decodeAndApplyShareCode(code: string): boolean {
 
     const e = parsed.e || {};
     appStore.state.env.metricMode = e.mm === "dpr" ? "dpr" : "dps";
-    if (e.bb && BANGBOO_MAP[e.bb]) appStore.state.env.bangbooId = e.bb;
+    if (e.bb && BANGBOO_MAP[e.bb]) {
+      appStore.state.env.bangbooId = e.bb;
+      const defStar = getDefaultBangbooStar(BANGBOO_MAP[e.bb]);
+      appStore.state.env.bangbooStar = e.bs !== undefined
+        ? clampNum(e.bs, 1, 5, defStar, true).value
+        : defStar;
+    }
     if (e.st && STAGE_BUFFS[e.st]) {
       appStore.state.env.stageId = e.st;
       appStore.state.env.stageBuffs = deepClone(STAGE_BUFFS[e.st]);
