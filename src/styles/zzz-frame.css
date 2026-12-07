@@ -3011,3 +3011,39 @@ html.dark .onboard-card {
   font-size: 11px;
 }
 
+/* Searchable Avatar Agent Picker Modal (ZZZ Frame) */
+.agent-picker-dialog {
+  border-radius: 0;
+  border: 3px solid var(--frame-line);
+  box-shadow: 8px 8px 0 rgba(17, 17, 17, 0.42);
+}
+html.dark .agent-picker-dialog {
+  box-shadow: 8px 8px 0 #000;
+}
+.agent-pick-card,
+.er-agent-trigger {
+  border-radius: 0;
+  border-width: 1.5px;
+}
+.agent-pick-card:hover {
+  border-color: var(--frame-line);
+  background: var(--secondary);
+}
+.agent-pick-card.is-current,
+.agent-pick-card.is-current:hover {
+  border-color: var(--frame-line);
+  background: var(--zzz-yellow);
+  color: #111;
+}
+html.dark .agent-pick-card.is-current,
+html.dark .agent-pick-card.is-current:hover {
+  border-color: var(--zzz-yellow);
+}
+.agent-pick-card.is-current .agent-pick-meta,
+.agent-pick-card.is-current .roster-rank,
+.agent-pick-card.is-current .roster-rank.rank-A {
+  color: #111;
+}
+.agent-picker-foot {
+  border-top-color: var(--frame-line);
+}

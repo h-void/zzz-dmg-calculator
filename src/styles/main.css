@@ -4333,4 +4333,253 @@ html.light .disc-opt-close:hover {
   display: none !important;
 }
 
+/* ==========================================================================
+   Searchable Avatar Agent Picker Modal & Slot Switcher Triggers
+   ========================================================================== */
+button.slot-agent-switch {
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+button.slot-agent-switch:focus-visible {
+  outline: 2px solid var(--zzz-yellow, #d8ff00);
+  outline-offset: 2px;
+}
+button.empty-slot-picker {
+  font: inherit;
+}
+.empty-slot-hint {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
 
+.er-agent-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-xs);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.er-agent-trigger:hover {
+  border-color: var(--primary);
+  background: var(--secondary);
+}
+.er-agent-trigger-txt {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.agent-picker-modal {
+  z-index: 1180;
+}
+.agent-picker-dialog {
+  width: min(820px, calc(100vw - 24px));
+  max-height: min(84vh, 760px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+.agent-picker-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.agent-picker-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--foreground);
+}
+.agent-picker-sub {
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+.agent-picker-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.agent-picker-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.agent-picker-search-ico {
+  position: absolute;
+  left: 11px;
+  font-size: 15px;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.agent-picker-search-wrap input {
+  width: 100%;
+  padding: 8px 34px 8px 32px;
+  font-size: 13px;
+}
+.agent-picker-search-clear {
+  position: absolute;
+  right: 7px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  background: var(--secondary);
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.agent-picker-search-clear:hover {
+  color: var(--foreground);
+  background: var(--border);
+}
+.agent-picker-filter-row .pill-bar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.agent-picker-filter-row .pill {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.agent-picker-grid {
+  flex: 1 1 auto;
+  min-height: 180px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 2px 4px 4px 2px;
+  align-content: start;
+}
+.agent-pick-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, transform 0.1s ease;
+}
+.agent-pick-card:hover {
+  border-color: var(--primary);
+  background: var(--secondary);
+  transform: translateY(-1px);
+}
+.agent-pick-card.is-current {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.agent-pick-card.is-in-team {
+  border-style: dashed;
+}
+.agent-pick-card[hidden] {
+  display: none !important;
+}
+.agent-pick-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.agent-pick-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.agent-pick-name {
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agent-pick-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-pick-badges {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.agent-picker-empty {
+  grid-column: 1 / -1;
+  padding: 28px 12px;
+  text-align: center;
+  font-size: 13px;
+}
+.agent-picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  font-size: 11.5px;
+}
+
+@media (max-width: 760px) {
+  .agent-picker-dialog {
+    width: calc(100vw - 16px);
+    max-height: 88vh;
+    padding: 12px;
+  }
+  .agent-picker-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .agent-pick-card {
+    padding: 7px;
+    gap: 7px;
+  }
+  .agent-picker-hint {
+    display: none;
+  }
+}
+@media (max-width: 440px) {
+  .agent-picker-grid {
+    grid-template-columns: 1fr;
+  }
+}

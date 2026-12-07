@@ -19,6 +19,7 @@ import {
   rebuildDataMaps,
   saveCustomDBToStorage
 } from "../data/store";
+import { renderAgentAvatar } from "../data/enkaAssets";
 import { ALL_ELEMENTS, ALL_SPECIALTIES, SN_ZH, escHtml } from "../engine/constants";
 import { inspectWeaponPassiveMods } from "../engine/simulator";
 import { ARCHETYPE_LABELS, SAFETY_LABELS, getCharSwapProfile } from "../engine/swapTimeline";
@@ -471,8 +472,8 @@ function renderCharWorkshopBody() {
             const modBadge = customDB.chars[c.id] ? (isBuiltInChar(c.id) ? `<span class="badge b-warn">已改</span>` : `<span class="badge b-info">自建</span>`) : "";
             return `
               <button class="ws-list-item ${c.id === ch.id ? "active" : ""}" data-ws-pick-char="${escHtml(c.id)}">
-                <span class="elem-dot elem-${c.eb}"></span>
-                <span class="ws-item-name">[${c.r}] ${escHtml(c.n)}</span>
+                ${renderAgentAvatar(c.id, c.n, c.eb, "av-xs")}
+                <span class="ws-item-name"><span class="roster-rank rank-${c.r}" data-no-i18n>${c.r}</span> ${escHtml(c.n)}</span>
                 <span class="muted" style="font-size:11px;margin-left:auto;">${c.e}·${c.p}</span>
                 ${modBadge}
               </button>
@@ -485,6 +486,7 @@ function renderCharWorkshopBody() {
         <div class="ws-editor-head">
           <div>
             <div class="row" style="gap:8px;">
+              ${renderAgentAvatar(ch.id, ch.n, ch.eb, "av-sm")}
               <strong style="font-size:16px;">${escHtml(ch.n)}</strong>
               <span class="badge">ID: ${escHtml(ch.id)}</span>
               ${isMod ? `<span class="badge b-warn">${builtIn ? "已覆写官方参数" : "自定义新建角色"}</span>` : `<span class="badge b-ok">官方默认数据</span>`}

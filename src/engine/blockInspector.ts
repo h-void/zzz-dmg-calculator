@@ -15,6 +15,13 @@ export interface BlockBuffStatus {
   active: boolean;
 }
 
+export interface BlockSettlementInfo {
+  kind: "jinmie" | "totalize" | "polarity";
+  label: string;
+  bonusDmg: number;
+  detailText: string;
+}
+
 export interface TimelineBlockDamageDetail {
   agentName: string;
   slotIdx: number;
@@ -37,6 +44,7 @@ export interface TimelineBlockDamageDetail {
   realStunFrac: number;
   catSpecBonus: number;
   buffs: BlockBuffStatus[];
+  settlementInfo?: BlockSettlementInfo | null;
 }
 
 const CAT_LABELS_ZH: Record<string, string> = {
@@ -46,7 +54,10 @@ const CAT_LABELS_ZH: Record<string, string> = {
   chain: "连携技",
   ult: "终结技",
   qa: "快速支援",
-  aftershock: "追击"
+  aftershock: "追击",
+  maim: "毁伤/痛击",
+  jinmie: "烬灭结算",
+  totalize: "决算瞬结"
 };
 
 export function getMoveCatLabelZh(cat: string): string {
@@ -282,6 +293,51 @@ export function evaluateTimelineBlockDetail(
     });
   }
 
+  let settlementInfo: BlockSettlementInfo | null = null;
+  if (Number(blk._jinmieSettledMv) > 0) {
+    const jinmieShare = Number(bd.subParts?.jinmie || 0) / Math.max(1, Number(sr.rawDmg || 1));
+    const estJinmieDmg = Math.max(0, agentCycleDpr * jinmieShare);
+    const settledMv = Math.round(Number(blk._jinmieSettledMv));
+    const m6Mv = Math.round(Number(blk._jinmieExtraM6Mv) || 0);
+    const mateMv = Math.round(Number(blk._jinmieTeammateMv) || 0);
+    const extSec = Number(blk._appliedStunExtSec) || 0;
+    const parts: string[] = [`清空「烬痕」引爆 ${settledMv} 等效倍率真伤扣血`];
+    if (m6Mv > 0) parts.push(`M6 追加80%(+${m6Mv})`);
+    if (mateMv > 0) parts.push(`含队友毁伤跨人录伤 ${mateMv}`);
+    if (extSec > 0) parts.push(`延长当前失衡 +${extSec.toFixed(1)}s`);
+    settlementInfo = {
+      kind: "jinmie",
+      label: m6Mv > 0 ? "烬灭扣血结算 + M6追加80%" : "挽昼·烬灭扣血结算",
+      bonusDmg: estJinmieDmg,
+      detailText: parts.join(" · ")
+    };
+  } else if (Number(blk._totalizeRemSec) > 0) {
+    const totShare = Number(bd.subParts?.totalize || 0) / Math.max(1, Number(sr.rawDmg || 1));
+    const estTotDmg = Math.max(0, agentCycleDpr * totShare);
+    const rem = Number(blk._totalizeRemSec).toFixed(1);
+    const mvPct = Math.round(Number(blk._totalizeMvPct) || 0);
+    const refundPct = Math.round(Number(blk._totalizeDazeRefundPct) || 0);
+    settlementInfo = {
+      kind: "totalize",
+      label: refundPct > 0 ? `雨果·决算瞬结 (+${mvPct}%)` : `雨果M2大招决算 (+${mvPct}%)`,
+      bonusDmg: estTotDmg,
+      detailText:
+        refundPct > 0
+          ? `剩余失衡 ${rem}s → 额外倍率 +${mvPct}% · 提前结束失衡并返还 ${refundPct}% 失衡值`
+          : `剩余失衡 ${rem}s → 额外倍率 +${mvPct}% · M2 保留失衡窗口可衔接强化E二次决算`
+    };
+  } else if (blk._polarityEvent) {
+    const pe = blk._polarityEvent;
+    const disShare = Number(bd.subParts?.disorder || 0) / Math.max(1, Number(sr.rawDmg || 1));
+    const estPolDmg = Math.max(0, agentCycleDpr * disShare * 0.35);
+    settlementInfo = {
+      kind: "polarity",
+      label: `${pe.ratioLabel || "极性紊乱"} (${pe.mvPct}%)`,
+      bonusDmg: estPolDmg,
+      detailText: `在 ${pe.t}s 对「${pe.underlayZh}」(余 ${pe.tRem}s) 触发极性紊乱，不清除原异常且免疫 3.0s 常规紊乱CD`
+    };
+  }
+
   return {
     agentName: ch.n,
     slotIdx: sr.slotIdx,
@@ -303,6 +359,7 @@ export function evaluateTimelineBlockDetail(
     miasmaMult,
     realStunFrac,
     catSpecBonus,
-    buffs
+    buffs,
+    settlementInfo
   };
 }

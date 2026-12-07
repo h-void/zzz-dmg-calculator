@@ -27,6 +27,14 @@ import {
   evalOwnAnomalyRealization,
   resolveAgentAnomalyBar
 } from "./anomalyEngine";
+import {
+  REF_HUGO_TOTALIZE_MV_PCT,
+  REF_HUGO_TOTALIZE_REM_SEC,
+  calcClaretMaimMult,
+  calcHugoTotalizeDazeRefundRatio,
+  calcHugoTotalizeMvPct,
+  calcSunbringerJinmieProfile
+} from "./settlements";
 import { analyzeTimeline, evalSwapCancelEngine, makeDefaultSwapConfig } from "./swapTimeline";
 import type { BangbooDef, GlobalDiscOptResult, GlobalDiscOptSlotDiff } from "../types";
 
@@ -1311,7 +1319,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     else if (cid === "1041") { if (aaActive) { aa_dmg += 0.10 + sShare * 0.225; if (potOn) aa_cd += 0.48; } }
     else if (cid === "1061") { if (aaActive) aa_dmg += sShare * 0.35; }
     else if (cid === "1081") { if (aaActive) aa_ult += 0.85; }
-    else if (cid === "1111") { if (aaActive) aa_proc *= 1.10; }
+    // Anton (1111) AA (+45% original Shock every 4 CRITs in Burst) is now explicitly modeled as `subParts.shock_proc` below!
     else if (cid === "1191") { if (aaActive) { aa_dmg += 0.30; if (potOn) { aa_cd += 0.48; aa_res_ign += 0.10; } } }
     else if (cid === "1201") { if (aaActive) aa_dmg += 0.40; if (potOn) { aa_catk += 0.12; aa_res_ign += 0.12; } }
     else if (cid === "1241") { if (aaActive) aa_cr += 0.30; }
@@ -1461,10 +1469,64 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     const critM = (1 - cr1) + cr1 * (1 - cr2) * (1 + lacDmg) + cr1 * cr2 * Math.pow(1 + lacDmg, 2);
     const defM = calcDefMult(0), resM = calcResMult(0);
     const sharpIndepM = 1 + eff.dmg_sharp_mult + (tb.sharp_mult || 0) + (stage.sharp_dmg || 0);
-    const dmgM = (1 + base_dmg_bonus + (sh.basic || 0) * catSpecBonus.basic) * sharpIndepM * miasmaMult;
-    rawDmg = combat_def * critM * dmgM * defM * resM * stunMult * mods.skill_lv_mult * mods.proc_mult * aa_proc;
-    subParts.sharp = rawDmg;
-    breakdown = { formulaType: "锋御·锐利二次撕裂", baseLabel: "局内防御", baseVal: combat_def, combat_def, critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd: rawLacDmg, cr2, totalPen, shred: Math.min(1, baseShred), enemyElemRes, sharpIndepM, subParts };
+    const dmgM = (1 + base_dmg_bonus + skillCatWeighted) * sharpIndepM * miasmaMult;
+
+    const maimShare = Math.max(0, Math.min(0.65, Number(sh.maim) || 0));
+    const directShare = Math.max(0.05, 1.0 - maimShare);
+    const armorerUnit = combat_def * critM * dmgM * defM * resM * stunMult * mods.proc_mult * aa_proc;
+    const directSharpBase = armorerUnit * directShare * mods.skill_lv_mult;
+    // Armorer Core Maim ("毁伤 / 痛击") scales from Core Passive, independent of regular combat skill Lv.1-12 & M3/M5!
+    const claretMaimM = cid === "1611" ? calcClaretMaimMult(m) : 1.0;
+    const maimBase = armorerUnit * maimShare * coreBuffScale * claretMaimM;
+
+    if (cid === "1601") {
+      // Sunbringer (1601) 「烬痕 → 烬灭」: 60% qualifying moves + 40% Maim (+M2/M4/M6) true-DMG HP-loss settlement
+      const jp = calcSunbringerJinmieProfile(m, coreBuffScale, sh);
+      const sharpVal = directSharpBase * jp.baseNorm;
+      const maimVal = maimBase * jp.baseNorm;
+      const jinmieSelfVal = (sharpVal + maimVal) * jp.selfJinmieRatio;
+      rawDmg = sharpVal + maimVal + jinmieSelfVal;
+      subParts.sharp = sharpVal;
+      if (maimVal > 0) subParts.maim = maimVal;
+      subParts.jinmie = jinmieSelfVal;
+      breakdown = {
+        formulaType: "锋御·锐利撕裂+烬灭扣血",
+        baseLabel: "局内防御",
+        baseVal: combat_def,
+        combat_def, critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd: rawLacDmg, cr2, totalPen, shred: Math.min(1, baseShred), enemyElemRes, sharpIndepM, subParts,
+        settlementTelemetry: {
+          kind: "jinmie",
+          coreRecordRate: jp.coreRecordRate,
+          maimRecordRate: jp.maimRecordRate,
+          otherRecordRate: jp.otherRecordRate,
+          jinhenMult: jp.jinhenMult,
+          m4CoreBoost: jp.m4CoreBoost,
+          m6DetonationMult: jp.m6DetonationMult,
+          selfJinmieRatio: jp.selfJinmieRatio,
+          teammateMaimRecordRate: jp.teammateMaimRecordRate,
+          teammateJinmieDmg: 0,
+          teammateJinmieSource: null as string | null
+        }
+      };
+    } else {
+      rawDmg = directSharpBase + maimBase;
+      subParts.sharp = directSharpBase;
+      if (maimBase > 0) subParts.maim = maimBase;
+      breakdown = {
+        formulaType: cid === "1611" ? "锋御·锐利撕裂+核心痛击" : "锋御·锐利二次撕裂",
+        baseLabel: "局内防御",
+        baseVal: combat_def,
+        combat_def, critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd: rawLacDmg, cr2, totalPen, shred: Math.min(1, baseShred), enemyElemRes, sharpIndepM, subParts,
+        ...(cid === "1611" ? {
+          settlementTelemetry: {
+            kind: "maim",
+            maimShare,
+            claretMaimMult: claretMaimM,
+            skillLvIndependent: true
+          }
+        } : {})
+      };
+    }
   } else if (anomSplit) {
     const sp = anomSplit;
     const critM = 1.0 + Math.min(1.0, Math.max(0, c_cr)) * (c_cd * cdResM);
@@ -1527,7 +1589,10 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     const abFac = Math.pow(1 + Math.max(0, buildupBonus), 0.25);
     const abModMult = cid === "1641" ? (mods.phx_ab_mult || 1) : 1.0;
     const abAvailM = (cid === "1561" && !ctx.velinaVortexOk) ? 0.65 : 1.0;
-    const abVal = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * abDefM * resM * stunMult * anomCrit * refringeM * abMult * abScale * abFac * 0.45 * abModMult * abAvailM * anomTakenM;
+    // Cross-teammate Abloom underlay snapshot coupling (element ratio + contributor ATK*AP + Jane Assault Crit inheritance without double-stacking Phione Crit)
+    const rawAbCouplingM = charAnomInfo?.abloomScaleMult ?? 1.0;
+    const abCritNoDouble = charAnomInfo?.abloomInheritsJaneCrit && anomCrit > 1.01 ? Math.max(1.0, anomCrit / 1.25) : anomCrit;
+    const abVal = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * abDefM * resM * stunMult * abCritNoDouble * refringeM * abMult * abScale * abFac * 0.45 * abModMult * abAvailM * rawAbCouplingM * anomTakenM;
 
     const pDirect = (sp.direct || 0) * directVal * mods.skill_lv_mult * mods.proc_mult * aa_proc;
     const pAnom   = (sp.anom || 0) * anomVal * mods.proc_mult * aa_proc;
@@ -1556,7 +1621,12 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       icdClampMult: ctx.anomCtx?.icdClampMult ?? 1.0,
       snapshotPurity: charAnomInfo?.snapshotPurity ?? 1.0,
       dilutionMult,
-      dilutedBy: charAnomInfo?.dilutedBy ?? null
+      dilutedBy: charAnomInfo?.dilutedBy ?? null,
+      abloomUnderlayBar: (sp.abloom || 0) > 0 ? (charAnomInfo?.abloomUnderlayBar ?? ownBar) : null,
+      abloomUnderlayZh: (sp.abloom || 0) > 0 ? (charAnomInfo?.abloomUnderlayZh ?? ownReal.spec.zhName) : undefined,
+      abloomSourceName: (sp.abloom || 0) > 0 ? (charAnomInfo?.abloomSourceName ?? ch.n) : undefined,
+      abloomScaleMult: (sp.abloom || 0) > 0 ? rawAbCouplingM : undefined,
+      abloomInheritsJaneCrit: (sp.abloom || 0) > 0 ? Boolean(charAnomInfo?.abloomInheritsJaneCrit) : false
     };
 
     breakdown = {
@@ -1580,7 +1650,47 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     if (mods.dmg_chain > 0) rawDmg *= (1 + (sh.chain || 0) * mods.dmg_chain / 2.2);
     subParts.direct = rawDmg;
 
-    if (cid === "1031") {
+    let settlementTelemetry: any = null;
+    if (cid === "1291") {
+      // Hugo (1291) Totalize ("决算"): official remaining-stun dynamic MV (+1000% + 280%*min(5,t) + 100%*max(0,min(10,t-5)), cap +3400%)
+      const hugoRemSec = ctx.qaSwap?.hugoTotalizeRemSec ?? Math.max(1.0, (env.stunDurationBase ?? 12.0) - 3.3);
+      const hugoMvPct = calcHugoTotalizeMvPct(hugoRemSec);
+      const hugoTotScale = hugoMvPct / REF_HUGO_TOTALIZE_MV_PCT;
+      const totShare = m >= 2 ? 0.68 : 0.62;
+      const pDirect = rawDmg * (1.0 - totShare);
+      const pTotalize = rawDmg * totShare * hugoTotScale;
+      rawDmg = pDirect + pTotalize;
+      subParts.direct = pDirect;
+      subParts.totalize = pTotalize;
+      settlementTelemetry = {
+        kind: "totalize",
+        remSec: Number(hugoRemSec.toFixed(2)),
+        mvPct: Math.round(hugoMvPct),
+        scaleMult: hugoTotScale,
+        dazeRefundPct: Math.round(calcHugoTotalizeDazeRefundRatio(hugoRemSec) * 100),
+        doubleTotalizeM2: m >= 2
+      };
+    } else if (cid === "1111" && aaActive) {
+      // Anton (1111) AA: Every 4 CRIT hits during Burst Mode against a Shocked enemy triggers an extra 45% original Shock settlement!
+      const shockSnap = ctx.anomCtx?.shockSnapshot;
+      const shockUptime = shockSnap?.shockUptime ?? (ctx.elecAnomCov || 0.35);
+      const shockAtk = Math.max(combat_atk * 0.85, shockSnap?.shockAtk ?? combat_atk);
+      const shockAp = Math.max(c_ap, shockSnap?.shockAp ?? c_ap);
+      const critTriggerRate = Math.min(1.0, Math.max(0.15, c_cr));
+      const shockDmgM = (1.0 + base_dmg_bonus + f4.dmg_anom + tb.anom_dmg + eff.dmg_anom + (stage.anom_dmg || 0)) * miasmaMult;
+      const phxCritM = tb.phoenix_crit ? (1.0 + tb.phoenix_crit.cr * tb.phoenix_crit.cd) : 1.0;
+      const shockProcDmg = shockAtk * (shockAp / 100) * anomLvMult * shockDmgM * defM * resM * stunMult * phxCritM * anomTakenM * shockUptime * critTriggerRate * 0.18;
+      rawDmg += shockProcDmg;
+      subParts.shock_proc = shockProcDmg;
+      settlementTelemetry = {
+        kind: "shock_proc",
+        shockUptime,
+        shockAtk: Math.round(shockAtk),
+        shockAp: Math.round(shockAp),
+        shockSourceName: shockSnap?.shockSourceName || ch.n,
+        critTriggerRate
+      };
+    } else if (cid === "1031") {
       const freeBuildup = ctx.freedomBluesElems.has(ch.eb) ? 0.20 : 0;
       const bbBuildup = ctx.bangboo?.elemBuildup?.[ch.eb] || 0;
       const buildupBonus = eff.buildup + tb.buildup + (stage.buildup || 0) + freeBuildup + bbBuildup;
@@ -1596,9 +1706,16 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       subParts.corruption = corrDmg;
     }
     breakdown = {
-      formulaType: cid === "1031" ? ((ctx.canDisorder && (ctx.anomCount >= 1 || ctx.freedomBluesElems.size >= 1)) ? "直伤+侵蚀紊乱双修" : "直伤+以太侵蚀") : (cid === "1661" ? "直伤·生命余震双暴" : "直伤·双暴乘区"),
+      formulaType: cid === "1291"
+        ? "强攻·失衡决算瞬结"
+        : cid === "1111" && aaActive
+        ? "直伤+45%感电额外结算"
+        : cid === "1031"
+        ? ((ctx.canDisorder && (ctx.anomCount >= 1 || ctx.freedomBluesElems.size >= 1)) ? "直伤+侵蚀紊乱双修" : "直伤+以太侵蚀")
+        : (cid === "1661" ? "直伤·生命余震双暴" : "直伤·双暴乘区"),
       baseLabel: cid === "1661" ? "生命/攻击折算" : "局内攻击", baseVal: baseDirectStat, combat_atk, combat_hp, c_ap, combat_am, init_er, eff_er,
-      critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd, totalPen, shred: Math.min(1, baseShred), enemyElemRes, subParts
+      critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd, totalPen, shred: Math.min(1, baseShred), enemyElemRes, subParts,
+      ...(settlementTelemetry ? { settlementTelemetry } : {})
     };
   }
 
@@ -1724,7 +1841,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   };
 
   // Weighted per-skill-category contribution breakdown
-  const catKeys = ["basic", "dash", "ex", "chain", "ult", "aftershock"];
+  const catKeys = ["basic", "dash", "ex", "chain", "ult", "aftershock", "maim"];
   const catWeightsRaw = catKeys.map((ck) => {
     const baseSh = Math.max(0, Number(sh[ck]) || 0);
     if (baseSh <= 0) return { key: ck, share: 0, effBonus: 0, w: 0 };
@@ -2289,10 +2406,12 @@ function buildSubOptCacheKey(
     qs.rinaCov ?? 0,
     qs.hormoneCov ?? 0,
     qs.slotStunCov?.[memberIdx] ?? 0,
+    qs.hugoTotalizeRemSec ?? 0,
     ac.totalDisorderMult ?? 0,
     ac.frostbiteUptime ?? 0,
     ac.icefireUptime ?? 0,
-    charAnom ? `${Math.round((charAnom.dilutionMult ?? 1) * 1e4)}:${Math.round((charAnom.underlayEffRemSec ?? 7) * 100)}:${Math.round((charAnom.disorderScaleMult ?? 1) * 1e4)}` : "",
+    ac.shockSnapshot ? `${Math.round((ac.shockSnapshot.shockUptime ?? 0) * 1e3)}:${Math.round(ac.shockSnapshot.shockAtk ?? 0)}:${Math.round(ac.shockSnapshot.shockAp ?? 0)}` : "",
+    charAnom ? `${Math.round((charAnom.dilutionMult ?? 1) * 1e4)}:${Math.round((charAnom.underlayEffRemSec ?? 7) * 100)}:${Math.round((charAnom.disorderScaleMult ?? 1) * 1e4)}:${Math.round((charAnom.abloomScaleMult ?? 1) * 1e4)}` : "",
     activeMembers.map((x) => `${x.ch.id}:${x.m}:${x.fourPc}`).join(",")
   ]);
 }
@@ -3240,6 +3359,31 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       });
     });
 
+    // Cross-Teammate Dual-Armorer Coupling: Sunbringer (1601) records 40% (scaled by M2/M6) of ALL-squad Maim damage into 「烬痕 → 烬灭」!
+    const sunSlot = passSlotResults.find((r) => r.ch.id === "1601");
+    if (sunSlot && sunSlot.bd?.settlementTelemetry?.kind === "jinmie") {
+      const maimMates = passSlotResults.filter((r) => r.ch.id !== "1601" && (r.bd?.subParts?.maim || 0) > 0);
+      if (maimMates.length > 0) {
+        const mateMaimWeighted = maimMates.reduce((s, r) => s + (r.bd.subParts.maim || 0) * r.rotWeight, 0);
+        const recRate = Number(sunSlot.bd.settlementTelemetry.teammateMaimRecordRate) || 0.40;
+        const crossJinmieWeighted = mateMaimWeighted * recRate;
+        const crossJinmieRaw = crossJinmieWeighted / Math.max(0.20, sunSlot.rotWeight);
+        if (crossJinmieRaw > 0) {
+          sunSlot.bd.subParts.jinmie = (sunSlot.bd.subParts.jinmie || 0) + crossJinmieRaw;
+          sunSlot.rawDmg += crossJinmieRaw;
+          sunSlot.weightedDmg = sunSlot.rawDmg * sunSlot.rotWeight;
+          const mateNames = maimMates.map((r) => r.ch.n).join("/");
+          sunSlot.bd.settlementTelemetry.teammateJinmieDmg = crossJinmieRaw;
+          sunSlot.bd.settlementTelemetry.teammateJinmieSource = mateNames;
+          if (emitNotes && !fastMode) {
+            passNotes.push(
+              `[双锋御烬灭联动] 挽昼核心被动跨人记录队友【${mateNames}】的毁伤/痛击实伤 (${(recRate * 100).toFixed(0)}% 有效转化)，额外转化为烬灭真伤扣血 +${Math.round(crossJinmieWeighted).toLocaleString()} 加权输出`
+            );
+          }
+        }
+      }
+    }
+
     return { slotResults: passSlotResults, passNotes };
   };
 
@@ -3248,6 +3392,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
   const HP_BUFF_CIDS = new Set(["1451", "1661", "1341"]);
   const ER_BUFF_CIDS = new Set(["1301", "1521"]);
   const CR_SQUAD_CIDS = new Set(["1621", "1361", "1481"]);
+  const hasAntonSquad = activeMembers.some((x) => x.ch.id === "1111");
 
   // Check ONLY stats of member m that actually feed into teammates' buffs, stunner daze physics, or squad anomaly physics
   const squadRelevantStatsDrifted = (m: any, a: any, b: any) => {
@@ -3256,8 +3401,8 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     const wt = m.ch.wt;
     // Anomaly mastery changes elemental bar buildup for any agent
     if (relDiff(a.init_am || 0, b.init_am || 0) > 0.004) return true;
-    // When an Anomaly agent is on the squad, ATK/AP of same-bar teammates affects snapshot dilution
-    if (anomCount >= 1 && (relDiff(a.init_atk || 0, b.init_atk || 0) > 0.004 || relDiff(a.init_ap || 0, b.init_ap || 0) > 0.004)) {
+    // When an Anomaly agent (or Anton Shock-proc team) is on the squad, teammate ATK/AP affects snapshot dilution / Shock snapshot
+    if ((anomCount >= 1 || hasAntonSquad) && (relDiff(a.init_atk || 0, b.init_atk || 0) > 0.004 || relDiff(a.init_ap || 0, b.init_ap || 0) > 0.004)) {
       return true;
     }
     if (ATK_BUFF_CIDS.has(cid) && relDiff(a.init_atk || 0, b.init_atk || 0) > 0.004) return true;

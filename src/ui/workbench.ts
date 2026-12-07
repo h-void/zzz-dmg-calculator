@@ -26,6 +26,7 @@ import {
   DISC_SLOT6_MAINS,
   DISC_SUB_META,
   SN_ZH,
+  SUBPART_LABELS,
   escHtml,
   fmtDiscZh
 } from "../engine/constants";
@@ -119,6 +120,7 @@ import {
   snapTimelineSequential,
   undoLastAction
 } from "./appState";
+import { buildAgentSearchMeta, openAgentPickerModal } from "./agentPicker";
 import { openCustomWorkshop, requestCloseCustomWorkshop } from "./customWorkshop";
 import { getVaultSyncedSlotsMap, optimizeSlotFromVaultPool, renderEnkaPanel } from "./enkaPanel";
 import { renderMechanicsWikiSection, setWikiTab } from "./mechanicsWiki";
@@ -1418,27 +1420,8 @@ function renderQuickPresetRibbon() {
 // ============================================================================
 // Section 01: Team Builder, Universal Shells & Box Finder
 // ============================================================================
-function buildRosterSearchMeta(c: any, lang: LangCode): { name: string; search: string } {
-  const zhName = c.n || "";
-  const zhCamp = c.camp || "";
-  const zhSpec = c.p || "";
-  const zhElem = c.e || "";
-  const names = [zhName];
-  const parts = [zhName, zhCamp, zhSpec, zhElem, c.eb || "", c.wt || "", c.r || ""];
-  if (lang !== "zh") {
-    const locName = translateText(zhName, lang);
-    const locCamp = zhCamp ? translateText(zhCamp, lang) : "";
-    const locSpec = translateText(zhSpec, lang);
-    const locElem = translateText(zhElem, lang);
-    if (locName && locName !== zhName) names.push(locName);
-    if (locCamp && locCamp !== zhCamp) parts.push(locCamp);
-    if (locSpec && locSpec !== zhSpec) parts.push(locSpec);
-    if (locElem && locElem !== zhElem) parts.push(locElem);
-  }
-  return {
-    name: names.join("|").toLowerCase(),
-    search: parts.join(" ").toLowerCase()
-  };
+function buildRosterSearchMeta(c: any, _lang: LangCode): { name: string; search: string } {
+  return buildAgentSearchMeta(c);
 }
 
 function filterRosterNodes(
@@ -1603,8 +1586,9 @@ function renderSection01Picker() {
           <div class="row" style="gap:6px;">
             <span style="font-size:12px;font-weight:700;">点击下方角色卡上阵至：</span>
             ${[0, 1, 2].map(idx => {
-              const curName = appStore.state.slots[idx]?.cid && CHAR_MAP[appStore.state.slots[idx].cid] ? CHAR_MAP[appStore.state.slots[idx].cid].n : "空位";
-              return `<button class="pill ${appStore.state.manualTargetSlot === idx ? "active" : ""}" data-target-slot="${idx}">${idx + 1}号位 (${escHtml(curName)})</button>`;
+              const curChar = appStore.state.slots[idx]?.cid ? CHAR_MAP[appStore.state.slots[idx]!.cid] : null;
+              const curName = curChar ? curChar.n : "空位";
+              return `<button class="pill pill-with-av ${appStore.state.manualTargetSlot === idx ? "active" : ""}" data-target-slot="${idx}">${curChar ? renderAgentAvatar(curChar.id, curChar.n, curChar.eb, "av-2xs") : ""}<span>${idx + 1}号位 (${escHtml(curName)})</span></button>`;
             }).join("")}
           </div>
           <div class="row" style="gap:6px;">
@@ -1766,7 +1750,7 @@ function renderSection01Picker() {
             <div class="anchor-picker ${pickOpen ? "open" : ""}" id="finderAnchorPicker">
               <button type="button" class="anchor-trigger" id="finderAnchorBtn"
                       aria-haspopup="listbox" aria-expanded="${pickOpen}" title="指定核心角色">
-                <span class="anchor-trigger-tag">核心</span>
+                ${anchorChar ? renderAgentAvatar(anchorChar.id, anchorChar.n, anchorChar.eb, "av-2xs") : `<span class="anchor-trigger-tag">核心</span>`}
                 <span class="anchor-trigger-label">${escHtml(anchorLabel)}</span>
                 <span class="anchor-trigger-caret" aria-hidden="true">▾</span>
               </button>
@@ -1827,13 +1811,21 @@ function renderSection01Picker() {
         </div>
         <details style="margin-top:8px;">
           <summary style="cursor:pointer;font-size:12px;color:var(--muted-foreground);">展开勾选我拥有的代理人 Box (已选 ${ownedSet.size} / ${SC_CHARS.length})</summary>
-          <div class="roster-grid" style="margin-top:8px;">
-            ${SC_CHARS.map(c => `
-              <button class="roster-chip ${ownedSet.has(c.id) ? "in-team" : ""}" data-toggle-owned="${escHtml(c.id)}">
+          <div class="row" style="gap:8px;margin-top:8px;">
+            <input type="text" id="boxOwnedSearch" placeholder="搜索我拥有的角色（姓名 / 阵营 / 职业 / 属性）..." autocomplete="off" style="max-width:280px;">
+          </div>
+          <div class="roster-grid" id="boxOwnedGrid" style="margin-top:8px;">
+            ${SC_CHARS.map(c => {
+              const sm = buildRosterSearchMeta(c, curLang);
+              return `
+              <button class="roster-chip ${ownedSet.has(c.id) ? "in-team" : ""}" data-toggle-owned="${escHtml(c.id)}"
+                      data-role="${escHtml(c.wt)}" data-elem="${escHtml(c.eb)}"
+                      data-name="${escHtml(sm.name)}" data-search="${escHtml(sm.search)}">
                 ${renderAgentAvatar(c.id, c.n, c.eb, "av-sm")}
                 <span class="roster-name">${ownedSet.has(c.id) ? "✓" : "○"} ${escHtml(c.n)}${enkaVault.agents[c.id] ? " · 实盘" : ""}</span>
               </button>
-            `).join("")}
+            `;
+            }).join("")}
           </div>
         </details>
       </div>
@@ -2167,6 +2159,20 @@ function renderSection01Picker() {
     appStore.state.ownedChars = SC_CHARS.filter(c => c.r === "A" || c.isFreeS).map(c => c.id);
     rerunFinder(e.currentTarget);
   });
+  const boxOwnedSearchEl = document.getElementById("boxOwnedSearch") as HTMLInputElement | null;
+  const boxOwnedGridEl = document.getElementById("boxOwnedGrid");
+  if (boxOwnedSearchEl && boxOwnedGridEl) {
+    let boxIme = false;
+    const applyBoxFilter = () => {
+      filterRosterNodes(boxOwnedGridEl, ".roster-chip", boxOwnedSearchEl.value, "ALL", "ALL");
+    };
+    boxOwnedSearchEl.addEventListener("compositionstart", () => { boxIme = true; });
+    boxOwnedSearchEl.addEventListener("compositionend", () => { boxIme = false; applyBoxFilter(); });
+    boxOwnedSearchEl.addEventListener("input", (e: any) => {
+      if (boxIme || e.isComposing) return;
+      applyBoxFilter();
+    });
+  }
   wrap.querySelectorAll<any>("[data-toggle-owned]").forEach(btn => {
     btn.addEventListener("click", () => {
       const cid = btn.dataset.toggleOwned;
@@ -2203,6 +2209,13 @@ function renderDiagRadarPillsHtml(bdCur: any, sim: any): string {
           }</span>`
         );
       }
+      if (at.abloomUnderlayZh) {
+        pills.push(
+          `<span class="mpill">异放底色(${escHtml(at.abloomUnderlayZh)}${at.abloomSourceName ? `·${escHtml(at.abloomSourceName)}` : ""}): <strong>×${(at.abloomScaleMult ?? 1).toFixed(2)}</strong>${
+            at.abloomInheritsJaneCrit ? ` <span class="txt-ok">(继承简强击暴击)</span>` : ""
+          }</span>`
+        );
+      }
       pills.push(
         `<span class="mpill">积蓄快照纯度: <strong class="${at.dilutionMult < 0.96 ? "txt-warn" : ""}">${(at.snapshotPurity * 100).toFixed(0)}%</strong>${
           at.dilutionMult < 0.985 ? ` (染色×${at.dilutionMult.toFixed(3)})` : ""
@@ -2221,6 +2234,44 @@ function renderDiagRadarPillsHtml(bdCur: any, sim: any): string {
     return `<div class="mult-pills" style="margin-top:6px;">${pills.join("")}</div>`;
   })();
 
+  const settlementHtml = (() => {
+    const st = bdCur.settlementTelemetry;
+    if (!st) return "";
+    const pills: string[] = [];
+    if (st.kind === "jinmie") {
+      const sp = bdCur.subParts || {};
+      const tot = Math.max(1, (sp.sharp || 0) + (sp.maim || 0) + (sp.jinmie || 0));
+      const jinPct = ((sp.jinmie || 0) / tot) * 100;
+      pills.push(`<span class="mpill">挽昼烬灭扣血占比: <strong>${jinPct.toFixed(1)}%</strong></span>`);
+      pills.push(
+        `<span class="mpill">烬痕录伤率: <strong>核心${Math.round(st.coreRecordRate * 100)}% / 全队毁伤${Math.round(st.maimRecordRate * 100)}%</strong>${
+          st.jinhenMult > 1.01 ? ` (M2×${st.jinhenMult.toFixed(2)})` : ""
+        }${st.m6DetonationMult > 1.01 ? ` (M6大招后追加80%)` : ""}</span>`
+      );
+      if (st.teammateJinmieDmg > 0 && st.teammateJinmieSource) {
+        pills.push(
+          `<span class="mpill">跨人录伤(${escHtml(st.teammateJinmieSource)}毁伤): <strong class="txt-ok">+${fmtNum(st.teammateJinmieDmg)}</strong></span>`
+        );
+      }
+    } else if (st.kind === "maim") {
+      pills.push(`<span class="mpill">锋御核心痛击占比: <strong>${Math.round(st.maimShare * 100)}%</strong> (独立核心结算·不受技能Lv影响)</span>`);
+      if (st.claretMaimMult > 1.01) {
+        pills.push(`<span class="mpill">痛击影画放大: <strong>×${st.claretMaimMult.toFixed(2)}</strong></span>`);
+      }
+    } else if (st.kind === "totalize") {
+      pills.push(`<span class="mpill">雨果决算剩余失衡: <strong>${Number(st.remSec).toFixed(1)}s</strong></span>`);
+      pills.push(`<span class="mpill">决算动态倍率: <strong>+${st.mvPct}%</strong> (×${Number(st.scaleMult).toFixed(2)})</span>`);
+      pills.push(
+        `<span class="mpill">失衡返还: <strong>${st.dazeRefundPct}%</strong>${st.doubleTotalizeM2 ? " · M2大招+强E双决算" : ""}</span>`
+      );
+    } else if (st.kind === "shock_proc") {
+      pills.push(
+        `<span class="mpill">感电额外结算(45%): <strong>源:${escHtml(st.shockSourceName)} (AP ${st.shockAp})</strong> · 覆盖${Math.round(st.shockUptime * 100)}% · 暴击触发${Math.round(st.critTriggerRate * 100)}%</span>`
+      );
+    }
+    return pills.length > 0 ? `<div class="mult-pills" style="margin-top:6px;">${pills.join("")}</div>` : "";
+  })();
+
   return `
     <div class="mult-pills">
       <span class="mpill">基础${escHtml(bdCur.baseLabel)}: <strong>${fmtNum(bdCur.baseVal)}</strong></span>
@@ -2231,6 +2282,7 @@ function renderDiagRadarPillsHtml(bdCur: any, sim: any): string {
       <span class="mpill">失衡易伤区: <strong>×${(bdCur.stunMult || 1).toFixed(3)}</strong></span>
     </div>
     ${anomHtml}
+    ${settlementHtml}
   `;
 }
 
@@ -2513,6 +2565,16 @@ function renderMultiplierLedgerBodyHtml(sr: any): string {
   const st = lg.stun;
   const cats: any[] = sr.bd.catDmgShares || [];
   const maxCatPct = Math.max(0.1, ...cats.map((x) => x.dmgShare || 0));
+  const rawSubParts: Record<string, number> = sr.bd.subParts || {};
+  const subEntries = Object.entries(rawSubParts)
+    .map(([k, v]) => ({ key: k, val: Number(v) || 0 }))
+    .filter((x) => x.val > 0.5)
+    .sort((a, b) => b.val - a.val);
+  const subSum = subEntries.reduce((s, x) => s + x.val, 0) || 1;
+  const maxSubShare = Math.max(0.1, ...subEntries.map((x) => x.val / subSum));
+  const showSubStrip =
+    subEntries.length >= 2 ||
+    subEntries.some((x) => ["jinmie", "maim", "totalize", "shock_proc", "abloom", "disorder", "corruption"].includes(x.key));
 
   return `
       <div class="ledger-grid">
@@ -2615,6 +2677,33 @@ function renderMultiplierLedgerBodyHtml(sr: any): string {
           ])}
         </div>
       </div>
+
+      ${
+        showSubStrip
+          ? `
+        <div class="ledger-cats-strip">
+          <div class="sec-mini-title" style="margin-bottom:6px;">伤害构成与结算拆项（含烬灭 / 毁伤 / 决算 / 异放 / 紊乱 / 感电结算）</div>
+          <div class="ledger-cats-grid">
+            ${subEntries
+              .map((sp) => {
+                const share = sp.val / subSum;
+                const isSettle = ["jinmie", "maim", "totalize", "shock_proc", "abloom", "disorder", "corruption"].includes(sp.key);
+                return `
+              <div class="ledger-cat-item">
+                <div class="row" style="justify-content:space-between;font-size:11.5px;">
+                  <span><strong>${escHtml(SUBPART_LABELS[sp.key] || sp.key)}</strong></span>
+                  <span class="mono"><strong>${(share * 100).toFixed(1)}%</strong> <span class="muted">(${fmtNum(sp.val)})</span></span>
+                </div>
+                <div class="dil-track" style="margin-top:3px;"><div class="dil-fill ${isSettle ? "dil-tag-mid" : "dil-tag-high"}" style="width:${((share / maxSubShare) * 100).toFixed(1)}%"></div></div>
+              </div>
+            `;
+              })
+              .join("")}
+          </div>
+        </div>
+      `
+          : ""
+      }
 
       ${
         cats.length > 0
@@ -3396,14 +3485,11 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
           <span class="muted">当前空置</span>
         </div>
         <div class="empty-slot-cta">
-          <label class="empty-slot-picker">
+          <button type="button" class="empty-slot-picker" data-slot-char-open="${slotIdx}">
             <span class="empty-plus" data-no-i18n>+</span>
             <span>点击选择上阵代理人</span>
-            <select class="overlay-native-select" data-slot-char="${slotIdx}">
-              <option value="">-- 点击选择角色上阵 --</option>
-              ${SC_CHARS.map(c => `<option value="${escHtml(c.id)}">[${c.r}·${c.e}${c.p}] ${escHtml(c.n)}</option>`).join("")}
-            </select>
-          </label>
+            <span class="empty-slot-hint">支持头像速选 · 关键词/职业/属性搜索</span>
+          </button>
         </div>
       </div>
     `;
@@ -3729,14 +3815,12 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
         </div>
 
         <div class="slot-banner-mid">
-          <label class="slot-agent-switch" title="点击直接更换本槽位代理人">
+          <button type="button" class="slot-agent-switch" data-slot-char-open="${slotIdx}" title="点击搜索并更换本槽位代理人" aria-label="更换角色">
+            ${renderAgentAvatar(ch.id, ch.n, ch.eb, "av-sm")}
             <span class="slot-agent-title">${escHtml(ch.n)}</span>
             ${sl.enkaSourceUid && bm === "pieces" ? `<span class="badge b-info">UID实盘</span>` : ""}
             <span class="slot-switch-caret">更换 ▾</span>
-            <select class="overlay-native-select" data-slot-char="${slotIdx}" aria-label="更换角色">
-              ${SC_CHARS.map(c => `<option value="${escHtml(c.id)}" ${c.id === ch.id ? "selected" : ""}>[${c.r}·${c.e}${c.p}] ${escHtml(c.n)}</option>`).join("")}
-            </select>
-          </label>
+          </button>
           <button type="button" class="slot-inline-btn" data-ws-edit-char="${escHtml(ch.id)}" title="在工坊修改此角色底层公式">工坊</button>
           ${hasVaultRec ? `<button type="button" class="slot-inline-btn primary" data-slot-load-vault="${slotIdx}" title="套用练度柜已同步的真实影画/音擎/6张驱动盘">展柜实盘</button>` : ""}
           ${enkaVault.discPool.length > 0 && bm !== "pieces" ? `<button type="button" class="slot-inline-btn" data-slot-pool-opt="${slotIdx}" title="从本地驱动盘池用 Web Worker 后台配出最强6盘">盘库寻优</button>` : ""}
@@ -4072,13 +4156,26 @@ function bindSlotCardEvents(grid: HTMLElement, sim: any) {
       }
     });
   });
-  grid.querySelectorAll<any>("[data-slot-char]").forEach(sel => {
-    sel.addEventListener("change", (e: any) => {
-      const idx = Number(sel.dataset.slotChar);
-      runWithPreservedScroll(
-        () => assignCharacterToSlot(idx, e.target.value),
-        { anchorEl: sel.closest(".slot-card"), anchorSelector: `#sec03SlotGrid > .slot-card:nth-child(${idx + 1})`, lockEls: [grid] }
-      );
+  grid.querySelectorAll<HTMLButtonElement>("[data-slot-char-open]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.slotCharOpen);
+      const curCid = appStore.state.slots[idx]?.cid || null;
+      const roleHint = idx === 0 ? "1号位 · 主力核心输出" : `${idx + 1}号位 · 副C / 击破 / 支援拐`;
+      openAgentPickerModal({
+        title: curCid ? `更换 ${idx + 1}号位代理人` : `选择 ${idx + 1}号位上阵代理人`,
+        subtitle: roleHint,
+        currentCid: curCid,
+        slotIndex: idx,
+        allowClear: Boolean(curCid),
+        clearLabel: "清空此槽位",
+        returnFocusEl: btn,
+        onSelect: (cid) => {
+          runWithPreservedScroll(
+            () => assignCharacterToSlot(idx, cid),
+            { anchorEl: btn.closest(".slot-card"), anchorSelector: `#sec03SlotGrid > .slot-card:nth-child(${idx + 1})`, lockEls: [grid] }
+          );
+        }
+      });
     });
   });
   grid.querySelectorAll<any>("[data-slot-remove]").forEach(btn => {
@@ -4746,8 +4843,17 @@ function renderSection04SwapAndTimeline(sim: any) {
         ${
           (tl.anomEvents?.length || 0) > 0
             ? `<span class="tl-stat-chip ${tl.disorderIcdHits > 0 ? "txt-warn" : ""}">异常 <strong>${tl.anomEvents.length}次</strong> · 紊乱 <strong>${tl.disorderCount || 0}次${
+                (tl.polarityDisorderCount || 0) > 0 ? ` (含极性${tl.polarityDisorderCount}次)` : ""
+              }${
                 tl.disorderAvgMv ? ` (${Math.round(tl.disorderAvgMv * 100)}%)` : ""
               }${tl.disorderIcdHits > 0 ? ` · 3sCD撞车${tl.disorderIcdHits}次` : ""}</strong></span>`
+            : ""
+        }
+        ${
+          (tl.settlementEvents?.length || 0) > 0
+            ? `<span class="tl-stat-chip">机制结算 <strong style="color:var(--accent);">${escHtml(
+                tl.settlementEvents.map((e: any) => `${e.label}@${Number(e.t).toFixed(1)}s`).join(" · ")
+              )}</strong></span>`
             : ""
         }
         <span class="tl-stat-chip">安全合轴 <strong>${tl.safeSwaps}次</strong></span>
@@ -5126,25 +5232,52 @@ function renderTimelineSVG(blocks: any[], activeMembers: any[], tl: any, selecte
     (tl.disorderEvents || []).forEach((de: any) => {
       const dx = xOf(Math.min(maxT, de.t));
       const isIcd = !!de.icdBlocked;
-      const col = isIcd ? "#c92a2a" : "#0b7285";
-      const label = isIcd ? tr("3sCD吞没") : tr(`紊乱 ${de.mvPct}%`);
+      const isPol = !!de.isPolarity;
+      const col = isIcd ? "#c92a2a" : isPol ? "#5f3dc4" : "#0b7285";
+      const strokeCol = isIcd ? "#ff4d4f" : isPol ? "#845ef7" : "#15aabf";
+      const label = isIcd ? tr("3sCD吞没") : isPol ? tr(`极性 ${de.mvPct}%`) : tr(`紊乱 ${de.mvPct}%`);
       const wBadge = Math.max(44, estimateSvgTextPx(label, 9.5) + 12);
       const drawX = Math.max(dx + 2, lastDisEndX + 4);
       bossPhysicsSvg += `
         <g>
-          <line x1="${dx.toFixed(1)}" y1="${by + 1}" x2="${dx.toFixed(1)}" y2="${by + bh - 1}" stroke="${isIcd ? "#ff4d4f" : "#15aabf"}" stroke-width="2" />
+          <line x1="${dx.toFixed(1)}" y1="${by + 1}" x2="${dx.toFixed(1)}" y2="${by + bh - 1}" stroke="${strokeCol}" stroke-width="2" />
           <rect x="${drawX.toFixed(1)}" y="${by + 6}" width="${wBadge.toFixed(1)}" height="17" rx="4" fill="${col}" stroke="rgba(255,255,255,0.28)" stroke-width="0.8" />
           <text x="${(drawX + 6).toFixed(1)}" y="${by + 17.5}" fill="#ffffff" font-size="9.5" font-weight="700">${escHtml(label)}</text>
           <title>${escHtml(
             tr(
               isIcd
                 ? `${de.t.toFixed(2)}s 紊乱撞上 3.0s 内置CD！底色【${de.underlayZh}】(剩${de.tRem.toFixed(1)}s)未能结算紊乱`
+                : isPol
+                ? `${de.t.toFixed(2)}s 触发【${de.ratioLabel || "极性紊乱"}】结算底色【${de.underlayZh}】(余${de.tRem.toFixed(1)}s) -> ${de.mvPct}%（不清除原异常、不占3.0s常规CD）`
                 : `${de.t.toFixed(2)}s 触发【紊乱】结算底色【${de.underlayZh}】剩余 ${de.tRem.toFixed(1)}s -> 倍率 ${de.mvPct}%`
             )
           )}</title>
         </g>
       `;
       lastDisEndX = drawX + wBadge;
+    });
+
+    // Sunbringer Jinmie & Hugo Totalize Settlement Markers
+    let lastSettleEndX = leftPad - 10;
+    (tl.settlementEvents || []).forEach((se: any) => {
+      const sx = xOf(Math.min(maxT, se.t));
+      const isJinmie = se.kind === "jinmie";
+      const col = isJinmie ? "#b45309" : "#0369a1";
+      const strokeCol = isJinmie ? "#f59e0b" : "#38bdf8";
+      const label = tr(se.label || (isJinmie ? "烬灭结算" : "决算瞬结"));
+      const wBadge = Math.max(52, estimateSvgTextPx(label, 9.5) + 12);
+      const drawX = Math.max(sx - wBadge * 0.5, lastSettleEndX + 4);
+      const clampedX = Math.min(width - rightPad - wBadge - 2, Math.max(leftPad + 2, drawX));
+      const badgeY = by + Math.max(24, bh - 20);
+      bossPhysicsSvg += `
+        <g>
+          <line x1="${sx.toFixed(1)}" y1="${by + 1}" x2="${sx.toFixed(1)}" y2="${by + bh - 1}" stroke="${strokeCol}" stroke-width="2.2" stroke-dasharray="3 2" />
+          <rect x="${clampedX.toFixed(1)}" y="${badgeY}" width="${wBadge.toFixed(1)}" height="16" rx="4" fill="${col}" stroke="rgba(255,255,255,0.35)" stroke-width="0.9" />
+          <text x="${(clampedX + 6).toFixed(1)}" y="${badgeY + 11.2}" fill="#ffffff" font-size="9.5" font-weight="700">${escHtml(label)}</text>
+          <title>${escHtml(tr(`${Number(se.t).toFixed(2)}s ${se.detail || se.label}`))}</title>
+        </g>
+      `;
+      lastSettleEndX = clampedX + wBadge;
     });
   }
 
@@ -5224,6 +5357,10 @@ function renderSelectedBlockInspector(blk: any, activeMembers: any[], sim?: any,
           ${
             blk._energyOk === false
               ? `<span class="badge b-warn">能量断档 (${eCast}/${eCost})</span>`
+              : blk._decibelCost === 0 && blk._requiresWishCore
+              ? blk._decibelOk === false
+                ? `<span class="badge b-warn">愿核未就绪 (需先释放一段大)</span>`
+                : `<span class="badge b-ok mono">愿核二段大 (0喧响消耗) · 实轴失衡覆盖 ${stunFracPct}%</span>`
               : blk._decibelOk === false
               ? `<span class="badge b-warn">喧响不足 (${dCast}/3000)</span>`
               : `<span class="badge b-info mono">出手能量 ${eCast}${eCost > 0 ? `(-${eCost})` : ""} · 喧响 ${dCast} · 实轴失衡覆盖 ${stunFracPct}%</span>`
@@ -5249,6 +5386,18 @@ function renderSelectedBlockInspector(blk: any, activeMembers: any[], sim?: any,
             </div>
             <span class="muted mono" style="font-size:11px;">有效倍率 ${Math.round(detail.effMv)} / ${Math.round(detail.rawMv)}${detail.resourceFactor < 0.99 ? ` (资源折算×${detail.resourceFactor.toFixed(2)})` : ""}</span>
           </div>
+          ${
+            detail.settlementInfo
+              ? `
+            <div class="mult-pills" style="margin-top:6px;">
+              <span class="mpill" style="border-color:var(--accent);"><strong>⚡ ${escHtml(detail.settlementInfo.label)}</strong>${
+                detail.settlementInfo.bonusDmg > 0 ? ` · 预估结算 <strong class="mono">${fmtWan(detail.settlementInfo.bonusDmg)}</strong>` : ""
+              }</span>
+              <span class="mpill">${escHtml(detail.settlementInfo.detailText)}</span>
+            </div>
+          `
+              : ""
+          }
           <div class="mult-pills" style="margin-top:6px;">
             <span class="mpill">瞬时${escHtml(detail.baseLabel)}: <strong>${fmtNum(detail.baseVal)}</strong></span>
             <span class="mpill">双暴/撕裂: <strong>×${detail.critM.toFixed(3)}</strong></span>

@@ -17,6 +17,7 @@ import {
 import { getWeaponEffects } from "../engine/simulator";
 import { ARCHETYPE_LABELS, SAFETY_LABELS, getCharSwapProfile } from "../engine/swapTimeline";
 import { localizeDOM } from "../i18n";
+import { openAgentPickerModal } from "./agentPicker";
 import { appStore, assignCharacterToSlot, triggerRefreshUI } from "./appState";
 import { runWithPreservedScroll } from "./scrollGuard";
 
@@ -168,8 +169,23 @@ function renderFormulasTab(): string {
           撕裂期望乘区 = (1 − cr₁) + cr₁(1 − cr₂)(1 + 撕裂伤) + cr₁·cr₂·(1 + 撕裂伤)²
         </div>
         <ul class="clean-list wiki-notes">
-          <li><strong>核心特性</strong>：以<strong>局内防御力</strong>为基础区，不吃传统暴伤，而是把超出 100% 的暴击率（上限 200%）转化为<strong>二次撕裂乘方结算</strong>。</li>
-          <li><strong>避坑注解</strong>：常规暴伤拐对锋御主C收益极低，应优先堆暴击率逼近 200% 上限、撕裂增伤、防御拐、减防与减抗。</li>
+          <li><strong>核心特性</strong>：以<strong>局内防御力</strong>为基础区，不吃传统暴伤，而是把超出 100% 的暴击率（上限 200%）转化为<strong>二次撕裂乘方结算</strong>；「残痕 → 毁伤/痛击 (Maim)」由核心被动驱动，不受常规 1~12 级与 M3/M5 技能等级影响。</li>
+          <li><strong>挽昼「烬痕 → 烬灭」</strong>：聚锋/链齿强E/一段大/二段大记录<strong>实伤的 60%</strong>、全队（含克拉蕾等锋御队友）触发的「毁伤」记录<strong>实伤的 40%</strong> 计入「烬痕」；二段大（0喧响愿核 + 延失衡 1.0s）引爆「烬灭」直接扣除等额生命值（真伤不二次吃乘区，M2 全队录伤×1.35 且其他招式+30%，M6 大招后追加 80%）。</li>
+        </ul>
+      </div>
+
+      <div class="card wiki-formula-card" style="grid-column:1 / -1;">
+        <div class="wiki-f-head">
+          <span class="badge b-info">体系 05</span>
+          <strong>特殊结算机制公式（决算 / 极性紊乱 / 异放底色快照 / 感电追加结算）</strong>
+        </div>
+        <div class="wiki-eq mono">
+          雨果【决算】额外倍率 = +1000% + 280% × min(5, t_rem) + 100% × max(0, min(10, t_rem − 5)) （上限 +3400%，返还 min(25%, 5%×t_rem) 失衡值）<br>
+          极性紊乱（柳 / 爱丽丝 / 南宫羽 / 卡芙卡）：不清除底色异常且完全免疫 3.0s 常规紊乱内置 CD；异放（薇薇安等）继承目标底色异常元素系数与队友快照（物理强击可继承简暴击）
+        </div>
+        <ul class="clean-list wiki-notes">
+          <li><strong>雨果 M2 双决算</strong>：0~1 影时终结技/强E触发「决算」会立刻提前结束失衡；2 影起终结技触发「决算」<strong>保留失衡窗口</strong>，可立刻衔接强化E打满二次决算，且莱特 +3s 延失衡可直接抬高 <code>t_rem</code> 倍率。</li>
+          <li><strong>安东额外能力（45% 感电结算）</strong>：爆发期每 4 次暴击触发一次原感电 45% 伤害结算，按全队感电快照（格莉丝/柳/卡芙卡攻击×精通）、感电覆盖率（丽娜+3s）与安东暴击触发率动态计算。</li>
         </ul>
       </div>
     </div>
@@ -412,13 +428,13 @@ function renderEnergyCalcTab(): string {
         </div>
 
         <div class="ws-grid-3">
-          <label class="ws-field"><span>目标代理人</span>
-            <select id="er_cid">
-              ${SC_CHARS.map(
-                (c) => `<option value="${escHtml(c.id)}" ${c.id === ch.id ? "selected" : ""}>[${c.p}] ${escHtml(c.n)} (${(c.er || 1.2).toFixed(2)}/s)</option>`
-              ).join("")}
-            </select>
-          </label>
+          <div class="ws-field"><span>目标代理人</span>
+            <button type="button" class="er-agent-trigger" id="erAgentPickBtn" title="点击搜索并切换目标代理人">
+              ${renderAgentAvatar(ch.id, ch.n, ch.eb, "av-xs")}
+              <span class="er-agent-trigger-txt">[${escHtml(ch.p)}] <strong>${escHtml(ch.n)}</strong> <span class="muted mono">(${(ch.er || 1.2).toFixed(2)}/s)</span></span>
+              <span class="anchor-trigger-caret" aria-hidden="true">▾</span>
+            </button>
+          </div>
           <label class="ws-field"><span>基础自动回能 (/s)</span><input type="number" step="0.02" min="0.5" max="3.5" id="er_base" value="${e.baseEr}"></label>
           <label class="ws-field"><span>循环轴长 (秒)</span><input type="number" step="0.5" min="8" max="45" id="er_cycle" value="${e.cycleSec}"></label>
 
@@ -804,20 +820,27 @@ function bindWikiBodyEvents(wrap: HTMLElement, bodyEl: HTMLElement): void {
       rerenderWikiBody(wrap, el, `#${id}`);
     });
   };
-  const erCidSel = bodyEl.querySelector<HTMLSelectElement>("#er_cid");
-  erCidSel?.addEventListener("change", (ev: any) => {
-    const cid = ev.target.value;
-    const ch = CHAR_MAP[cid];
-    if (ch) {
-      wikiState.energy.cid = cid;
-      wikiState.energy.baseEr = Number((ch.er || 1.2).toFixed(2));
-      const w = SC_WEPS[ch.sig];
-      const weff = w ? getWeaponEffects(ch, w, w.r === "S" ? 1 : 5, {}, null) : null;
-      wikiState.energy.wepErPct = Math.round((weff?.init_er_pct || 0) * 100);
-      wikiState.energy.wepErFlat = Number((weff?.c_er_flat || 0).toFixed(2));
-      wikiState.energy.wepErRate = Math.round((weff?.c_er_rate || 0) * 100);
-      rerenderWikiBody(wrap, erCidSel, "#er_cid");
-    }
+  const erPickBtn = bodyEl.querySelector<HTMLButtonElement>("#erAgentPickBtn");
+  erPickBtn?.addEventListener("click", () => {
+    openAgentPickerModal({
+      title: "选择目标代理人（回能 / 喧响测算）",
+      currentCid: wikiState.energy.cid,
+      allowClear: false,
+      returnFocusEl: erPickBtn,
+      onSelect: (cid) => {
+        if (!cid) return;
+        const ch = CHAR_MAP[cid];
+        if (!ch) return;
+        wikiState.energy.cid = cid;
+        wikiState.energy.baseEr = Number((ch.er || 1.2).toFixed(2));
+        const w = SC_WEPS[ch.sig];
+        const weff = w ? getWeaponEffects(ch, w, w.r === "S" ? 1 : 5, {}, null) : null;
+        wikiState.energy.wepErPct = Math.round((weff?.init_er_pct || 0) * 100);
+        wikiState.energy.wepErFlat = Number((weff?.c_er_flat || 0).toFixed(2));
+        wikiState.energy.wepErRate = Math.round((weff?.c_er_rate || 0) * 100);
+        rerenderWikiBody(wrap, erPickBtn, "#erAgentPickBtn");
+      }
+    });
   });
   bindErNum("er_base", "baseEr");
   bindErNum("er_cycle", "cycleSec");

@@ -12,6 +12,8 @@
 //   - Lumiflux (流明耀化):        135% * 10 ticks (1.0s, 10s = 1350%) + Refringe
 // ============================================================================
 
+import { ABLOOM_BAR_FACTORS } from "./settlements";
+
 export type AnomalyBarCode =
   | "Physical"
   | "Fire"
@@ -299,11 +301,40 @@ export interface SlotAnomalyTelemetry {
   snapshotPurity: number;      // 1.0 = zero teammate dilution; < 1.0 = diluted by low-AP same-bar teammate
   dilutionMult: number;        // Effective multiplier on own Anomaly proc due to contributor snapshot blend
   dilutedBy: string | null;
+  abloomUnderlayBar?: AnomalyBarCode | null;
+  abloomUnderlayZh?: string;
+  abloomSourceName?: string;
+  abloomScaleMult?: number;
+  abloomInheritsJaneCrit?: boolean;
+}
+
+export interface BarSnapshotInfo {
+  bar: AnomalyBarCode;
+  totalBuildup: number;
+  blendedAtk: number;
+  blendedAp: number;
+  blendedBasePower: number;    // ATK * (AP / 100) without Anomaly Crit
+  blendedFullPower: number;    // Including Jane Physical Assault Crit
+  blendedJaneCrit: number;     // >= 1.0 on Physical bar with Jane
+  hasJaneCrit: boolean;
+  hasAnomAgent: boolean;
+  leadCid: string;
+  leadName: string;
+}
+
+export interface ElectricShockSnapshot {
+  shockUptime: number;
+  shockAtk: number;
+  shockAp: number;
+  shockSourceName: string;
+  shockLeadCid: string;
 }
 
 export interface TeamAnomalyContext {
   barDurExt: Record<AnomalyBarCode, number>;
   barBuildupWeights: Record<string, Array<{ cid: string; name: string; share: number; power: number }>>;
+  barSnapshots: Record<string, BarSnapshotInfo>;
+  shockSnapshot: ElectricShockSnapshot;
   frostbiteUptime: number; // +10% CRIT DMG taken (Ice / Frost)
   flinchUptime: number;    // +7.5% Daze taken (Physical)
   icefireUptime: number;   // +20% Anomaly Buildup (Frost - Miyabi)
@@ -319,6 +350,11 @@ export interface TeamAnomalyContext {
     underlayDisorderMv: number;
     underlayEffRemSec: number;
     disorderScaleMult: number;
+    abloomUnderlayBar: AnomalyBarCode;
+    abloomUnderlayZh: string;
+    abloomSourceName: string;
+    abloomScaleMult: number;
+    abloomInheritsJaneCrit: boolean;
   }>;
   diagnostics: string[];
 }
@@ -326,6 +362,7 @@ export interface TeamAnomalyContext {
 /**
  * Evaluates squad-wide Anomaly buildup pools, same-element contributor snapshot dilution ("染色稀释"),
  * secondary Anomaly debuff uptimes (Frostbite +10% CD, Flinch +7.5% Daze, Icefire +20% Buildup),
+ * cross-teammate Abloom underlay snapshots, Electric Shock snapshots (for Anton AA),
  * authentic underlay Disorder `t_rem` MVs, and 3.0s Disorder ICD constraints.
  */
 export function computeTeamAnomalyContext(
@@ -337,6 +374,7 @@ export function computeTeamAnomalyContext(
 ): TeamAnomalyContext {
   const barDurExt = computeBarDurationExtMap(activeMembers);
   const diagnostics: string[] = [];
+  const potOn = env?.potAwakening !== false;
 
   // 1. Estimate each member's raw Anomaly Buildup output & per-point Anomaly Damage Power (ATK * AP)
   const memberBuildup: Array<{
@@ -345,6 +383,10 @@ export function computeTeamAnomalyContext(
     bar: AnomalyBarCode;
     buildupUnits: number;
     nonDiluting: boolean;
+    estAtk: number;
+    estAp: number;
+    janeCritMult: number;
+    baseAnomPower: number;
     anomPower: number;
   }> = [];
 
@@ -392,13 +434,22 @@ export function computeTeamAnomalyContext(
     // Ukinami Yuzuha (1411) off-field Sweet Scare buildup explicitly does NOT dilute teammate Anomaly snapshots!
     const nonDiluting = cid === "1411";
 
-    // Approximate per-unit Anomaly snapshot power: ATK * AP * (1 + elem/anom dmg) * JaneCrit
+    // Approximate per-unit Anomaly snapshot power: ATK * AP * JaneCrit
     const estAtk = (st.init_atk || 2400) * (1.0 + (ch.prof?.self_catk || 0) + (st.f4?.c_atk || 0) + (st.eff?.c_atk || 0));
     const estAp = (st.init_ap || 120) + (ch.prof?.self_ap || 0) + (st.f4?.c_ap || 0) + (st.eff?.c_ap || 0);
-    const janeBoost = ch.prof?.jane_crit ? 1.68 : 1.0;
-    const anomPower = Math.max(100, estAtk * (estAp / 100.0) * janeBoost);
+    let janeCritMult = 1.0;
+    if (ch.prof?.jane_crit) {
+      const jcr = Math.min(1.0, 0.40 + estAp * 0.0016);
+      const jcd = (potOn ? 0.80 : 0.50) + (st.mods?.anom_crit_cd_add || 0);
+      janeCritMult = 1.0 + jcr * jcd;
+    }
+    const baseAnomPower = Math.max(100, estAtk * (estAp / 100.0));
+    const anomPower = baseAnomPower * janeCritMult;
 
-    memberBuildup.push({ m, cid, bar, buildupUnits, nonDiluting, anomPower });
+    memberBuildup.push({
+      m, cid, bar, buildupUnits, nonDiluting,
+      estAtk, estAp, janeCritMult, baseAnomPower, anomPower
+    });
     barTotals[bar] = (barTotals[bar] || 0) + buildupUnits;
     if (!nonDiluting) {
       barDilutingTotals[bar] = (barDilutingTotals[bar] || 0) + buildupUnits;
@@ -419,6 +470,7 @@ export function computeTeamAnomalyContext(
   const iceTotal = (barTotals.Ice || 0) + (barTotals.Frost || 0);
   const frostTotal = barTotals.Frost || 0;
   const physTotal = barTotals.Physical || 0;
+  const elecTotal = barTotals.Electric || 0;
 
   const frostbiteDur = 10.0 + Math.max(barDurExt.Ice, barDurExt.Frost);
   const frostbiteUptime =
@@ -465,26 +517,104 @@ export function computeTeamAnomalyContext(
     );
   }
 
-  // 4. Per-Bar Contributor Snapshot Dilution ("同属性积蓄染色稀释") & Underlay Disorder Pairing
+  // 4. Per-Bar Contributor Snapshot Dilution ("同属性积蓄染色稀释") & Per-Bar Snapshot Aggregates
   const barBuildupWeights: Record<string, Array<{ cid: string; name: string; share: number; power: number }>> = {};
+  const barSnapAccum: Record<
+    string,
+    {
+      atkSum: number;
+      apSum: number;
+      basePowSum: number;
+      fullPowSum: number;
+      janeCritSum: number;
+      hasJaneCrit: boolean;
+      hasAnomAgent: boolean;
+      bestShare: number;
+      leadCid: string;
+      leadName: string;
+    }
+  > = {};
+
   for (const item of memberBuildup) {
     if (item.nonDiluting) continue;
     const tot = Math.max(1e-6, barDilutingTotals[item.bar] || item.buildupUnits);
+    const share = item.buildupUnits / tot;
     if (!barBuildupWeights[item.bar]) barBuildupWeights[item.bar] = [];
     barBuildupWeights[item.bar].push({
       cid: item.cid,
       name: item.m.ch.n,
-      share: item.buildupUnits / tot,
+      share,
       power: item.anomPower
     });
+
+    if (!barSnapAccum[item.bar]) {
+      barSnapAccum[item.bar] = {
+        atkSum: 0,
+        apSum: 0,
+        basePowSum: 0,
+        fullPowSum: 0,
+        janeCritSum: 0,
+        hasJaneCrit: false,
+        hasAnomAgent: false,
+        bestShare: -1,
+        leadCid: item.cid,
+        leadName: item.m.ch.n
+      };
+    }
+    const acc = barSnapAccum[item.bar];
+    acc.atkSum += share * item.estAtk;
+    acc.apSum += share * item.estAp;
+    acc.basePowSum += share * item.baseAnomPower;
+    acc.fullPowSum += share * item.anomPower;
+    acc.janeCritSum += share * item.janeCritMult;
+    if (item.m.ch.prof?.jane_crit) acc.hasJaneCrit = true;
+    if (item.m.ch.wt === "Anomaly" || item.m.ch.prof?.anom_split) acc.hasAnomAgent = true;
+    if (share > acc.bestShare) {
+      acc.bestShare = share;
+      acc.leadCid = item.cid;
+      acc.leadName = item.m.ch.n;
+    }
   }
+
+  const barSnapshots: Record<string, BarSnapshotInfo> = {};
+  for (const [bKey, acc] of Object.entries(barSnapAccum)) {
+    const bar = bKey as AnomalyBarCode;
+    barSnapshots[bar] = {
+      bar,
+      totalBuildup: barTotals[bar] || 0,
+      blendedAtk: acc.atkSum,
+      blendedAp: acc.apSum,
+      blendedBasePower: Math.max(100, acc.basePowSum),
+      blendedFullPower: Math.max(100, acc.fullPowSum),
+      blendedJaneCrit: Math.max(1.0, acc.janeCritSum),
+      hasJaneCrit: acc.hasJaneCrit,
+      hasAnomAgent: acc.hasAnomAgent,
+      leadCid: acc.leadCid,
+      leadName: acc.leadName
+    };
+  }
+
+  // Electric Shock Snapshot (for Anton 1111 AA: every 4 crits triggers 45% of active Shock damage!)
+  const elecSnap = barSnapshots.Electric;
+  const shockDur = 10.0 + (barDurExt.Electric || 0);
+  const shockUptime =
+    elecTotal > 0.05
+      ? Math.min(0.95, Math.max(0.20, (elecTotal / (1.02 * anomResScale)) * (shockDur / 13.5)))
+      : 0;
+  const shockSnapshot: ElectricShockSnapshot = {
+    shockUptime,
+    shockAtk: elecSnap?.blendedAtk || 0,
+    shockAp: elecSnap?.blendedAp || 0,
+    shockSourceName: elecSnap?.leadName || "",
+    shockLeadCid: elecSnap?.leadCid || ""
+  };
 
   const swapDisBonus = Number(qaSwap?.disorderBonusSec) || 0;
   const baseRemSec = Math.max(0, Number(env?.disorderSec ?? 7.0) + swapDisBonus);
 
   const perChar: TeamAnomalyContext["perChar"] = {};
   for (const item of memberBuildup) {
-    const { cid, bar, anomPower, m } = item;
+    const { cid, bar, anomPower, baseAnomPower, m } = item;
     const contributors = barBuildupWeights[bar] || [];
 
     // Compute Snapshot Dilution Factor for `cid` on `bar`
@@ -570,6 +700,43 @@ export function computeTeamAnomalyContext(
         ? Math.min(1.48, 1.0 + (rawDisRatio - 1.0) * 0.78)
         : Math.max(0.68, 0.42 + 0.58 * rawDisRatio);
 
+    // 5. Cross-Teammate Abloom Underlay Snapshot Coupling ("异放底色与队友快照继承")
+    // Abloom triggers a % of the active Anomaly on the enemy (inheriting contributor ATK/AP/Jane-Crit & element Abloom ratio).
+    let abWeightSum = 0;
+    let abScoreSum = 0;
+    let abBestW = -1;
+    let abloomUnderlayBar: AnomalyBarCode = bar;
+    let abloomSourceName = m.ch.n;
+    let abloomInheritsJaneCrit = false;
+
+    const hasOtherAnomBar = Object.values(barSnapshots).some((bs) => bs.bar !== bar && bs.hasAnomAgent && bs.totalBuildup >= 0.45);
+    for (const bs of Object.values(barSnapshots)) {
+      if (bs.totalBuildup < 0.25) continue;
+      // Ignore weak non-Anomaly support bars when squad has genuine Anomaly bars (avoids low-AP supports dragging down Abloom)
+      if (bs.bar !== bar && !bs.hasAnomAgent && hasOtherAnomBar) continue;
+      const w = bs.totalBuildup * (bs.bar === bar ? (hasOtherAnomBar ? 0.35 : 1.0) : 1.0);
+      const barFactor = ABLOOM_BAR_FACTORS[bs.bar] || 0.90;
+      // Compare target bar's non-crit snapshot ATK*AP against own base power (damped to preserve own-gear responsiveness)
+      const rawSnapRatio = bs.blendedBasePower / Math.max(100, baseAnomPower);
+      const snapMult = bs.bar === bar ? 1.0 : Math.max(0.75, Math.min(1.32, 0.72 + 0.28 * rawSnapRatio));
+      // Jane (1261) Physical Assault Crit is inherited by teammate Abloom (Vivian + Jane iconic synergy!)
+      const janeInherit = bs.bar === "Physical" && bs.hasJaneCrit && !m.ch.prof?.jane_crit ? bs.blendedJaneCrit : 1.0;
+      if (janeInherit > 1.02) abloomInheritsJaneCrit = true;
+
+      // Normalized around 0.889 baseline (standard Fire/Electric Abloom) so existing Fire/Electric pairings stay calibrated
+      const barScore = (barFactor / 0.889) * snapMult * janeInherit;
+      abWeightSum += w;
+      abScoreSum += w * barScore;
+      if (w > abBestW) {
+        abBestW = w;
+        abloomUnderlayBar = bs.bar;
+        abloomSourceName = bs.leadName;
+      }
+    }
+
+    const rawAbloomScale = abWeightSum > 0 ? abScoreSum / abWeightSum : (ABLOOM_BAR_FACTORS[bar] || 0.889) / 0.889;
+    const abloomScaleMult = Math.max(0.78, Math.min(1.52, rawAbloomScale));
+
     perChar[cid] = {
       bar,
       snapshotPurity,
@@ -578,13 +745,20 @@ export function computeTeamAnomalyContext(
       primaryUnderlayBar,
       underlayDisorderMv: effectiveDisMv,
       underlayEffRemSec,
-      disorderScaleMult: disorderScaleMult * icdClampMult
+      disorderScaleMult: disorderScaleMult * icdClampMult,
+      abloomUnderlayBar,
+      abloomUnderlayZh: ANOMALY_BAR_SPECS[abloomUnderlayBar]?.zhName || ANOMALY_BAR_SPECS[bar].zhName,
+      abloomSourceName,
+      abloomScaleMult,
+      abloomInheritsJaneCrit
     };
   }
 
   return {
     barDurExt,
     barBuildupWeights,
+    barSnapshots,
+    shockSnapshot,
     frostbiteUptime,
     flinchUptime,
     icefireUptime,

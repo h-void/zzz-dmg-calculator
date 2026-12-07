@@ -77,6 +77,8 @@ export const DISC_MAIN_LONG_ZH: Record<string, string> = {
 
 export const SUBPART_LABELS: Record<string, string> = {
   direct: "直伤双暴",
+  totalize: "决算瞬结",
+  shock_proc: "感电额外结算",
   anom: "属性异常",
   disorder: "紊乱结算",
   corruption: "侵蚀/紊乱",
@@ -84,7 +86,9 @@ export const SUBPART_LABELS: Record<string, string> = {
   vortex: "风化涡流",
   luminize: "流明耀化",
   sheer: "命破贯穿",
-  sharp: "锋御撕裂"
+  sharp: "锋御锐化直伤",
+  maim: "锋御毁伤/痛击",
+  jinmie: "挽昼烬灭结算"
 };
 
 export const SN_ZH: Record<string, string> = {
