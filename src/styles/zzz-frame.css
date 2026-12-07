@@ -1480,6 +1480,9 @@ html.dark .sec-header {
   font-weight: 800;
 }
 .snap-card.filled {
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 7px 8px 6px;
   border: 2px solid #111;
   background: var(--zzz-white);
   box-shadow: 3px 3px 0 #111;
@@ -1493,27 +1496,63 @@ html.dark .sec-header {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 6px 8px;
+  gap: 4px;
+  padding: 0;
 }
 .snap-title-row {
   display: flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
+  padding-right: 20px;
 }
 .snap-card.filled .snap-slot-key {
-  font-size: 18px;
+  font-size: 16px;
   padding: 0 5px;
   background: #111;
   color: var(--zzz-yellow);
+  flex-shrink: 0;
 }
 .snap-title-txt {
-  font-size: 10.5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11.5px;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.snap-best-tag {
+  flex-shrink: 0;
+  padding: 1px 4px;
+  background: #111;
+  color: var(--zzz-yellow);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.snap-metrics-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: rgba(17, 17, 17, 0.78);
+}
+.snap-sep {
+  opacity: 0.45;
+}
+.snap-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(17, 17, 17, 0.16);
 }
 .snap-sub-row {
   display: flex;
@@ -1521,9 +1560,14 @@ html.dark .sec-header {
   font-size: 10px;
   color: rgba(17, 17, 17, 0.7);
 }
-.snap-diff { font-weight: 800; }
-.snap-diff.pos { color: #2c6a00; }
+.snap-diff {
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.snap-diff.pos { color: #1f7a00; }
 .snap-diff.neg { color: #c40000; }
+.snap-diff.eq { color: rgba(17, 17, 17, 0.65); }
 .snap-del {
   position: absolute;
   top: 2px;
@@ -1533,7 +1577,7 @@ html.dark .sec-header {
   color: #111;
   font-size: 15px;
   line-height: 1;
-  padding: 2px 4px;
+  padding: 2px 5px;
   cursor: pointer;
 }
 .snap-del:hover { background: var(--zzz-red); color: #fff; }

@@ -811,9 +811,10 @@ function renderCompactTelemetryBar(sim: any) {
     const refVal = isDps ? sn.teamActualDps || sn.teamDps : sn.baseWeightedSum || sn.teamDps;
     const curVal = isDps ? sim.teamActualDps || sim.teamDps : sim.baseWeightedSum || sim.teamDps;
     const diff = refVal > 0 ? curVal / refVal - 1 : 0;
-    const diffCls = diff >= 0.002 ? "pos" : diff <= -0.002 ? "neg" : "";
-    const diffTxt = `${diff >= 0 ? "+" : ""}${(diff * 100).toFixed(1)}%`;
-    snapBadgeHtml = `<span class="compact-snap-badge mono ${diffCls}" data-no-i18n title="对比方案 ${snapLabels[firstSnapIdx]}（点击展开方案对比）">${snapLabels[firstSnapIdx]} ${diffTxt}</span>`;
+    const isSame = Math.abs(diff) < 0.0005;
+    const diffCls = isSame ? "" : diff >= 0.002 ? "pos" : diff <= -0.002 ? "neg" : "";
+    const diffTxt = isSame ? "=0.0%" : `${diff >= 0 ? "+" : ""}${(diff * 100).toFixed(1)}%`;
+    snapBadgeHtml = `<span class="compact-snap-badge mono ${diffCls}" title="当前配置对比方案 ${snapLabels[firstSnapIdx]}（点击展开方案对比）">较${snapLabels[firstSnapIdx]} ${diffTxt}</span>`;
   } else {
     snapBadgeHtml = `<span class="compact-snap-badge compact-snap-empty" title="点击展开并保存方案 A/B/C/D 对比">+ 存方案</span>`;
   }
@@ -1198,56 +1199,80 @@ function renderSnapshotBar(sim: any) {
       <span class="snap-bank-hint">存档当前配置，支持覆盖/改名/一键回档（可撤销）</span>
     </div>
     <div class="snap-grid">
-      ${labels
-        .map((lb, idx) => {
-          const sn = appStore.state.snapshots[idx];
-          if (!sn) {
-            return `
-              <button type="button" class="snap-card empty" data-snap-save="${idx}" title="点击存入当前配装">
-                <span class="snap-slot-key" data-no-i18n>${lb}</span>
-                <span class="snap-empty-txt">+ 存档</span>
-              </button>
-            `;
-          }
-          const refVal =
+      ${(() => {
+        const filledVals = (appStore.state.snapshots || [])
+          .filter(Boolean)
+          .map((s: any) =>
             appStore.state.env.metricMode === "dpr"
-              ? sn.baseWeightedSum || sn.teamDps
-              : sn.teamActualDps || sn.teamDps;
-          const diff = refVal > 0 ? curVal / refVal - 1 : 0;
-          const diffStr =
-            diff >= 0
-              ? `当前 +${(diff * 100).toFixed(1)}%`
-              : `当前 ${(diff * 100).toFixed(1)}%`;
-          const diffCls = diff >= 0.002 ? "pos" : diff <= -0.002 ? "neg" : "";
-          const snapAvs = (sn.slots || [])
-            .filter((s: any) => s?.cid && CHAR_MAP[s.cid])
-            .map((s: any) => {
-              const sc = CHAR_MAP[s.cid];
-              return renderAgentAvatar(sc.id, sc.n, sc.eb, "av-2xs");
-            })
-            .join("");
-          return `
-            <div class="snap-card filled">
-              <div class="snap-main" role="button" tabindex="0" data-snap-load="${idx}" title="点击回档方案 ${lb}（回档前自动备份当前状态至撤销栈）">
-                <div class="snap-title-row">
-                  <span class="snap-slot-key">${lb}</span>
-                  ${snapAvs ? `<span class="qp-avatar-stack">${snapAvs}</span>` : ""}
-                  <span class="snap-title-txt">${escHtml(sn.title)}</span>
+              ? s.baseWeightedSum || s.teamDps || 0
+              : s.teamActualDps || s.teamDps || 0
+          );
+        const maxSnapVal = filledVals.length >= 2 ? Math.max(...filledVals) : 0;
+
+        return labels
+          .map((lb, idx) => {
+            const sn = appStore.state.snapshots[idx];
+            if (!sn) {
+              return `
+                <button type="button" class="snap-card empty" data-snap-save="${idx}" title="点击存入当前配装">
+                  <span class="snap-slot-key" data-no-i18n>${lb}</span>
+                  <span class="snap-empty-txt">+ 存档</span>
+                </button>
+              `;
+            }
+            const refVal =
+              appStore.state.env.metricMode === "dpr"
+                ? sn.baseWeightedSum || sn.teamDps
+                : sn.teamActualDps || sn.teamDps;
+            // Intuitive direction: compares THIS saved card against Current build ((saved - cur) / cur)
+            // Higher-DPS card => green "+XX.X%"; lower-DPS card => red "-XX.X%"; identical => "与当前一致"
+            const diff = curVal > 0 ? refVal / curVal - 1 : 0;
+            const isSame = Math.abs(diff) < 0.0005;
+            const isTop = maxSnapVal > 0 && Math.abs(refVal - maxSnapVal) < 0.5;
+            const diffCls = isSame ? "eq" : diff >= 0.002 ? "pos" : diff <= -0.002 ? "neg" : "";
+            const diffStr = isSame
+              ? "与当前一致"
+              : diff > 0
+              ? `较当前 +${(diff * 100).toFixed(1)}%`
+              : `较当前 ${(diff * 100).toFixed(1)}%`;
+            const diffTitle = isSame
+              ? `方案 ${lb} 与当前配置输出一致`
+              : `方案 ${lb} 相对当前配置 ${diff > 0 ? "高" : "低"} ${Math.abs(diff * 100).toFixed(1)}%`;
+            const snapAvs = (sn.slots || [])
+              .filter((s: any) => s?.cid && CHAR_MAP[s.cid])
+              .map((s: any) => {
+                const sc = CHAR_MAP[s.cid];
+                return renderAgentAvatar(sc.id, sc.n, sc.eb, "av-2xs");
+              })
+              .join("");
+            return `
+              <div class="snap-card filled ${isSame ? "is-current" : ""} ${isTop ? "is-best" : ""}">
+                <div class="snap-main" role="button" tabindex="0" data-snap-load="${idx}" title="点击回档方案 ${lb}（回档前自动备份当前状态至撤销栈）">
+                  <div class="snap-title-row">
+                    <span class="snap-slot-key">${lb}</span>
+                    ${snapAvs ? `<span class="qp-avatar-stack">${snapAvs}</span>` : ""}
+                    <span class="snap-title-txt">${escHtml(sn.title)}</span>
+                    ${isTop ? `<span class="snap-best-tag">最高</span>` : ""}
+                  </div>
+                  <div class="snap-metrics-row mono">
+                    <span>${fmtNum(sn.teamActualDps)}/s</span>
+                    <span class="snap-sep">·</span>
+                    <span>${fmtWan(sn.teamDpr)}</span>
+                  </div>
                 </div>
-                <div class="snap-sub-row mono">
-                  <span>${fmtNum(sn.teamActualDps)}/s · ${fmtWan(sn.teamDpr)}</span>
-                  <span class="snap-diff ${diffCls}">${diffStr}</span>
+                <div class="snap-card-foot">
+                  <span class="snap-diff mono ${diffCls}" title="${escHtml(diffTitle)}">${diffStr}</span>
+                  <div class="snap-card-actions">
+                    <button type="button" class="snap-act-btn" data-snap-overwrite="${idx}" title="用当前配置覆盖方案 ${lb}">覆盖</button>
+                    <button type="button" class="snap-act-btn" data-snap-rename="${idx}" title="重命名方案 ${lb}">改名</button>
+                  </div>
                 </div>
-              </div>
-              <div class="snap-card-actions">
-                <button type="button" class="snap-act-btn" data-snap-overwrite="${idx}" title="用当前配置覆盖方案 ${lb}">覆盖</button>
-                <button type="button" class="snap-act-btn" data-snap-rename="${idx}" title="重命名方案 ${lb}">改名</button>
                 <button type="button" class="snap-del" data-snap-clear="${idx}" aria-label="清除方案 ${lb}" title="清除快照">×</button>
               </div>
-            </div>
-          `;
-        })
-        .join("")}
+            `;
+          })
+          .join("");
+      })()}
     </div>
   `;
 

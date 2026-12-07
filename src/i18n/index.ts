@@ -1154,7 +1154,10 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["点击搜索并更换本槽位代理人", "Click to search & switch agent", "クリックして検索・キャラ変更"],
   ["点击搜索并切换目标代理人", "Click to search & switch target agent", "クリックして検索・対象キャラ切替"],
   ["上阵代理人", "Deploy Agent", "編成キャラ"],
-  ["清空搜索", "Clear search", "検索をクリア"]
+  ["清空搜索", "Clear search", "検索をクリア"],
+  ["与当前一致", "Same as current", "現在と同じ"],
+  ["较当前", "vs cur", "現在比"],
+  ["最高", "Top", "最高"]
 ];
 
 const BOUNDARY_SINGLE_CHAR: Record<string, LangPair> = {
