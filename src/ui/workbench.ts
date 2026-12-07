@@ -43,12 +43,14 @@ import {
 } from "../data/enkaAssets";
 import {
   type CritRollRequirement,
+  analyzeTeamGoldCost,
   buildDefaultSixPieces,
   calcLimitedGold,
   computeCritRollRequirement,
   computeMindscapeLadder,
   computeNextGoldROI,
   findViableTeams,
+  formatTeamGoldTooltip,
   getDefaultBangbooStar,
   optimizeTeamDiscsGlobal,
   rankDiscSetsForSlot,
@@ -122,6 +124,7 @@ import {
 } from "./appState";
 import { buildAgentSearchMeta, openAgentPickerModal } from "./agentPicker";
 import { openCustomWorkshop, requestCloseCustomWorkshop } from "./customWorkshop";
+import { applyLeaderboardEntryToWorkbench, renderDpsLeaderboardSection } from "./dpsLeaderboardPanel";
 import { getVaultSyncedSlotsMap, optimizeSlotFromVaultPool, renderEnkaPanel } from "./enkaPanel";
 import { renderMechanicsWikiSection, setWikiTab } from "./mechanicsWiki";
 import {
@@ -587,7 +590,7 @@ function renderOnboardingBanner(): void {
           <span class="onboard-num" data-no-i18n>03</span>
           <div>
             <strong>看评分与伤害短板</strong>
-            <p class="muted">顶部实时显示 DPS 与危局评分；切到「02 合轴」「03 伤害分析」「05 敌人环境」核对乘区与首领。</p>
+            <p class="muted">顶部实时显示 DPS 与危局评分；切到「02 合轴」「03 伤害分析」「05 强度排行」「06 敌人环境」核对乘区、横评金数排名与首领。</p>
           </div>
         </div>
       </div>
@@ -627,7 +630,7 @@ function renderActiveEnvQuickChip(): void {
     : `自定义环境(${Math.round(env.enemyDef || 953)}防)`;
   const stageShort = stage && stage.id !== "none" ? stage.name.split(/[（(]/)[0].trim() : "无场地Buff";
   host.innerHTML = `
-    <button type="button" class="env-quick-chip" id="jumpToEnvChipBtn" title="当前伤害计算所用的敌人防御/抗性与场地天气，点击切换到「05 敌人与环境」修改">
+    <button type="button" class="env-quick-chip" id="jumpToEnvChipBtn" title="当前伤害计算所用的敌人防御/抗性与场地天气，点击切换到「06 敌人与环境」修改">
       <span class="env-quick-k">当前敌人</span>
       <span class="env-quick-v">${escHtml(bossShort)} · ${escHtml(stageShort)}</span>
       <span class="env-quick-arrow" aria-hidden="true">▸</span>
@@ -703,6 +706,17 @@ export function refreshAllUI() {
     if (curView === "eval" || curView === "all") {
       renderSection05EvalCenter(appStore.lastSimResult);
     }
+    if (curView === "rank" || curView === "all") {
+      renderDpsLeaderboardSection(appStore.lastSimResult, {
+        onApplySquad: (entry) => {
+          applyLeaderboardEntryToWorkbench(entry);
+          switchStudioView("build", true);
+          showUndoableToast(`✓ 已套用「${entry.teamName}」(${entry.totalGold}金 · ${entry.profileTag})`, "ok");
+        },
+        onJumpView: (nextView) => switchStudioView(nextView, true),
+        onRefreshUI: () => refreshAllUI()
+      });
+    }
     if (curView === "env" || curView === "all") {
       renderSection06Environment();
     }
@@ -737,6 +751,7 @@ function applyStudioVisibility() {
     sec04: view === "timeline" || view === "all",
     sec02: view === "diag" || view === "all",
     sec05: view === "eval" || view === "all",
+    secRank: view === "rank" || view === "all",
     sec06: view === "env" || view === "all",
     sec07Wiki: view === "wiki" || view === "all"
   };
@@ -782,7 +797,9 @@ function renderCompactTelemetryBar(sim: any) {
   const mobilePill = document.getElementById("mobileDpsPill");
   const isDps = appStore.state.env.metricMode !== "dpr";
   const aaAllOk = sim.activeCount > 0 && sim.aaLitCount === sim.activeCount;
-  const limGold = calcLimitedGold(appStore.state.slots, CHAR_MAP, SC_WEPS);
+  const goldBd = analyzeTeamGoldCost(appStore.state.slots, CHAR_MAP, SC_WEPS);
+  const limGold = goldBd.totalGold;
+  const goldTip = formatTeamGoldTooltip(goldBd);
   const active = getActiveMembersForUI();
   const activeBoss = resolveMatchedEndgamePreset(appStore.state.env);
   const eg = estimateEndgamePerformance(
@@ -796,7 +813,7 @@ function renderCompactTelemetryBar(sim: any) {
     ? activeBoss.mode === "shiyu"
       ? `已套用首领：${activeBoss.name}（${fmtWan(activeBoss.refHp)} 总血，预估 ${eg.shiyuTimedOut ? ">300s 超时" : `~${Math.round(eg.shiyuClearSec)}s`}，5万分制 S≥25,000，有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%）`
       : `已套用首领：${activeBoss.name}（${fmtWan(activeBoss.refHp)} 血线，打血 ${(eg.daKillPct * 100).toFixed(1)}%，有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%${opsNote}）`
-    : `当前为标准/自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算；可在「05 敌人与环境」套用具体首领）`;
+    : `当前为标准/自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算；可在「06 敌人与环境」套用具体首领）`;
 
   const heroVal = isDps ? fmtNum(sim.teamActualDps) : fmtWan(sim.teamDpr);
   const heroUnit = isDps ? "/ 秒" : "/ 轮";
@@ -870,7 +887,7 @@ function renderCompactTelemetryBar(sim: any) {
             : ""
         }
         ${avatarsHtml ? `<span class="compact-squad-avs" data-no-i18n>${avatarsHtml}</span>` : ""}
-        <span class="compact-meta-badge mono" title="限定金：队伍中限定 S 级角色（含影画）与限定 S 级音擎的抽取总数">${limGold} 限定金</span>
+        <span class="compact-meta-badge mono" title="${escHtml(goldTip)}">${limGold} 限定金${!goldBd.hasLimitedS && sim.activeCount > 0 ? " · 零限S" : ""}</span>
         ${
           sim.activeCount > 0
             ? `<span class="compact-aa-dot ${aaAllOk ? "ok" : "warn"}" title="${aaAllOk ? `额外能力 ${sim.aaLitCount}/${sim.activeCount} 激活` : `额外能力 ${sim.aaLitCount}/${sim.activeCount} 未满`}"></span>`
@@ -922,7 +939,9 @@ function renderLiveTelemetryBar(sim: any) {
   if (!el) return;
   const isDps = appStore.state.env.metricMode !== "dpr";
   const aaAllOk = sim.activeCount > 0 && sim.aaLitCount === sim.activeCount;
-  const limGold = calcLimitedGold(appStore.state.slots, CHAR_MAP, SC_WEPS);
+  const goldBd = analyzeTeamGoldCost(appStore.state.slots, CHAR_MAP, SC_WEPS);
+  const limGold = goldBd.totalGold;
+  const goldTip = formatTeamGoldTooltip(goldBd);
   const qa = sim.qaSwap;
   const bbShare = sim.baseWeightedSum > 0 ? sim.bangbooDmg / sim.baseWeightedSum : 0;
 
@@ -939,8 +958,8 @@ function renderLiveTelemetryBar(sim: any) {
   );
   const opsNote = eg.opsCappedReason ? `；${eg.opsCappedReason}` : "";
   const bmStripTitle = activeBoss
-    ? `已套用首领：${activeBoss.name}（有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%，式舆约 ${eg.shiyuTimedOut ? ">300s 超时" : `${Math.round(eg.shiyuClearSec)}s`}${opsNote}）；点击前往「05 敌人与环境」切换`
-    : `当前为标准/自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）；点击前往「05 敌人与环境」套用具体首领`;
+    ? `已套用首领：${activeBoss.name}（有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%，式舆约 ${eg.shiyuTimedOut ? ">300s 超时" : `${Math.round(eg.shiyuClearSec)}s`}${opsNote}）；点击前往「06 敌人与环境」切换`
+    : `当前为标准/自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）；点击前往「06 敌人与环境」套用具体首领`;
 
   const shareRows = (sim.slotResults || []).map((r: any, i: number) => ({
     color: CHART_COLORS[i],
@@ -969,7 +988,7 @@ function renderLiveTelemetryBar(sim: any) {
     </div>
 
     <div class="tele-badges">
-      <span class="badge b-info mono" title="队伍中限定 S 级角色（含影画）与限定 S 级音擎总数">${limGold} 限定金</span>
+      <span class="badge b-info mono" title="${escHtml(goldTip)}">${limGold} 限定金${!goldBd.hasLimitedS && sim.activeCount > 0 ? " · 零限S" : ""}</span>
       ${
         sim.activeCount > 0
           ? `<span class="badge ${aaAllOk ? "b-ok" : "b-warn"}">${aaAllOk ? `额外能力 ${sim.aaLitCount}/${sim.activeCount} 激活` : `额外能力 ${sim.aaLitCount}/${sim.activeCount} 未满`}</span>`
@@ -1083,8 +1102,9 @@ function renderStudioNavBar(sim: any) {
     { id: "timeline", step: 2, label: "合轴排轴", ico: "ico-timeline", count: `${(sim.cycleSec || 0).toFixed(1)}s` },
     { id: "diag", step: 3, label: "伤害分析", ico: "ico-chart", count: aaWarn ? "!" : undefined, warn: Boolean(aaWarn) },
     { id: "eval", step: 4, label: "养成收益", ico: "ico-growth" },
-    { id: "env", step: 5, label: "敌人环境", ico: "ico-target" },
-    { id: "wiki", step: 6, label: "机制百科", ico: "ico-book" }
+    { id: "rank", step: 5, label: "强度排行", ico: "ico-trophy" },
+    { id: "env", step: 6, label: "敌人环境", ico: "ico-target" },
+    { id: "wiki", step: 7, label: "机制百科", ico: "ico-book" }
   ];
 
   nav.innerHTML = `
@@ -6751,7 +6771,7 @@ export function initApp() {
       return false;
     }
     const hashView = rawHash.replace(/^#\/?/, "");
-    if (["build", "enka", "timeline", "diag", "eval", "env", "wiki", "all"].includes(hashView)) {
+    if (["build", "enka", "timeline", "diag", "eval", "rank", "env", "wiki", "all"].includes(hashView)) {
       const next = hashView as StudioViewTab;
       const changed = appStore.state.studioView !== next || (next === "enka" && !appStore.state.enkaPanelOpen);
       appStore.state.studioView = next;

@@ -99,7 +99,7 @@ export function makeDefaultElemResMap(): Record<string, number> {
 
 export const WORKSPACE_SCHEMA_VERSION = 2;
 
-export type StudioViewTab = "build" | "enka" | "timeline" | "diag" | "eval" | "env" | "wiki" | "all";
+export type StudioViewTab = "build" | "enka" | "timeline" | "diag" | "eval" | "rank" | "env" | "wiki" | "all";
 
 export interface WorkbenchAppState {
   schemaVersion?: number;
@@ -135,6 +135,14 @@ export interface WorkbenchAppState {
   evalTab: "weapons" | "mindscapes" | "roi" | "discs" | "matrix";
   evalARef: number;
   evalIncludeRef: boolean;
+  rankGoldBucket?: string;
+  rankGoldMode?: "exact" | "max";
+  rankLimitedS?: "all" | "with" | "without";
+  rankViewMode?: "perCarry" | "allTeams";
+  rankRoleFilter?: string;
+  rankElemFilter?: string;
+  rankSearch?: string;
+  rankSortBy?: "dps" | "dpr" | "efficiency";
   autoSnapTimeline: boolean;
   selectedBlockId: string | null;
   timelineBlocks: any[];
@@ -188,6 +196,14 @@ export function makeInitialState(): WorkbenchAppState {
     evalTab: "weapons",
     evalARef: 5,
     evalIncludeRef: false,
+    rankGoldBucket: "all",
+    rankGoldMode: "exact",
+    rankLimitedS: "all",
+    rankViewMode: "perCarry",
+    rankRoleFilter: "ALL",
+    rankElemFilter: "ALL",
+    rankSearch: "",
+    rankSortBy: "dps",
     autoSnapTimeline: true,
     selectedBlockId: null,
     timelineBlocks: [],

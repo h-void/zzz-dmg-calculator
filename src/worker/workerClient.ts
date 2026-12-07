@@ -168,3 +168,22 @@ export function runWorkerOptimizeTeamDiscsGlobal(
   };
   return postWorkerRequest<import("../types").GlobalDiscOptResult>(req);
 }
+
+export function runWorkerComputeDpsLeaderboard(
+  env: EnvConfig
+): Promise<{ result: import("../engine/dpsLeaderboard").LeaderboardComputeResult; elapsedMs: number }> {
+  const id = seqId++;
+  const req: WorkerRequest = {
+    id,
+    type: "COMPUTE_DPS_LEADERBOARD",
+    payload: {
+      env,
+      chars: CHAR_MAP,
+      weps: SC_WEPS,
+      discSets: DISC_SETS,
+      bangboos: BANGBOO_MAP,
+      stageBuffs: STAGE_BUFFS
+    }
+  };
+  return postWorkerRequest<import("../engine/dpsLeaderboard").LeaderboardComputeResult>(req, 45_000);
+}

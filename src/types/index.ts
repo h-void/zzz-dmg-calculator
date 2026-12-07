@@ -521,6 +521,18 @@ export type WorkerRequest =
         bangboos: Record<string, BangbooDef>;
         stageBuffs: Record<string, StageBuffDef>;
       };
+    }
+  | {
+      id: number;
+      type: "COMPUTE_DPS_LEADERBOARD";
+      payload: {
+        env: EnvConfig;
+        chars: Record<string, AgentDef>;
+        weps: Record<string, WEngineDef>;
+        discSets: Record<string, DiscSetDef>;
+        bangboos: Record<string, BangbooDef>;
+        stageBuffs: Record<string, StageBuffDef>;
+      };
     };
 
 export type WorkerResponse =

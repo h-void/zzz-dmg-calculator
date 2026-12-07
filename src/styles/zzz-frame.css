@@ -34,6 +34,7 @@ html.dark {
 .ico-timeline { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Cpath d='M2 4h11v4H2zM8 10h12v4H8zM5 16h9v4H5z'/%3E%3C/svg%3E"); }
 .ico-chart { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='square'%3E%3Cpath d='M3 19 9 12l4 4 8-10'/%3E%3Cpath d='M15 6h6v6'/%3E%3C/svg%3E"); }
 .ico-growth { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Cpath d='M3 21v-6h4v6zM10 21V10h4v11zM17 21V3h4v18z'/%3E%3C/svg%3E"); }
+.ico-trophy { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.3' stroke-linejoin='round'%3E%3Cpath d='M7 4h10v6a5 5 0 0 1-10 0z'/%3E%3Cpath d='M7 6H4v3a3 3 0 0 0 3 3M17 6h3v3a3 3 0 0 1-3 3M12 15v5M8 20h8'/%3E%3C/svg%3E"); }
 .ico-target { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Ccircle cx='12' cy='12' r='3' fill='black'/%3E%3Cpath d='M12 1v4M12 19v4M1 12h4M19 12h4'/%3E%3C/svg%3E"); }
 .ico-expand { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='square'%3E%3Cpath d='M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'/%3E%3C/svg%3E"); }
 .ico-book { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linejoin='round'%3E%3Cpath d='M4 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z'/%3E%3C/svg%3E"); }
@@ -2781,31 +2782,31 @@ html.light .enka-agent-title {
 /* Compact nav: numeral + label stacked */
 @media (max-width: 1599px) {
   :root { --nav-w: 92px; --rail-w: 320px; }
-  .brand-block { flex-direction: column; padding: 0 10px; gap: 6px; }
+  .brand-block { flex-direction: column; padding: 0 10px; gap: 4px; }
   .brand-copy { display: none; }
-  .studio-nav { padding: 4px 0 10px; margin-top: 20px; }
+  .studio-nav { padding: 2px 0 6px; margin-top: 10px; gap: 2px; }
   .studio-tab,
   .studio-tab.util {
     grid-template-columns: 1fr;
     justify-items: center;
-    gap: 3px;
-    padding: 10px 4px;
+    gap: 2px;
+    padding: 6px 4px;
     text-align: center;
   }
   .studio-tab::after { inset: 0 6px; transform: skewX(-10deg); }
   .studio-tab.active::after { inset: 0 2px; }
   .studio-tab .tab-label { font-size: 11px; max-width: 100%; }
   .studio-tab .tab-count { display: none; }
-  .studio-tab .tab-step { font-size: 24px; }
-  .studio-nav-spacer { margin: 10px 14px; }
-  .side-tools { padding: 10px 10px 0; }
+  .studio-tab .tab-step { font-size: 19px; }
+  .studio-nav-spacer { margin: 6px 14px; }
+  .side-tools { padding: 8px 10px 0; gap: 4px; }
   .side-tool {
     justify-content: center;
     font-size: 0;
     gap: 0;
-    padding: 10px 0;
+    padding: 7px 0;
   }
-  .side-tool::before { width: 18px; height: 18px; }
+  .side-tool::before { width: 17px; height: 17px; }
   .dropdown-panel { left: calc(100% + 12px); bottom: 0; }
   .side-nav .lang-switch { grid-template-columns: 1fr; }
   .engine-chip { display: none; }
@@ -3090,4 +3091,40 @@ html.dark .agent-pick-card.is-current:hover {
 }
 .agent-picker-foot {
   border-top-color: var(--frame-line);
+}
+
+/* DPS Leaderboard (ZZZ Industrial Frame) */
+.lb-top-strip,
+.lb-filter-deck,
+.lb-row-card,
+.lb-current-pin,
+.lb-pill,
+.lb-seg-group,
+.lb-mini-pill,
+.lb-search-input,
+.lb-alt-row {
+  border-radius: 0;
+}
+.lb-filter-deck,
+.lb-top-strip {
+  border-color: var(--frame-line);
+}
+.lb-row-card {
+  border-color: var(--card-border);
+  border-left-width: 5px;
+}
+.lb-row-card:hover {
+  border-color: var(--frame-line);
+  border-left-color: var(--carry-elem, var(--frame-line));
+}
+.lb-pill.active {
+  border-color: var(--frame-line);
+  box-shadow: 2px 2px 0 var(--frame-line);
+}
+.lb-bar-track {
+  border-radius: 0;
+  border-color: var(--frame-line);
+}
+.lb-bar-fill {
+  border-radius: 0;
 }

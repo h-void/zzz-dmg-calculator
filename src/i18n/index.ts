@@ -604,7 +604,36 @@ const EXACT_PHRASES: Record<string, LangPair> = {
   },
   "清空练度柜？": { en: "Clear Showcase Vault?", ja: "保管庫を空にしますか？" },
   "清空全部自定义数据？": { en: "Clear All Custom Workshop Data?", ja: "全カスタムデータを削除しますか？" },
-  "重命名方案快照": { en: "Rename Snapshot", ja: "スナップショット名を変更" }
+  "重命名方案快照": { en: "Rename Snapshot", ja: "スナップショット名を変更" },
+  "强度排行": { en: "DPS Ranking", ja: "DPSランキング" },
+  "参考强度研究院横评视图：按限定金数与「是否限定S」选项实时排名，支持每主C最强队 / 全配队展开与一键套用": {
+    en: "Gensri-inspired live DPS leaderboard: filter by Limited Gold tier & Limited-S option, toggle Best-per-Carry or All Squads, and apply with 1 click",
+    ja: "限定金数・限定S有無フィルタ対応のリアルタイムDPSランキング。アタッカー別最強編成／全編成展開・ワンクリック適用に対応"
+  },
+  "切换首领/环境 ↗": { en: "Boss / Env ↗", ja: "ボス/環境切替 ↗" },
+  "重算": { en: "Recalc", ja: "再計算" },
+  "计金与免算口径": { en: "Gold Cost & Free Rules", ja: "金数・免除ルール" },
+  "金数挡位": { en: "Gold Budget", ja: "金数枠" },
+  "全金数": { en: "All Gold", ja: "全金数" },
+  "同金 =": { en: "Exact =", ja: "同金 =" },
+  "预算内 ≤": { en: "Up to ≤", ja: "予算内 ≤" },
+  "是否限定S": { en: "Limited S", ja: "限定S有無" },
+  "全部队伍": { en: "All Squads", ja: "全編成" },
+  "仅含限定S": { en: "With Limited S", ja: "限定Sあり" },
+  "不含限定S (零限平民)": { en: "No Limited S (F2P)", ja: "限定Sなし (無課金)" },
+  "展示视角": { en: "View Mode", ja: "表示形式" },
+  "每主C最强队": { en: "Best / Carry", ja: "主C別最強" },
+  "全部配队展开": { en: "All Squads", ja: "全編成展開" },
+  "排序指标": { en: "Sort By", ja: "並び替え" },
+  "按 DPS": { en: "By DPS", ja: "DPS順" },
+  "按单轮 DPR": { en: "By DPR", ja: "DPR順" },
+  "单金效率": { en: "DPS / Gold", ja: "1金効率" },
+  "全特性": { en: "All Roles", ja: "全特性" },
+  "当前工作台配队": { en: "Active Squad", ja: "現在の編成" },
+  "套用": { en: "Apply", ja: "適用" },
+  "零限S": { en: "0 Lim-S", ja: "限定S無" },
+  "重置筛选条件": { en: "Reset Filters", ja: "フィルタ解除" },
+  "当前筛选条件下暂无匹配配队": { en: "No matching squads under current filters", ja: "現在の条件に一致する編成がありません" }
 };
 
 // Ordered phrase/entity replacements (sorted longest-first at module init)

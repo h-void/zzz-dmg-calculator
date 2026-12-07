@@ -36,7 +36,10 @@ import {
   calcSunbringerJinmieProfile
 } from "./settlements";
 import { analyzeTimeline, evalSwapCancelEngine, makeDefaultSwapConfig } from "./swapTimeline";
+import { analyzeTeamGoldCost, formatTeamGoldTooltip } from "./goldCost";
 import type { BangbooDef, GlobalDiscOptResult, GlobalDiscOptSlotDiff } from "../types";
+
+export { analyzeTeamGoldCost, formatTeamGoldTooltip };
 
 // ============================================================================
 // Weapon Effects (Built-in + Full Custom Override/Additive Support)
@@ -4286,15 +4289,7 @@ export function computeNextGoldROI(slots, env, charMap = CHAR_MAP, wepMap = SC_W
 }
 
 export function calcLimitedGold(slots, charMap = CHAR_MAP, wepMap = SC_WEPS) {
-  let g = 0;
-  for (const sl of slots) {
-    if (!sl || !sl.cid || !charMap[sl.cid]) continue;
-    const ch = charMap[sl.cid];
-    if (ch.r === "S" && !NON_LIM_S_CHARS.has(ch.id)) g += 1 + (Number(sl.m) || 0);
-    const w = sl.wid ? wepMap[sl.wid] : null;
-    if (w && w.r === "S" && !NON_LIM_S_WEPS.has(w.id)) g += Math.max(1, Number(sl.ref) || 1);
-  }
-  return g;
+  return analyzeTeamGoldCost(slots, charMap, wepMap).totalGold;
 }
 
 export function findViableTeams(anchorCid, ownedSet, env, charMap = CHAR_MAP, wepMap = SC_WEPS, options: any = {}) {
