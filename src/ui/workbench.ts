@@ -11,6 +11,7 @@ import {
   WEP_LIST,
   customDB,
   deepClone,
+  getRegistryVersion,
   rebuildDataMaps,
   saveCustomDBToStorage
 } from "../data/store";
@@ -212,12 +213,50 @@ let swapPresetMemoVal: any[] = [];
 let dilutionMemoKey = "";
 let dilutionMemoVal: TeamDilutionAnalysis | null = null;
 
+function resolveEffectiveSlotFourPc(sl: SlotConfig | null): string {
+  if (!sl || !sl.cid || !CHAR_MAP[sl.cid]) return "无";
+  if (sl.buildMode === "pieces") {
+    const counts: Record<string, number> = {};
+    for (const p of sl.pieces || []) {
+      if (p?.set) counts[p.set] = (counts[p.set] || 0) + 1;
+    }
+    const found = Object.entries(counts).find(([, c]) => c >= 4);
+    return found ? found[0] : "无";
+  }
+  return !sl.fourPc || sl.fourPc === "默认" ? CHAR_MAP[sl.cid].def4pc || "无" : sl.fourPc;
+}
+
+/**
+ * Deterministic signature of ALL inputs that affect `generateSmartTimeline(active, swapCfg, env)`.
+ * Whenever `!appStore.state.timelineDirty` and this signature changes (e.g. Rina M0→M1, carry Hormone Punk 4pc,
+ * swapConfig tweak, or loading a snapshot with stale auto-generated blocks), the timeline regenerates cleanly.
+ */
+function computeAutoTimelineSignature(slots: Array<SlotConfig | null>, env: any): string {
+  const activeParts: string[] = [];
+  let carryHormone = 0;
+  for (let i = 0; i < (slots || []).length; i++) {
+    const sl = slots[i];
+    if (!sl || !sl.cid || !CHAR_MAP[sl.cid]) continue;
+    const ch = CHAR_MAP[sl.cid];
+    const m = sl.m ?? (ch.r === "A" ? 6 : 0);
+    if (activeParts.length === 0) {
+      carryHormone = resolveEffectiveSlotFourPc(sl) === "激素" ? 1 : 0;
+    }
+    activeParts.push(`${i}:${sl.cid}:${m}`);
+  }
+  const sc = env?.swapConfig || makeDefaultSwapConfig(env?.swapMode || "standard");
+  return `${getRegistryVersion()}|${activeParts.join(",")}|H:${carryHormone}|SC:${sc.commitOverlap ?? ""}:${sc.safetyPolicy ?? ""}:${sc.protectChanneled !== false ? 1 : 0}:${sc.buffWeave ?? ""}:${sc.chainTech ?? ""}:${sc.parryCount ?? ""}`;
+}
+
 function computeSimSignature(): string {
   const st = appStore.state;
   const envCopy = { ...st.env };
   delete envCopy.timelineAnalysis;
   delete envCopy.timelineBlocks;
+  delete envCopy.timelineAutoSig;
+  delete envCopy.timelineAutoManaged;
   return JSON.stringify({
+    rv: getRegistryVersion(),
     s: st.slots,
     e: envCopy,
     tb: st.env?.timelineCoupled ? st.timelineBlocks : null
@@ -421,6 +460,10 @@ async function handleGlobalAutoDiscOptimize(): Promise<void> {
   autoDiscRunning = true;
   setAutoDiscButtonsBusy(true);
   const snapshotBefore = deepClone(appStore.state.slots);
+  const optEnv = {
+    ...appStore.state.env,
+    timelineAutoManaged: !appStore.state.timelineDirty
+  };
   const t0 = performance.now();
 
   try {
@@ -428,13 +471,13 @@ async function handleGlobalAutoDiscOptimize(): Promise<void> {
     let elapsedMs: number;
     let usedFallback = false;
     try {
-      const resp = await runWorkerOptimizeTeamDiscsGlobal(snapshotBefore, appStore.state.env);
+      const resp = await runWorkerOptimizeTeamDiscsGlobal(snapshotBefore, optEnv);
       result = resp.result;
       elapsedMs = resp.elapsedMs;
     } catch (workerErr: any) {
       usedFallback = true;
       showStudioToast(`后台线程不可用 (${workerErr?.message || "已切换主线程计算"})，请稍候...`, { tone: "warn", durationMs: 2500 });
-      result = optimizeTeamDiscsGlobal(snapshotBefore, appStore.state.env, CHAR_MAP, SC_WEPS, DISC_SETS);
+      result = optimizeTeamDiscsGlobal(snapshotBefore, optEnv, CHAR_MAP, SC_WEPS, DISC_SETS);
       elapsedMs = performance.now() - t0;
     }
 
@@ -660,7 +703,14 @@ export function refreshAllUI() {
   const matchedEndgame = resolveMatchedEndgamePreset(appStore.state.env);
   appStore.state.env.activeEndgameId = matchedEndgame?.id || "";
   appStore.state.env.bossRoomMods = matchedEndgame?.roomMods ? deepClone(matchedEndgame.roomMods) : null;
-  ensureTimelineInitialized(false);
+  const autoTlSig = computeAutoTimelineSignature(appStore.state.slots, appStore.state.env);
+  const needAutoTlRegen =
+    !appStore.state.timelineDirty &&
+    appStore.state.env.timelineAutoSig !== autoTlSig;
+  ensureTimelineInitialized(needAutoTlRegen);
+  if (!appStore.state.timelineDirty) {
+    appStore.state.env.timelineAutoSig = autoTlSig;
+  }
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   appStore.lastSimResult = simulateTeamV2(appStore.state.slots, appStore.state.env, CHAR_MAP, SC_WEPS);
   const simMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
@@ -669,6 +719,7 @@ export function refreshAllUI() {
   if (nextSig !== currentSimSignature) {
     currentSimSignature = nextSig;
     if (subGainMemo.size > 24) subGainMemo.clear();
+    closeDiscOptResultBanner();
   }
   saveWorkspaceToStorage();
 
@@ -1150,6 +1201,8 @@ function buildSnapshotObject(sim: any, customTitle?: string) {
   const compactEnv = deepClone(appStore.state.env);
   delete compactEnv.timelineAnalysis;
   delete compactEnv.timelineBlocks;
+  delete compactEnv.timelineAutoSig;
+  delete compactEnv.timelineAutoManaged;
   return {
     title: customTitle || `${names} [${spName}]`,
     teamDps: sim.teamDps,
@@ -1159,7 +1212,9 @@ function buildSnapshotObject(sim: any, customTitle?: string) {
     cycleSec: sim.cycleSec,
     slots: deepClone(appStore.state.slots),
     env: compactEnv,
-    timelineBlocks: deepClone(appStore.state.timelineBlocks)
+    timelineBlocks: deepClone(appStore.state.timelineBlocks),
+    timelineDirty: Boolean(appStore.state.timelineDirty),
+    timelineStale: Boolean(appStore.state.timelineStale)
   };
 }
 
@@ -1375,13 +1430,22 @@ function renderSnapshotBar(sim: any) {
       const sn = appStore.state.snapshots[idx];
       if (!sn) return;
       pushUndoSnapshot(`回档方案 ${labels[idx]}`);
+      const baseEnv = makeInitialState().env;
+      const loadedEnv = deepClone(sn.env || {});
+      delete loadedEnv.timelineAnalysis;
+      delete loadedEnv.timelineBlocks;
+      delete loadedEnv.timelineAutoSig;
+      delete loadedEnv.timelineAutoManaged;
       appStore.state.slots = deepClone(sn.slots);
       appStore.state.env = {
-        ...appStore.state.env,
-        ...deepClone(sn.env),
+        ...baseEnv,
+        metricMode: appStore.state.env.metricMode || baseEnv.metricMode,
+        ...loadedEnv,
         timelineAnalysis: null
       };
       appStore.state.timelineBlocks = deepClone(sn.timelineBlocks || []);
+      appStore.state.timelineDirty = Boolean(sn.timelineDirty);
+      appStore.state.timelineStale = Boolean(sn.timelineStale);
       refreshAllUI();
       showUndoableToast(`✓ 已回档方案 ${labels[idx]}（${sn.title}）`);
     };
@@ -4743,7 +4807,7 @@ function renderSection04SwapAndTimeline(sim: any) {
   const sc = appStore.state.env.swapConfig || makeDefaultSwapConfig("standard");
   const qa = sim.qaSwap || evalSwapCancelEngine([], sc, appStore.state.env);
   const active = getActiveMembersForUI();
-  const tl = appStore.state.env.timelineAnalysis || analyzeTimeline(appStore.state.timelineBlocks, active);
+  const tl = sim.timelineAnalysis || appStore.state.env.timelineAnalysis || analyzeTimeline(appStore.state.timelineBlocks, active);
 
   let presetComparisons = swapPresetMemoVal;
   if (swapPresetMemoKey !== currentSimSignature || !presetComparisons.length) {
@@ -7023,6 +7087,8 @@ export function initApp() {
     if (cleanState.env) {
       delete cleanState.env.timelineAnalysis;
       delete cleanState.env.timelineBlocks;
+      delete cleanState.env.timelineAutoSig;
+      delete cleanState.env.timelineAutoManaged;
     }
     const payload = {
       type: "zzz_v34_full_workspace_and_custom_db",

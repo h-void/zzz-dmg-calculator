@@ -4221,14 +4221,17 @@ html.light .disc-opt-close:hover {
 
 /* Snapshot Card Inline Actions (Overwrite / Rename) & Empty Compact Pill */
 .snap-card-actions {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 4px;
   margin-top: 0;
+  margin-left: auto;
   flex-shrink: 0;
+  max-width: 100%;
 }
 .snap-act-btn {
-  padding: 1px 6px;
+  padding: 1px 5px;
   border: 1px solid rgba(17, 17, 17, 0.32);
   background: rgba(17, 17, 17, 0.06);
   color: #111;

@@ -75,7 +75,7 @@ import {
   calcWindVortexSettlementDmg,
   calcYanagiPolarityApBonus
 } from "./settlements";
-import { analyzeTimeline, evalSwapCancelEngine, makeDefaultSwapConfig, type SwapDazePhysicsOpts } from "./swapTimeline";
+import { analyzeTimeline, evalSwapCancelEngine, generateSmartTimeline, makeDefaultSwapConfig, type SwapDazePhysicsOpts } from "./swapTimeline";
 import { analyzeTeamGoldCost, formatTeamGoldTooltip } from "./goldCost";
 import {
   type CompiledSlotKernel,
@@ -3898,8 +3898,9 @@ function buildPureKernelOptKey(
     `${q4(k.mvScaleMult)}|${q4(k.skillLvMult)}|${q4(k.procMult)}|${q4(k.aaProc)}|${q1(k.sheerFlat)}|${q4(k.directExtraMult)}|` +
     `${q4(k.hugoTotScale)}|${q4(k.armorerDirectFactor)}|${q4(k.armorerMaimFactor)}|${q4(k.armorerJinmieMult)}|${q4(k.bigCylinderDefScale)}|${q4(k.bloodmarrowScale)}|${q4(k.timeweaverWepDisorder)}|` +
     `${q4(k.spDirect)}|${q4(k.spAnom)}|${q4(k.spDisorder)}|${q4(k.spAbloom)}|${q4(k.baseAmFactor)}|${q4(k.miyabiBaseBuildup)}|${q4(k.anomConstMult)}|${q4(k.disConstMult)}|${q4(k.disStunMult)}|` +
-    `${q1(k.abUnderlayBaseDmg)}|${q4(k.abSelfBlendShare || 0)}|${q4(k.abOwnConstMult)}|${q4(k.fixedAnomCrit)}|${q4(k.fixedDisorderCrit)}|${q4(k.fixedAbloomCrit)}|` +
-    `${q1(k.remielleUnderlayPower)}|${q4(k.yanagiPolApSlope || 0)}|${q4(k.kotsOldCr)}|${q4(k.kotsUptime)}|${q4(k.selfAtkConvScale)}|${q4(k.selfCdConvScale)}|${q1(k.antonSnapAtk)}|${q1(k.antonSnapAp)}|${q4(k.nicoleCorrFactor)}`;
+    `${q1(k.abUnderlayBaseDmg)}|${q4(k.abSelfBlendShare || 0)}|${q4(k.abOwnConstMult)}|${k.abScalesWithAp ? 1 : 0}|${q1(k.abApDivisor)}|${q4(k.abMateDefIgn || 0)}|${q4(k.fixedAnomCrit)}|${q4(k.fixedDisorderCrit)}|${q4(k.fixedAbloomCrit)}|` +
+    `${q1(k.remielleUnderlayPower)}|${q1(k.remielleApPolyC0 || 0)}|${q4(k.remielleApPolyC1 || 0)}|${q4((k.remielleApPolyC2 || 0) * 100)}|${q4(k.remielleSoloApSlope || 0)}|${q4(k.velinaMechMult)}|${q1(k.fixedVortexPreProc || 0)}|${k.isVortexDisorder ? 1 : 0}|${q4(k.anomExtraDefIgn || 0)}|` +
+    `${q4(k.yanagiPolApSlope || 0)}|${q4(k.kotsOldCr)}|${q4(k.kotsUptime)}|${q4(k.selfAtkConvRate)}|${q4(k.selfAtkConvScale)}|${k.selfCdConvKind}|${q4(k.selfCdConvScale)}|${q4(k.defIgnExtraWeight)}|${q4(k.asShare)}|${q4(k.dialynExShare)}|${q4(k.hugoTotShare)}|${k.evelynCr80Proc ? 1 : 0}|${q1(k.antonSnapAtk)}|${q1(k.antonSnapAp)}|${q4(k.nicoleCorrFactor)}`;
   if (!hasUtil) return core;
   const f4Up = m.cfg?.fourPcUptime !== undefined ? Number(m.cfg.fourPcUptime) : 1.0;
   const kotsOk = (!ctx.kotsOwnerCid || ctx.kotsOwnerCid === k.cid) ? 1 : 0;
@@ -4911,12 +4912,15 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
   // NOTE: Never mutate caller's `env` object! (#8 C4)
   const swapCfg = env.swapConfig || makeDefaultSwapConfig(env.swapMode || "standard");
   const tlCidsMatch = !env.timelineCids || env.timelineCids.length === 0 || env.timelineCids.join(",") === activeMembers.map(m => m.ch.id).join(",");
-  const tlMatch = (!fastMode || keepTimeline) && !!env.timelineCoupled && tlCidsMatch && !!(
-    (Array.isArray(env.timelineBlocks) && env.timelineBlocks.length > 0) ||
-    (env.timelineAnalysis && env.timelineAnalysis.active)
+  const hasTlBlocks = Array.isArray(env.timelineBlocks) && env.timelineBlocks.length > 0;
+  const tlMatch = (!fastMode || keepTimeline) && !!env.timelineCoupled && tlCidsMatch && (
+    hasTlBlocks ||
+    Boolean(env.timelineAnalysis && env.timelineAnalysis.active)
   );
-  let liveTimelineAnalysis: any = tlMatch ? (env.timelineAnalysis || null) : null;
-  let qaSwap = evalSwapCancelEngine(activeMembers, swapCfg, env, bangboo, liveTimelineAnalysis);
+  // When timelineBlocks are present, syncLiveTimeline() always computes fresh analysis after Pass 1;
+  // never seed from a potentially stale caller env.timelineAnalysis so callers with/without pre-analyzed env are bit-identical.
+  let liveTimelineAnalysis: any = tlMatch && !hasTlBlocks ? (env.timelineAnalysis || null) : null;
+  let qaSwap = evalSwapCancelEngine(activeMembers, swapCfg, env, bangboo, tlMatch ? liveTimelineAnalysis : null);
 
   const effStunShare: Record<string, number> = {};
   const hasStunExt = activeMembers.some(m => ["1161","1471"].includes(m.ch.id) || (m.aa.active && ["1511","1571","1621"].includes(m.ch.id)));
@@ -5091,7 +5095,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       flinchUptime: anomCtx.flinchUptime || 0,
       extraTeamDazeBuff: baseTeamDazeBuff
     };
-    const localQa = evalSwapCancelEngine(activeMembers, swapCfg, env, bangboo, liveTimelineAnalysis, dazeOpts);
+    const localQa = evalSwapCancelEngine(activeMembers, swapCfg, env, bangboo, tlMatch ? liveTimelineAnalysis : null, dazeOpts);
     ctx.qaSwap = localQa;
     recomputeBaseStunShares(localQa);
 
@@ -5516,9 +5520,16 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
   } else if (activeMembers.length === 1) {
     const nextSheets = [passRes.slotResults[0].st];
     const nextTops = [passRes.slotResults[0].discTop];
+    activeMembers[0].sheet = nextSheets[0];
+    if (tlMatch && hasTlBlocks) {
+      syncLiveTimeline();
+    }
     const ev = evalFrozenTeam(nextSheets, nextTops, true);
     squadCtx = ev.sc;
     passRes = ev.pr;
+    if (!tlMatch && !fastMode && !opts.skipSoloBaseline && hasTlBlocks) {
+      syncLiveTimeline();
+    }
   } else {
     const MAX_FP_ITER = 4;
     const seenSigs = new Set<string>();
@@ -5573,12 +5584,15 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       m.sheet = bestEval.sheets[i];
       m.baseBuffUtil = calcMemberTeamBuffUtil(m, m.sheet, activeMembers, ctx);
     });
-    if (tlMatch && Array.isArray(env.timelineBlocks) && env.timelineBlocks.length > 0) {
+    if (tlMatch && hasTlBlocks) {
       syncLiveTimeline();
     }
     const finalEval = evalFrozenTeam(bestEval.sheets, bestEval.discTops, true);
     squadCtx = finalEval.sc;
     passRes = finalEval.pr;
+    if (!tlMatch && !fastMode && !opts.skipSoloBaseline && hasTlBlocks) {
+      syncLiveTimeline();
+    }
   }
 
   // Clear transient gradient pointers
@@ -5646,7 +5660,7 @@ const CANONICAL_2PC_ORDER = [
 ];
 
 function getMetricScore(sim: any, env: any): number {
-  return env?.metricMode === "dpr" ? (sim.teamDpr || 0) : (sim.teamDps || 0);
+  return env?.metricMode === "dpr" ? (sim.teamDpr || 0) : (sim.teamActualDps ?? sim.teamDps ?? 0);
 }
 
 function isSquadAura4Pc(setId: string, discSets = DISC_SETS): boolean {
@@ -5915,6 +5929,36 @@ export function optimizeTeamDiscsGlobal(
     return match;
   };
 
+  const fastSimOpts = {
+    fastMode: true,
+    skipSoloBaseline: true,
+    keepTimeline: Boolean(env?.timelineCoupled)
+  };
+  const origCarryIsHormone = origFourPcs[0] === "激素";
+  let hormoneAltEnv: any = null;
+  const getEnvForCand = (candSlots: any[]) => {
+    if (!env?.timelineCoupled || !env?.timelineAutoManaged) return env;
+    const carryIdx = activeIndices[0];
+    const candCarryIsHormone = candSlots[carryIdx]?.fourPc === "激素";
+    if (candCarryIsHormone === origCarryIsHormone) return env;
+    if (!hormoneAltEnv) {
+      const altActive = activeIndices.map((idx, k) => ({
+        slotIdx: idx,
+        ch: activeChars[k],
+        m: candSlots[idx]?.m ?? (activeChars[k].r === "A" ? 6 : 0),
+        cfg: candSlots[idx]
+      }));
+      const altBlocks = generateSmartTimeline(altActive, env.swapConfig, env);
+      hormoneAltEnv = {
+        ...env,
+        timelineBlocks: altBlocks,
+        timelineCids: altActive.map((x) => x.ch.id),
+        timelineAnalysis: null
+      };
+    }
+    return hormoneAltEnv;
+  };
+
   // ========================================================================
   // PHASE 1: Per-slot 4pc Screening (fastMode) with unblocked squad auras
   // ========================================================================
@@ -5933,7 +5977,7 @@ export function optimizeTeamDiscsGlobal(
       testFps[k] = fp;
       const testTps = activeChars.map((c, j) => pickNonCollidingTwoPc(c, testFps[j], origTwoPcs[j], discSets));
       const cand = buildCandidateSlots(testFps, testTps);
-      const r = simulateTeamV2(cand, env, charMap, wepMap, { fastMode: true, skipSoloBaseline: true });
+      const r = simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts);
       evaluatedCount++;
       scored.push({ fp, score: getMetricScore(r, env), isAura: isSquadAura4Pc(fp, discSets) || fp === "自由" });
     }
@@ -5966,7 +6010,7 @@ export function optimizeTeamDiscsGlobal(
       if (hasSquadAuraCollision(curFps, activeChars, discSets)) return;
       const tps = activeChars.map((ch, j) => pickNonCollidingTwoPc(ch, curFps[j], origTwoPcs[j], discSets));
       const cand = buildCandidateSlots(curFps, tps);
-      const r = simulateTeamV2(cand, env, charMap, wepMap, { fastMode: true, skipSoloBaseline: true });
+      const r = simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts);
       evaluatedCount++;
       const score = getMetricScore(r, env);
       beam.push({ fps: [...curFps], tps, score });
@@ -5985,7 +6029,8 @@ export function optimizeTeamDiscsGlobal(
     const keyOrig = origFourPcs.join("|");
     if (!beam.some((b) => b.fps.join("|") === keyOrig)) {
       const tps = activeChars.map((ch, j) => pickNonCollidingTwoPc(ch, origFourPcs[j], origTwoPcs[j], discSets));
-      const r = simulateTeamV2(buildCandidateSlots(origFourPcs, tps), env, charMap, wepMap, { fastMode: true, skipSoloBaseline: true });
+      const candOrig = buildCandidateSlots(origFourPcs, tps);
+      const r = simulateTeamV2(candOrig, getEnvForCand(candOrig), charMap, wepMap, fastSimOpts);
       evaluatedCount++;
       beam.push({ fps: [...origFourPcs], tps, score: getMetricScore(r, env) });
     }
@@ -6021,7 +6066,8 @@ export function optimizeTeamDiscsGlobal(
         for (const tp of twoCands) {
           const testTps = [...curTps];
           testTps[k] = tp;
-          const r = simulateTeamV2(buildCandidateSlots(entry.fps, testTps), env, charMap, wepMap, { fastMode: true, skipSoloBaseline: true });
+          const cand2 = buildCandidateSlots(entry.fps, testTps);
+          const r = simulateTeamV2(cand2, getEnvForCand(cand2), charMap, wepMap, fastSimOpts);
           evaluatedCount++;
           ranked2.push({ tp, score: getMetricScore(r, env) });
         }
@@ -6054,7 +6100,7 @@ export function optimizeTeamDiscsGlobal(
     const hit = exactCache.get(key);
     if (hit) return hit;
     const cand = buildCandidateSlots(fps, tps);
-    const sim = simulateTeamV2(cand, env, charMap, wepMap, { skipSoloBaseline: true });
+    const sim = simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, { skipSoloBaseline: true });
     evaluatedCount++;
     const rec = { sim, metric: getMetricScore(sim, env), slots: cand };
     exactCache.set(key, rec);
@@ -6210,8 +6256,8 @@ export function optimizeTeamDiscsGlobal(
     metricMode,
     beforeMetric,
     afterMetric: finalMetric,
-    beforeTeamDps: beforeSim.teamDps || 0,
-    afterTeamDps: finalSim.teamDps || 0,
+    beforeTeamDps: beforeSim.teamActualDps ?? beforeSim.teamDps ?? 0,
+    afterTeamDps: finalSim.teamActualDps ?? finalSim.teamDps ?? 0,
     beforeTeamDpr: beforeSim.teamDpr || 0,
     afterTeamDpr: finalSim.teamDpr || 0,
     gainPct: acceptNew ? finalGainPct : 0,
