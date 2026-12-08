@@ -121,11 +121,11 @@ function renderFormulasTab(): string {
           <strong>强攻直伤乘区公式 (Attack / Direct)</strong>
         </div>
         <div class="wiki-eq mono">
-          期望伤害 = 局内攻击 × 技能倍率 × (1 + 暴击率 × 暴伤) × (1 + ∑增伤) × 防御区 × 抗性区 × 失衡易伤区
+          期望伤害 = 局内攻击 × 技能倍率 × (1 + 暴击率 × 暴伤) × (1 + 通用增伤 + 技能分类增伤) × (1 + 污染直伤区) × 防御区 × 抗性区 × 减易伤区 × 失衡易伤区
         </div>
         <ul class="clean-list wiki-notes">
-          <li><strong>防御区</strong>：<code>K(Lv) / [K(Lv) + 怪物防御 × (1 − 减防/无视防) × (1 − 穿透率) − 固定穿透]</code>，60级 <code>K(60) = 794</code>，Lv.70 首领标准防御 <code>953</code>。</li>
-          <li><strong>避坑注解</strong>：减防与穿透率为<strong>乘算稀释</strong>（如妮可 40% 减防下，24% 穿透率收益会被压缩）；仅在无减防或重甲 Boss(1300~1588防) + 高增伤(>130%) 时，穿透 5 号盘才反超属伤盘。</li>
+          <li><strong>防御区（含秽盾+80%加防）</strong>：<code>K(Lv) / [K(Lv) + max(0, 怪物防 × max(0, 1 + 秽盾加防80% − 减防/无视防) × (1 − 穿透率) − 固定穿透)]</code>；精确基数 <code>K(55) = 689</code>、<code>K(60) = 794</code>，Lv.70 首领标准防御 <code>953</code>（精确 <code>952.8</code>）。</li>
+          <li><strong>避坑注解</strong>：减防与秽盾+80%加防<strong>加算抵消</strong>，与穿透率<strong>乘算稀释</strong>；面对秽盾 Boss 时穿透率相对减防优势大幅放大。元素抗性（弱点 -20% / 逆抗 +20%）同时作用于<strong>伤害、失衡值（Daze）与异常积蓄</strong>三大通道！</li>
         </ul>
       </div>
 
@@ -136,62 +136,66 @@ function renderFormulasTab(): string {
         </div>
         <div class="wiki-eq mono">
           贯穿力 = ⌊0.1 × 局内生命⌋ + ⌊0.3 × 局内攻击⌋ + 贯穿拐<br>
-          期望伤害 = 贯穿力 × 技能倍率 × 双暴区 × 增伤区 × (1 + 贯穿独立增伤) × 抗性区 × 失衡易伤区
+          期望伤害 = 贯穿力 × 技能倍率 × 双暴区 × (1 + 通用/技能增伤) × (1 + 贯穿独立增伤) × (1 + 污染直伤区) × 抗性区 × 减易伤区 × 失衡易伤区
         </div>
         <ul class="clean-list wiki-notes">
-          <li><strong>核心特性</strong>：贯穿伤害<strong>天生 100% 无视敌人防御力与秽盾减伤</strong>（防御区恒为 <code>×1.000</code>）。</li>
-          <li><strong>避坑注解</strong>：妮可 40% 减防、扳机专武减防、丽娜穿透率及 5 号穿透盘对命破均为 <strong>0% 收益</strong>；5 号盘仅在「属伤%」与「生命%」间择优。</li>
+          <li><strong>核心特性与秽盾真相</strong>：贯穿伤害<strong>天生 100% 无视敌人基础防御与秽盾+80%加防</strong>（防御区恒为 <code>×1.000</code>），但<strong>仍会吃满秽盾的 -25%（秽蚀色雷斯人 -60%）通用减伤（减易伤区）</strong>！</li>
+          <li><strong>独立贯穿增伤 &amp; 闪能</strong>：四大 S 级命破专武（青溟笼舍/海妖摇篮/怒目金刚/辉骑面铠）与云岿 4 件套均计入<strong>独立乘算的「贯穿增伤区」</strong>；命破消耗<strong>闪能（自动 2.0/s）</strong>，不吃常规回能%词条；5 号盘仅在「属伤%」与「生命%」间择优。</li>
         </ul>
       </div>
 
       <div class="card wiki-formula-card">
         <div class="wiki-f-head">
           <span class="badge b-warn">体系 03</span>
-          <strong>异常 / 紊乱 / 异放 / 耀化公式 (Anomaly)</strong>
+          <strong>异常 / 紊乱 / 涡流 / 异放 / 耀化公式 (Anomaly)</strong>
         </div>
         <div class="wiki-eq mono">
-          异常伤害 = 局内攻击 × 异常倍率 × (异常精通 / 100) × 等级系数 × 增伤区 × 防御区 × 抗性区 × 失衡区 × 异常双暴<br>
-          紊乱倍率 = 450% + ⌊剩余秒数 / 结算步长⌋ × 单跳倍率 （内置冷却 ICD = ${DISORDER_ICD_SEC.toFixed(1)}s）
+          异常伤害 = 虚拟人攻击 × 异常倍率 × (精通 / 100) × 等级区 × (1 + 通用增伤) × (1 + 异常独立增伤) × 防御区 × 抗性区 × 减易伤区 × 失衡区 × 异常暴击<br>
+          紊乱伤害 = 虚拟人攻击 × [450% + 柳(+250%) + 爱丽丝(+18%/s) + ⌊t_rem / 步长⌋ × 单跳] × (精通/100) × 等级区 × (1 + 通用增伤) × (1 + 紊乱独立增伤) × ... （ICD = ${DISORDER_ICD_SEC.toFixed(1)}s）
         </div>
         <ul class="clean-list wiki-notes">
-          <li><strong>快照纯度（染色稀释）</strong>：异常伤害按各角色对该异常条的<strong>积蓄占比加权结算</strong>；若低精通辅助/击破混入同色积蓄，会稀释主C快照（柚叶的「甘味染渍」不参与稀释）。</li>
-          <li><strong>99% 压条避坑</strong>：在先手异常刚挂上（剩余秒数最大）时用另一种异常瞬爆紊乱收益最高；两次紊乱间隔若短于 <code>3.0s</code> 会撞内置 CD 丢失整段紊乱。</li>
+          <li><strong>独立乘区 &amp; 等级公式</strong>：<strong>异常增伤区</strong>与<strong>紊乱增伤区</strong>均独立乘算于通用增伤区之外，且通用「属性异常增伤」<strong>不作用于紊乱</strong>；异常等级系数严格按官方 <code>(1 + (Lv − 1)/59) / 2</code>（Lv.1=0.500，Lv.60=1.000）。</li>
+          <li><strong>完整虚拟代理人快照 &amp; 积蓄税</strong>：同条异常按积蓄占比加权混合 <strong>攻击、精通、通用增伤%、穿透率、固定穿透、等级</strong>（无下限硬截断，简「啃咬」/菲欧妮「焦灼」暴击为实时敌方减益）；自由蓝调 -20% 积蓄抗性处于独立<code>积蓄抗性区</code>与积蓄效率乘算；同条反复触发每轮递增 <code>+2%</code> 积蓄阈值（上限 <code>1.20×</code>）。</li>
+          <li><strong>风化涡流（Wind）</strong>：风化（<code>1250%</code> 瞬爆，持续 30s / 洛克茜 AA 50s）挂上<strong>单元素生效</strong>的独立乘区<code>污染直伤区</code>（基础 +10%、洛克茜 AA +8%，风系吃满、多非风元素按积蓄占比分摊且仅对直伤生效）；与异色异常交汇触发<strong>涡流（非紊乱，3.0s CD）</strong>，终结异色底色异常并继承<strong>底色虚拟人面板、底色元素抗性及简强击暴击</strong>，归入异常增伤区（不吃紊乱增伤，维琳娜 M1 无视 20% 全抗、风噬消耗 +150% 涡流倍率）。</li>
+          <li><strong>流明耀化（Lumiflux · 蕾米埃尔）</strong>：4 节点<strong>折光池</strong>（非传统 DoT/紊乱条），队友触发异常消耗节点获得<code>折光增幅</code>（<code>0.02%×精通 + 10%[3异常] + 20%[M2]</code>）并按底色虚拟人强度与倍率蓄积至多 3 枚<strong>虚耀</strong>（不吃简强击暴击）；耀化按 <code>底色虚耀 × (1+0.2%×蕾米精通) × 通用异常增伤</code> 结算（不吃蕾米自身穿透/属伤/超阈值攻击），M1 耀化<strong>无视 50% 全抗</strong>、M2 异常<strong>无视 15% 防御</strong>、M4 独立 <code>×1.12</code>、M6 强化普攻双耀化。</li>
+          <li><strong>20s 烈霜 &amp; 燎源独立虚狩条</strong>：星见雅烈霜霜寒持续 <strong>20s</strong>（紊乱上限 600%）；挽昼（1601）拥有独立虚狩火属性<strong>「燎源 (Genesis Flare)」</strong>——独立积蓄条不稀释常规火灼烧，触发<strong>1000% 瞬爆焚火</strong>并每 20s 附加少量残痕积蓄。</li>
         </ul>
       </div>
 
       <div class="card wiki-formula-card">
         <div class="wiki-f-head">
           <span class="badge">体系 04</span>
-          <strong>锋御二次撕裂公式 (Armorer / Lacerate)</strong>
+          <strong>锋御二次撕裂与毁伤公式 (Armorer / Lacerate)</strong>
         </div>
         <div class="wiki-eq mono">
           设 cr₁ = min(1, 暴击率)，cr₂ = clamp(暴击率 − 1, 0, 1)<br>
-          撕裂期望乘区 = (1 − cr₁) + cr₁(1 − cr₂)(1 + 撕裂伤) + cr₁·cr₂·(1 + 撕裂伤)²
+          撕裂期望乘区 = (1 + cr₁ × 撕裂伤) × (1 + cr₂ × 撕裂伤)<br>
+          锐利伤害 = 防御 × 技能倍率 × (1 + 通用/技能增伤) × (1 + 锐化独立增伤) × 撕裂乘区 × (1 + 污染直伤区) × 防御区 × 抗性区 × 减易伤区 × 失衡区
         </div>
         <ul class="clean-list wiki-notes">
-          <li><strong>核心特性</strong>：以<strong>局内防御力</strong>为基础区，不吃传统暴伤，而是把超出 100% 的暴击率（上限 200%）转化为<strong>二次撕裂乘方结算</strong>；「残痕 → 毁伤/痛击 (Maim)」由核心被动驱动，不受常规 1~12 级与 M3/M5 技能等级影响。</li>
-          <li><strong>挽昼「烬痕 → 烬灭」</strong>：聚锋/链齿强E/一段大/二段大记录<strong>实伤的 60%</strong>、全队（含克拉蕾等锋御队友）触发的「毁伤」记录<strong>实伤的 40%</strong> 计入「烬痕」；二段大（0喧响愿核 + 延失衡 1.0s）引爆「烬灭」直接扣除等额生命值（真伤不二次吃乘区，M2 全队录伤×1.35 且其他招式+30%，M6 大招后追加 80%）。</li>
+          <li><strong>核心特性</strong>：以<strong>局内防御力</strong>为基础区，不吃局内暴伤（仅局外初始暴伤按 1:0.35 转局外暴击），超出 100% 暴击（上限 200%）享二次撕裂乘方收益；消耗<strong>锋芒</strong>（不吃回能%）；<strong>「毁伤 / 痛击 (Maim)」倍率随触发招式的战斗技能等级（Lv.1~16，含 M3/M5）成长</strong>！</li>
+          <li><strong>挽昼「燎源 + 烬痕 → 烬灭」</strong>：虚狩独立火条<strong>「燎源」</strong>瞬爆焚火并附加残痕（20s CD）；聚锋/链齿强E/一段大/二段大录伤 <strong>60%</strong>、全队（含克拉蕾等锋御队友）「毁伤」录伤 <strong>40%</strong>；M2 其余招式+30%且全队录伤×1.35；M4 危局 180s 冷却内首轮爆发+65%；M6 仅对<strong>二段大自身录伤</strong>追加 80% 烬灭（不放大全池与队友毁伤）。</li>
         </ul>
       </div>
 
       <div class="card wiki-formula-card" style="grid-column:1 / -1;">
         <div class="wiki-f-head">
           <span class="badge b-info">体系 05</span>
-          <strong>特殊结算机制公式（决算 / 极性紊乱 / 异放底色快照 / 感电追加结算）</strong>
+          <strong>特殊结算与 6 盘词条合法性规则（极性紊乱 / 异放底色 / 决算 / 局外初始面板）</strong>
         </div>
         <div class="wiki-eq mono">
-          雨果【决算】额外倍率 = +1000% + 280% × min(5, t_rem) + 100% × max(0, min(10, t_rem − 5)) （上限 +3400%，返还 min(25%, 5%×t_rem) 失衡值）<br>
-          极性紊乱（柳 / 爱丽丝 / 南宫羽 / 卡芙卡）：不清除底色异常且完全免疫 3.0s 常规紊乱内置 CD；异放（薇薇安等）继承目标底色异常元素系数与队友快照（物理强击可继承简暴击）
+          柳【极性紊乱】基础区 = 虚拟人攻击 × 原紊乱倍率 × 15% + 3200% × 柳异常精通（精通平方收益，M2/M6 提高比例）<br>
+          雨果【决算】额外倍率 = +1000% + 280% × min(5, t_rem) + 100% × max(0, min(10, t_rem − 5)) （上限 +3400%，返还 min(25%, 5%×t_rem) 失衡值）
         </div>
         <ul class="clean-list wiki-notes">
-          <li><strong>雨果 M2 双决算</strong>：0~1 影时终结技/强E触发「决算」会立刻提前结束失衡；2 影起终结技触发「决算」<strong>保留失衡窗口</strong>，可立刻衔接强化E打满二次决算，且莱特 +3s 延失衡可直接抬高 <code>t_rem</code> 倍率。</li>
-          <li><strong>安东额外能力（45% 感电结算）</strong>：爆发期每 4 次暴击触发一次原感电 45% 伤害结算，按全队感电快照（格莉丝/柳/卡芙卡攻击×精通）、感电覆盖率（丽娜+3s）与安东暴击触发率动态计算。</li>
+          <li><strong>异放（薇薇安 / 爱芮）底层快照</strong>：异放按目标当前底色异常的<strong>完整虚拟代理人属性（攻击/精通/增伤/穿透/防御/抗性）</strong> × 触发者倍率（薇薇安按精通，自身侵蚀享 <code>AP²</code>；爱芮按初始掌控，<strong>失衡目标额外 ×1.50</strong>）结算，不吃触发者自身攻击/穿透/属伤；简核心「啃咬」使<strong>全队物理强击/异放/涡流</strong>均可暴击并延长畏缩 +5s。</li>
+          <li><strong>局外初始面板 &amp; 6 盘合法性铁律</strong>：<strong>所有音擎被动特效均属局内加成</strong>，绝不计入「初始生命 / 初始掌控 / 初始防御 / 初始攻击」阈值（如爱丽丝专武 +60 掌控无法帮菲欧妮堆满 255 初始掌控）；驱动盘严格遵守<strong>主副词条互斥</strong>（如 [4]暴击盘禁出暴击副词条，唯 [5]穿透率不与固定穿透互斥）、单盘单属性上限 6 词条、单盘总升级 ≤ 5 次的物理可行性约束。</li>
         </ul>
       </div>
     </div>
 
     <div class="card" style="margin-top:14px;">
-      <div class="sec-mini-title">八大属性异常条规格与紊乱结算表（实时读取引擎常量）</div>
+      <div class="sec-mini-title">十一大属性异常条规格与反应结算表（实时读取引擎常量 · 含四大虚狩独立条 / 涡流 / 流明折光）</div>
       <div class="dil-table-wrap">
         <table class="dil-table">
           <thead>
@@ -200,7 +204,7 @@ function renderFormulasTab(): string {
               <th>类型</th>
               <th>基础总倍率</th>
               <th>持续/跳伤</th>
-              <th>紊乱额外倍率公式</th>
+              <th>紊乱 / 反应结算规则</th>
               <th>基础积蓄条</th>
               <th>附加次级减益</th>
             </tr>
@@ -211,11 +215,11 @@ function renderFormulasTab(): string {
                 (sp) => `
               <tr>
                 <td><strong>${escHtml(sp.zhName)}</strong> <span class="muted mono">(${escHtml(sp.bar)})</span></td>
-                <td><span class="badge ${sp.kind === "instant" ? "b-info" : "b-ok"}">${sp.kind === "instant" ? "瞬爆型" : "持续DoT"}</span></td>
-                <td class="mono"><strong>${Math.round(sp.baseTotalMv * 100)}%</strong></td>
-                <td class="mono">${sp.kind === "instant" ? "即时结算" : `${(sp.tickMv * 100).toFixed(1)}% / ${sp.tickIntervalSec}s (${sp.baseDurSec}s)`}</td>
-                <td class="mono">450% + ⌊t/${sp.disorderTickSec}s⌋ × ${(sp.disorderTickMv * 100).toFixed(1)}%</td>
-                <td class="mono">${sp.baseGauge}</td>
+                <td><span class="badge ${sp.isRefringePool ? "b-warn" : sp.kind === "instant" ? "b-info" : "b-ok"}">${sp.isRefringePool ? "折光节点池" : sp.triggersVortex ? "瞬爆·涡流" : sp.kind === "instant" ? "瞬爆型" : "持续DoT"}</span></td>
+                <td class="mono"><strong>${sp.isRefringePool ? "队友折光" : `${Math.round(sp.baseTotalMv * 100)}%`}</strong></td>
+                <td class="mono">${sp.isRefringePool ? "4节点流明槽" : sp.kind === "instant" ? `即时结算 (${sp.baseDurSec}s状态)` : `${(sp.tickMv * 100).toFixed(1)}% / ${sp.tickIntervalSec}s (${sp.baseDurSec}s)`}</td>
+                <td class="mono">${sp.isRefringePool ? "不触发紊乱 · 虚耀耀化" : sp.triggersVortex ? "触发涡流(非紊乱)" : `450% + ⌊t/${sp.disorderTickSec}s⌋ × ${(sp.disorderTickMv * 100).toFixed(1)}%`}</td>
+                <td class="mono">${sp.isRefringePool ? "4 节点" : sp.baseGauge}</td>
                 <td>${escHtml(sp.debuffZh)}</td>
               </tr>
             `
@@ -495,6 +499,13 @@ function renderEnergyCalcTab(): string {
           <span class="badge ${verdictCls}" style="margin-right:6px;">配装建议</span>
           <span>${escHtml(verdict)}</span>
         </div>
+        ${
+          ch.wt === "Rupture"
+            ? `<div class="dil-breakeven-box" style="margin-top:8px;border-color:rgba(245,158,11,0.45);"><span class="badge b-warn" style="margin-right:6px;">命破·闪能机制</span><span><strong>${escHtml(ch.n)}</strong> 使用「闪能」(基础自动积蓄 <code>2.0/s</code>，上限 120) 而非常规能量；<strong>回能% 2件套 / 6号回能盘 / 巴特勒等能量回复加成均不对闪能生效</strong>。</span></div>`
+            : ch.wt === "Armorer"
+            ? `<div class="dil-breakeven-box" style="margin-top:8px;border-color:rgba(245,158,11,0.45);"><span class="badge b-warn" style="margin-right:6px;">锋御·锋芒机制</span><span><strong>${escHtml(ch.n)}</strong> 使用「锋芒 / 锐意」槽替代常规能量；<strong>常规回能% 词条不对锋芒生效</strong>，资源依赖普攻命中 / 招架 / 触发毁伤回复。</span></div>`
+            : ""
+        }
 
         <div class="muted" style="font-size:11.5px;margin-top:10px;line-height:1.6;">
           <div>• 自动回能贡献：<strong>${passiveEnergy.toFixed(1)}</strong> 点 (${effErPerSec.toFixed(2)}/s × ${e.cycleSec}s)</div>
@@ -649,17 +660,17 @@ function renderGlossaryTab(): string {
   const entries: Array<{ term: string; en: string; desc: string }> = [
     { term: "DPS / DPR", en: "Damage Per Second / Rotation", desc: "DPS 是每秒平均伤害（DPR ÷ 一轮循环秒数），反映带合轴压缩后的实战通关速度；DPR 是单轮完整爆发的总伤害（不除以循环时间）。" },
     { term: "词条 / 有效副词条", en: "Substat Rolls", desc: "驱动盘强化产生的有效属性条数（如暴击率 +2.4%、暴伤 +4.8%、大攻击 +3%、异常精通 +9）。28 词条≈主流小毕业，32+ 词条≈高练毕业。" },
-    { term: "局外面板 vs 局内面板", en: "Sheet vs Combat Stats", desc: "局外面板是在角色界面看到的静态数值（进战前的白字+绿字）；局内面板是进战斗后叠加音擎特效、驱动盘4件套与队友Buff后的最终数值，局内百分比Buff按局外总面板二次相乘。" },
+    { term: "局外面板 vs 局内面板", en: "Sheet vs Combat Stats", desc: "局外初始面板仅包含白值 + 音擎副属性 + 驱动盘2件套/主副词条；所有音擎被动特效、4件套特效与队友Buff均属局内加成，不计入「初始生命/初始掌控/初始防御」阈值，且局内百分比按局外总面板二次相乘。" },
     { term: "合轴 / 脱手帧", en: "Swap-Cancel / Off-field Frames", desc: "在角色长动画招式出手后立刻切人，前一名角色会在后台把动画播完，实现双人同屏并行输出，大幅缩短一轮循环秒数（实轴）。" },
-    { term: "失衡 / 破韧", en: "Stun / Daze", desc: "攻击打满首领失衡条后进入失衡期（默认 150% 易伤倍率，持续 12s），是直伤主C倾泻连携技与终结技的核心爆发窗口。" },
+    { term: "失衡 / 破韧", en: "Stun / Daze", desc: "攻击打满首领失衡条后进入失衡期（默认 150% 易伤倍率，持续 12s），是直伤主C倾泻连携技与终结技的核心爆发窗口；元素弱点(-20%抗)同样放大失衡值 ×1.20。" },
     { term: "拐 / 吃拐 / 吃拐倍率", en: "Buffer / Buff Amplification", desc: "「拐」指提供增伤、攻击、减防、减抗、双暴等增益的辅助角色；「吃拐倍率」= 主C在当前队伍的伤害 ÷ 主C单人无拐裸伤。" },
-    { term: "六大乘区 & 稀释", en: "Multipliers & Dilution", desc: "总伤 = 基础区 × 双暴/撕裂 × 增伤 × 防御/穿透 × 抗性 × 失衡易伤。同一乘区堆得越高，再加同类加成的边际收益越低（称为稀释）；而减防/减抗属于越堆收益越高的「反稀释」区。" },
-    { term: "寻优 / 一键优盘", en: "Optimizer / Auto Discs", desc: "在给定有效词条预算下，自动枚举全队 3 人的 4件套 + 2件套 + [4][5][6]号主词条 + 1词条精度副词条，且自动避开同名辅助光环撞车。" },
+    { term: "独立乘区 & 稀释", en: "Multipliers & Dilution", desc: "除基础/双暴/通用增伤/防御/抗性/失衡外，异常增伤、紊乱增伤、贯穿增伤、锐化增伤、污染直伤与减易伤区均为独立乘算区；减防与秽盾+80%加防加算、与穿透率乘算。" },
+    { term: "寻优 / 6盘合法性", en: "Optimizer & 6-Disc Legality", desc: "在给定有效词条预算下，严格按真实6盘物理约束（主副词条互斥、单盘单属性≤6条、总升级≤5次）精确求解全队4+2套装、主词条与副词条，并自动规避光环撞车。" },
     { term: "限定金 / 0+1 / M6R5", en: "Limited Gold Pulls", desc: "限定金 = 队伍中限定 S 级角色（含影画）与限定 S 级音擎的抽取总数。0+1 表示 0 影（M0 本体）+ 1 精专属音擎（R1）；M6R5 表示满影画 6 影 + 满精炼 5 精。" },
     { term: "光环撞车", en: "Aura Clash", desc: "两名队友同时装备同名全队增益 4 件套（如两套月光骑士或两套静听嘉音）时，套装全队 Buff 不会叠加，造成浪费。" },
-    { term: "转模", en: "Stat Conversion", desc: "辅助角色按自身某项面板（如攻击、生命、回能、暴击）按比例转化为全队增益的机制，达到阈值即可吃满拐力。" },
-    { term: "喧响值", en: "Decibels", desc: "全队共享的大招能量槽（上限 3000），积满后即可释放终结技（大招）。" },
-    { term: "异常 / 紊乱", en: "Anomaly / Disorder", desc: "打满敌人属性异常积蓄条触发强击/感电/灼烧/碎冰/侵蚀等异常伤害；在已有异常持续期间触发另一种属性异常，将立刻引爆高额「紊乱」伤害（内置 3.0s 冷却）。" }
+    { term: "转模", en: "Stat Conversion", desc: "辅助角色按自身局外初始面板（如初始攻击、初始生命、初始回能、初始掌控）按比例转化为全队增益的机制，达到阈值即可吃满拐力。" },
+    { term: "喧响值 / 闪能 / 锋芒", en: "Decibels / Adrenaline / Sharpness", desc: "喧响值为全队共享大招能量槽（上限 3000）；命破消耗闪能(2.0/s)、锋御消耗锋芒，二者均不吃常规回能%词条。" },
+    { term: "异常 / 紊乱 / 涡流 / 耀化", en: "Anomaly / Disorder / Vortex / Luminize", desc: "常规异色异常叠加引爆「紊乱」（3.0s ICD）；风化与其他异常触发「涡流」（非紊乱）并附加独立污染直伤区；流明（蕾米埃尔）通过折光增幅队友异常并积蓄虚芒触发耀化。" }
   ];
 
   return `

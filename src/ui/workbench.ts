@@ -2237,7 +2237,17 @@ function renderDiagRadarPillsHtml(bdCur: any, sim: any): string {
   const anomHtml = (() => {
     const at = bdCur.anomTelemetry;
     const actx = sim.ctx?.anomCtx;
-    if (!at && !(actx && (actx.frostbiteUptime > 0.02 || actx.flinchUptime > 0.02 || actx.icefireUptime > 0.02))) {
+    const windCtx = actx?.windContext;
+    if (
+      !at &&
+      !(
+        actx &&
+        (actx.frostbiteUptime > 0.02 ||
+          actx.flinchUptime > 0.02 ||
+          actx.icefireUptime > 0.02 ||
+          (windCtx?.active && (bdCur.directDmgMult || 1) > 1.001))
+      )
+    ) {
       return "";
     }
     const pills: string[] = [];
@@ -2247,7 +2257,13 @@ function renderDiagRadarPillsHtml(bdCur: any, sim: any): string {
           at.overwriteLossPct > 1.5 ? ` <span class="txt-warn">(覆盖折损-${at.overwriteLossPct.toFixed(0)}%)</span>` : ""
         }</span>`
       );
-      if (sim.ctx?.canDisorder) {
+      if (at.reactionKind === "vortex" && at.vortexMvPct) {
+        pills.push(
+          `<span class="mpill">风化涡流底色(${escHtml(at.vortexUnderlayZh || at.underlayBarZh)}): <strong>${at.vortexMvPct}%</strong>${
+            at.vortexInheritsJaneCrit ? ` <span class="txt-ok">(继承简强击暴击)</span>` : ""
+          }</span>`
+        );
+      } else if (sim.ctx?.canDisorder && at.reactionKind === "disorder") {
         pills.push(
           `<span class="mpill">紊乱底色(${escHtml(at.underlayBarZh)} 剩${at.effRemSec}s): <strong>${at.disorderMvPct}%</strong>${
             at.icdClampMult < 0.99 ? ` <span class="txt-warn">(3sCD×${at.icdClampMult.toFixed(2)})</span>` : ""
@@ -2265,6 +2281,11 @@ function renderDiagRadarPillsHtml(bdCur: any, sim: any): string {
         `<span class="mpill">积蓄快照纯度: <strong class="${at.dilutionMult < 0.96 ? "txt-warn" : ""}">${(at.snapshotPurity * 100).toFixed(0)}%</strong>${
           at.dilutionMult < 0.985 ? ` (染色×${at.dilutionMult.toFixed(3)})` : ""
         }</span>`
+      );
+    }
+    if (windCtx?.active && (bdCur.directDmgMult || 1) > 1.001) {
+      pills.push(
+        `<span class="mpill">风化·污染直伤区: <strong class="txt-ok">×${Number(bdCur.directDmgMult).toFixed(3)}</strong> (+${((Number(bdCur.directDmgMult) - 1) * 100).toFixed(1)}% 独立直伤)</span>`
       );
     }
     if (actx?.frostbiteUptime > 0.02) {
@@ -2293,11 +2314,43 @@ function renderDiagRadarPillsHtml(bdCur: any, sim: any): string {
           st.jinhenMult > 1.01 ? ` (M2×${st.jinhenMult.toFixed(2)})` : ""
         }${st.m6DetonationMult > 1.01 ? ` (M6大招后追加80%)` : ""}</span>`
       );
+      if (st.genesisFlare) {
+        pills.push(
+          `<span class="mpill">燎源·虚狩火条: <strong>1000%瞬爆</strong> (独立条不稀释灼烧 · 20sCD残痕${st.genesisFlare.m1GashBuildupBonus > 0 ? "/M1+10%" : ""})</span>`
+        );
+      }
       if (st.teammateJinmieDmg > 0 && st.teammateJinmieSource) {
         pills.push(
           `<span class="mpill">跨人录伤(${escHtml(st.teammateJinmieSource)}毁伤): <strong class="txt-ok">+${fmtNum(st.teammateJinmieDmg)}</strong></span>`
         );
       }
+    } else if (st.kind === "luminize") {
+      pills.push(
+        `<span class="mpill">流明耀化底色: <strong>${escHtml(st.underlaySourceName ? `${st.underlaySourceName}·` : "")}${escHtml(st.underlayBarZh || "队友折光")}</strong>${
+          st.storedUnderlayAvgMvPct > 0 ? ` (底倍率${st.storedUnderlayAvgMvPct}%)` : ""
+        }</span>`
+      );
+      pills.push(
+        `<span class="mpill">折光增幅: <strong>×${Number(st.refringeMult || 1).toFixed(3)}</strong> · 蕾米精通倍率 <strong>×${Number(st.luminizeApMult || 1).toFixed(2)}</strong></span>`
+      );
+      const tags: string[] = [];
+      if ((st.luminizeResIgn || 0) > 0.01) tags.push(`M1无视${Math.round(st.luminizeResIgn * 100)}%全抗(×${Number(st.luminizeResM || 1).toFixed(2)})`);
+      if ((st.luminizeDefIgn || 0) > 0.01) tags.push(`M2无视${Math.round(st.luminizeDefIgn * 100)}%防`);
+      if ((st.m4LuminizeMult || 1) > 1.01) tags.push(`M4独立×${Number(st.m4LuminizeMult).toFixed(2)}`);
+      if (tags.length > 0) {
+        pills.push(`<span class="mpill">耀化影画结算: <strong class="txt-ok">${escHtml(tags.join(" · "))}</strong></span>`);
+      }
+    } else if (st.kind === "vortex") {
+      pills.push(
+        `<span class="mpill">风化涡流结算: <strong>${st.vortexMvPct}%</strong> (${escHtml(st.underlaySourceName ? `${st.underlaySourceName}·` : "")}${escHtml(st.underlayBarZh || "异色异常")}${
+          st.windbiteAvgMvPct > 0 ? ` 含风噬+${st.windbiteAvgMvPct}%` : ""
+        })</span>`
+      );
+      pills.push(
+        `<span class="mpill">涡流乘区: <strong>异常增伤+${Math.round((st.vortexTotalAnomZone || 0) * 100)}%</strong> (非紊乱)${
+          (st.vortexResIgnore || 0) > 0.01 ? ` · <span class="txt-ok">M1无视${Math.round(st.vortexResIgnore * 100)}%全抗</span>` : ""
+        }${st.vortexInheritsJaneCrit ? ` · <span class="txt-ok">简强击暴击</span>` : ""}</span>`
+      );
     } else if (st.kind === "maim") {
       pills.push(`<span class="mpill">锋御核心痛击占比: <strong>${Math.round(st.maimShare * 100)}%</strong> (独立核心结算·不受技能Lv影响)</span>`);
       if (st.claretMaimMult > 1.01) {
@@ -2619,7 +2672,7 @@ function renderMultiplierLedgerBodyHtml(sr: any): string {
   const maxSubShare = Math.max(0.1, ...subEntries.map((x) => x.val / subSum));
   const showSubStrip =
     subEntries.length >= 2 ||
-    subEntries.some((x) => ["jinmie", "maim", "totalize", "shock_proc", "abloom", "disorder", "corruption"].includes(x.key));
+    subEntries.some((x) => ["jinmie", "maim", "totalize", "shock_proc", "abloom", "disorder", "corruption", "vortex", "luminize"].includes(x.key));
 
   return `
       <div class="ledger-grid">
@@ -2727,12 +2780,12 @@ function renderMultiplierLedgerBodyHtml(sr: any): string {
         showSubStrip
           ? `
         <div class="ledger-cats-strip">
-          <div class="sec-mini-title" style="margin-bottom:6px;">伤害构成与结算拆项（含烬灭 / 毁伤 / 决算 / 异放 / 紊乱 / 感电结算）</div>
+          <div class="sec-mini-title" style="margin-bottom:6px;">伤害构成与结算拆项（含烬灭 / 毁伤 / 决算 / 耀化 / 涡流 / 异放 / 紊乱 / 感电结算）</div>
           <div class="ledger-cats-grid">
             ${subEntries
               .map((sp) => {
                 const share = sp.val / subSum;
-                const isSettle = ["jinmie", "maim", "totalize", "shock_proc", "abloom", "disorder", "corruption"].includes(sp.key);
+                const isSettle = ["jinmie", "maim", "totalize", "shock_proc", "abloom", "disorder", "corruption", "vortex", "luminize"].includes(sp.key);
                 return `
               <div class="ledger-cat-item">
                 <div class="row" style="justify-content:space-between;font-size:11.5px;">
@@ -4895,9 +4948,25 @@ function renderSection04SwapAndTimeline(sim: any) {
             : ""
         }
         ${
+          (tl.vortexCount || 0) > 0
+            ? `<span class="tl-stat-chip">风化涡流 <strong style="color:#34d399;">${tl.vortexCount}次${
+                tl.vortexAvgMv ? ` (${Math.round(tl.vortexAvgMv * 100)}%)` : ""
+              }</strong></span>`
+            : ""
+        }
+        ${
+          (tl.refringeCount || 0) > 0 || (tl.luminizeCount || 0) > 0
+            ? `<span class="tl-stat-chip">流明折光/耀化 <strong style="color:#c084fc;">折光${tl.refringeCount || 0}次 · 耀化${tl.luminizeCount || 0}次</strong></span>`
+            : ""
+        }
+        ${
           (tl.settlementEvents?.length || 0) > 0
             ? `<span class="tl-stat-chip">机制结算 <strong style="color:var(--accent);">${escHtml(
-                tl.settlementEvents.map((e: any) => `${e.label}@${Number(e.t).toFixed(1)}s`).join(" · ")
+                tl.settlementEvents
+                  .slice(0, 4)
+                  .map((e: any) => `${e.label}@${Number(e.t).toFixed(1)}s`)
+                  .join(" · ") +
+                  (tl.settlementEvents.length > 4 ? ` 等${tl.settlementEvents.length}次` : "")
               )}</strong></span>`
             : ""
         }
@@ -5133,8 +5202,12 @@ function renderTimelineSVG(blocks: any[], activeMembers: any[], tl: any, selecte
     const wLinger = Math.max(0, linger * pxPerSec);
     const isSel = b.id === selectedId;
     const baseCol = trackColors[rowIdx % 3];
-    const hasResWarn = b._energyOk === false || b._decibelOk === false;
-    const isDanger = (b.safety === "unsafe_exposed" && linger > 0.1) || b._truncPct > 0.03 || hasResWarn;
+    const bTele = tl?.blockTelemetryById?.[b.id] || b;
+    const bTruncPct = Number(bTele._truncPct ?? b._truncPct ?? 0);
+    const bEnergyOk = bTele._energyOk ?? b._energyOk;
+    const bDecibelOk = bTele._decibelOk ?? b._decibelOk;
+    const hasResWarn = bEnergyOk === false || bDecibelOk === false;
+    const isDanger = (b.safety === "unsafe_exposed" && linger > 0.1) || bTruncPct > 0.03 || hasResWarn;
     const tailStroke = isDanger ? "#ff3e3e" : baseCol;
     const hatchId = isDanger ? "tlHatchDanger" : `tlHatch${rowIdx % 3}`;
 
@@ -5142,8 +5215,8 @@ function renderTimelineSVG(blocks: any[], activeMembers: any[], tl: any, selecte
     const cleanText = tr(rawShort);
     const fullTip = tr(
       `${b.label} | ${b.startSec}s -> +${b.swapDur}s / ${b.totalDur}s | 脱手并行 ${linger.toFixed(2)}s${
-        b._truncPct > 0.03 ? ` | 早切截断 -${(b._truncPct * 100).toFixed(0)}%` : ""
-      }${b._energyOk === false ? " | 能量断档" : ""}${b._decibelOk === false ? " | 喧响不足" : ""}`
+        bTruncPct > 0.03 ? ` | 早切截断 -${(bTruncPct * 100).toFixed(0)}%` : ""
+      }${bEnergyOk === false ? " | 能量断档" : ""}${bDecibelOk === false ? " | 喧响不足" : ""}`
     );
 
     // 1. Off-field parallel tail rendered in bottom layer so later solid blocks sit cleanly on top
@@ -5252,11 +5325,14 @@ function renderTimelineSVG(blocks: any[], activeMembers: any[], tl: any, selecte
     }
 
     // Anomaly & Disorder Event Markers
-    const disTimes = new Set((tl.disorderEvents || []).map((d: any) => Number(d.t.toFixed(2))));
+    const disTimes = new Set([
+      ...(tl.disorderEvents || []).map((d: any) => Number(d.t.toFixed(2))),
+      ...(tl.vortexEvents || []).map((v: any) => Number(v.t.toFixed(2)))
+    ]);
     let lastMarkerEndX = leftPad - 10;
 
     (tl.anomEvents || []).forEach((ae: any) => {
-      if (disTimes.has(Number(ae.t.toFixed(2)))) return; // Disorder marker already renders at this timestamp
+      if (disTimes.has(Number(ae.t.toFixed(2)))) return; // Disorder/Vortex marker already renders at this timestamp
       const ax = xOf(Math.min(maxT, ae.t));
       const tag = tr(ae.barZh);
       const wTag = Math.max(30, estimateSvgTextPx(tag, 9.5) + 10);
@@ -5302,27 +5378,35 @@ function renderTimelineSVG(blocks: any[], activeMembers: any[], tl: any, selecte
       lastDisEndX = drawX + wBadge;
     });
 
-    // Sunbringer Jinmie & Hugo Totalize Settlement Markers
+    // Sunbringer Jinmie, Hugo Totalize, Wind Vortex & Lumiflux Luminize Settlement Markers
     let lastSettleEndX = leftPad - 10;
     (tl.settlementEvents || []).forEach((se: any) => {
       const sx = xOf(Math.min(maxT, se.t));
       const isJinmie = se.kind === "jinmie";
-      const col = isJinmie ? "#b45309" : "#0369a1";
-      const strokeCol = isJinmie ? "#f59e0b" : "#38bdf8";
-      const label = tr(se.label || (isJinmie ? "烬灭结算" : "决算瞬结"));
-      const wBadge = Math.max(52, estimateSvgTextPx(label, 9.5) + 12);
+      const isVortex = se.kind === "vortex";
+      const isLuminize = se.kind === "luminize";
+      const col = isJinmie ? "#b45309" : isVortex ? "#047857" : isLuminize ? "#6d28d9" : "#0369a1";
+      const strokeCol = isJinmie ? "#f59e0b" : isVortex ? "#34d399" : isLuminize ? "#c084fc" : "#38bdf8";
+      const label = tr(se.label || (isJinmie ? "烬灭结算" : isVortex ? "风化涡流" : isLuminize ? "流明耀化" : "决算瞬结"));
+      const wBadge = Math.max(48, estimateSvgTextPx(label, 9.5) + 12);
       const drawX = Math.max(sx - wBadge * 0.5, lastSettleEndX + 4);
-      const clampedX = Math.min(width - rightPad - wBadge - 2, Math.max(leftPad + 2, drawX));
-      const badgeY = by + Math.max(24, bh - 20);
+      const badgeY = by + (isVortex ? 4 : Math.max(14, bh - 18));
+      const canDrawBadge = drawX + wBadge <= width - rightPad - 2;
       bossPhysicsSvg += `
         <g>
-          <line x1="${sx.toFixed(1)}" y1="${by + 1}" x2="${sx.toFixed(1)}" y2="${by + bh - 1}" stroke="${strokeCol}" stroke-width="2.2" stroke-dasharray="3 2" />
-          <rect x="${clampedX.toFixed(1)}" y="${badgeY}" width="${wBadge.toFixed(1)}" height="16" rx="4" fill="${col}" stroke="rgba(255,255,255,0.35)" stroke-width="0.9" />
-          <text x="${(clampedX + 6).toFixed(1)}" y="${badgeY + 11.2}" fill="#ffffff" font-size="9.5" font-weight="700">${escHtml(label)}</text>
+          <line x1="${sx.toFixed(1)}" y1="${by + 1}" x2="${sx.toFixed(1)}" y2="${by + bh - 1}" stroke="${strokeCol}" stroke-width="2.0" stroke-dasharray="3 2" />
+          ${
+            canDrawBadge
+              ? `
+          <rect x="${Math.max(leftPad + 2, drawX).toFixed(1)}" y="${badgeY}" width="${wBadge.toFixed(1)}" height="16" rx="4" fill="${col}" stroke="rgba(255,255,255,0.35)" stroke-width="0.9" />
+          <text x="${(Math.max(leftPad + 2, drawX) + 6).toFixed(1)}" y="${badgeY + 11.2}" fill="#ffffff" font-size="9.5" font-weight="700">${escHtml(label)}</text>
+          `
+              : ""
+          }
           <title>${escHtml(tr(`${Number(se.t).toFixed(2)}s ${se.detail || se.label}`))}</title>
         </g>
       `;
-      lastSettleEndX = clampedX + wBadge;
+      if (canDrawBadge) lastSettleEndX = Math.max(leftPad + 2, drawX) + wBadge;
     });
   }
 
@@ -5383,10 +5467,16 @@ function renderSelectedBlockInspector(blk: any, activeMembers: any[], sim?: any,
     ["qa", "快速支援"]
   ];
 
-  const eCast = Math.round(blk._energyAtCast ?? 68);
-  const dCast = Math.round(blk._decibelAtCast ?? 1950);
+  const tele = tl?.blockTelemetryById?.[blk.id] || blk;
+  const eCast = Math.round(tele._energyAtCast ?? blk._energyAtCast ?? 68);
+  const dCast = Math.round(tele._decibelAtCast ?? blk._decibelAtCast ?? 1950);
   const eCost = Number(blk.energyCost ?? (blk.cat === "ex" ? 50 : 0));
-  const stunFracPct = Math.round((blk._realStunFrac ?? (blk.phase === "stun" ? 1 : 0)) * 100);
+  const stunFracPct = Math.round((tele._realStunFrac ?? blk._realStunFrac ?? (blk.phase === "stun" ? 1 : 0)) * 100);
+  const truncPct = Number(tele._truncPct ?? blk._truncPct ?? 0);
+  const energyOk = tele._energyOk ?? blk._energyOk;
+  const decibelOk = tele._decibelOk ?? blk._decibelOk;
+  const decibelCost = tele._decibelCost ?? blk._decibelCost;
+  const requiresWishCore = tele._requiresWishCore ?? blk._requiresWishCore;
   const detail = evaluateTimelineBlockDetail(blk, sim || appStore.lastSimResult, appStore.state.env, tl);
 
   return `
@@ -5395,18 +5485,18 @@ function renderSelectedBlockInspector(blk: any, activeMembers: any[], sim?: any,
         <div class="row" style="gap:8px;flex-wrap:wrap;">
           <strong>选中动作块精调：${escHtml(blk.label)}</strong>
           ${
-            blk._truncPct > 0.03
-              ? `<span class="badge b-warn">当前切人点早于收尾帧(${blk.minSwap}s)，截断丢伤 ${(blk._truncPct * 100).toFixed(0)}%</span>`
+            truncPct > 0.03
+              ? `<span class="badge b-warn">当前切人点早于收尾帧(${blk.minSwap}s)，截断丢伤 ${(truncPct * 100).toFixed(0)}%</span>`
               : `<span class="badge b-ok">完整保留脱手判定 (后台并行 ${(blk.totalDur - blk.swapDur).toFixed(2)}s)</span>`
           }
           ${
-            blk._energyOk === false
+            energyOk === false
               ? `<span class="badge b-warn">能量断档 (${eCast}/${eCost})</span>`
-              : blk._decibelCost === 0 && blk._requiresWishCore
-              ? blk._decibelOk === false
+              : decibelCost === 0 && requiresWishCore
+              ? decibelOk === false
                 ? `<span class="badge b-warn">愿核未就绪 (需先释放一段大)</span>`
                 : `<span class="badge b-ok mono">愿核二段大 (0喧响消耗) · 实轴失衡覆盖 ${stunFracPct}%</span>`
-              : blk._decibelOk === false
+              : decibelOk === false
               ? `<span class="badge b-warn">喧响不足 (${dCast}/3000)</span>`
               : `<span class="badge b-info mono">出手能量 ${eCast}${eCost > 0 ? `(-${eCost})` : ""} · 喧响 ${dCast} · 实轴失衡覆盖 ${stunFracPct}%</span>`
           }

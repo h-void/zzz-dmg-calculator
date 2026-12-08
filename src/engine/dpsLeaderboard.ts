@@ -22,6 +22,7 @@ import {
   type TeamGoldBreakdown,
   analyzeTeamGoldCost
 } from "./goldCost";
+import { deduplicateSquadAuraSets as deduplicateSquadAuraSetsShared } from "./formulas";
 import { getDefaultBangbooStar, simulateTeamV2 } from "./simulator";
 import type { AgentDef, BangbooDef, EnvConfig, SlotConfig, WEngineDef } from "../types";
 
@@ -311,33 +312,12 @@ function createBenchmarkSlot(
   };
 }
 
-const AURA_4PC_FALLBACKS: Record<string, string[]> = {
-  Support: ["静听", "月光", "摇摆", "自由"],
-  Defense: ["雪兔", "原始", "摇摆", "静听"],
-  Stun: ["山大王", "震星", "摇摆", "原始"]
-};
-
-function deduplicateSquadAuraSets(slots: SlotConfig[], charMap: Record<string, AgentDef>): void {
-  const uniqueAuras = new Set(["静听", "月光", "山大王", "原始", "雪兔", "摇摆"]);
-  const used = new Set<string>();
-  for (let i = 0; i < slots.length; i++) {
-    const sl = slots[i];
-    const ch = charMap[sl.cid];
-    if (!ch) continue;
-    if (uniqueAuras.has(sl.fourPc) && used.has(sl.fourPc)) {
-      const cands = AURA_4PC_FALLBACKS[ch.wt] || ["摇摆", "啄木"];
-      const alt = cands.find((s) => !used.has(s)) || "摇摆";
-      sl.fourPc = alt;
-    }
-    if (uniqueAuras.has(sl.fourPc)) used.add(sl.fourPc);
-  }
-}
-
-function pickTeamAnniv31Candidate(cids: string[]): string | null {
+function getTeamAnniv31Candidates(cids: string[]): string[] {
+  const out: string[] = [];
   for (const cid of cids) {
-    if (ANNIV_31_SELECTOR_POOL[cid]) return cid;
+    if (ANNIV_31_SELECTOR_POOL[cid] && !out.includes(cid)) out.push(cid);
   }
-  return null;
+  return out;
 }
 
 function buildArchetypeTemplates(charMap: Record<string, AgentDef>): ArchetypeTemplate[] {
@@ -375,8 +355,11 @@ function buildArchetypeTemplates(charMap: Record<string, AgentDef>): ArchetypeTe
   return out;
 }
 
+type LeaderboardSlotMode = "f2p" | "01" | "11" | "21" | "61" | "65";
+
 interface BuildCandidateSpec {
   tpl: ArchetypeTemplate;
+  trioKey: string;
   profileTag: string;
   slots: SlotConfig[];
 }
@@ -388,49 +371,62 @@ function expandTemplateCandidates(
   rollBudget: number
 ): BuildCandidateSpec[] {
   const chars = tpl.cids.map((cid) => charMap[cid]);
-  const annivCid = pickTeamAnniv31Candidate(tpl.cids);
+  const annivCids = getTeamAnniv31Candidates(tpl.cids);
   const carry = chars[0];
   const carryIsS = carry.r === "S";
   const carryIsFreeFull = PERMA_FREE_FULL_S_CHARS.has(carry.id);
   const carryIsStdS = NON_LIM_S_CHARS.has(carry.id) && !carryIsFreeFull;
+  const trioKey = `${tpl.cids.join("-")}|${tpl.bangboo}`;
+
+  // Precompute trio-invariant aura-deduplicated 4pc/2pc assignments ONCE per trio!
+  const baseTemplateSlots = [0, 1, 2].map((i) => {
+    const ch = chars[i];
+    const w = pickBestNonLimitedWeapon(ch, wepMap);
+    return createBenchmarkSlot(ch.id, ch.r === "A" ? 6 : 0, w.wid, w.ref, tpl.fourPcs?.[i] || null, charMap, rollBudget);
+  });
+  const dedupedBase = deduplicateSquadAuraSetsShared(baseTemplateSlots, charMap) as SlotConfig[];
+  if (dedupedBase[1]?.cid === "1311" && dedupedBase[2]?.cid && charMap[dedupedBase[2].cid]?.wt === "Support") {
+    dedupedBase[1].fourPc = "静听";
+    dedupedBase[2].fourPc = "月光";
+  }
 
   const makeSlotWithMode = (
     idx: number,
-    mode: "f2p" | "01" | "11" | "21" | "61" | "65"
+    mode: LeaderboardSlotMode,
+    annivBeneficiaryCid: string | null
   ): SlotConfig => {
     const ch = chars[idx];
-    const fpOverride = tpl.fourPcs?.[idx] || null;
+    const baseSl = dedupedBase[idx];
     if (ch.r === "A") {
       const w = pickBestNonLimitedWeapon(ch, wepMap);
-      return createBenchmarkSlot(ch.id, 6, w.wid, w.ref, fpOverride, charMap, rollBudget);
+      return { ...baseSl, m: 6, wid: w.wid, ref: w.ref };
     }
     if (PERMA_FREE_FULL_S_CHARS.has(ch.id)) {
       const w = pickSigWeapon(ch, wepMap, 5);
-      return createBenchmarkSlot(ch.id, 6, w.wid, w.ref, fpOverride, charMap, rollBudget);
+      return { ...baseSl, m: 6, wid: w.wid, ref: w.ref };
     }
     if (NON_LIM_S_CHARS.has(ch.id)) {
-      // Standard S: 0 gold at M0+R1 (standard sig); higher mindscapes kept realistic (M0 in low, M2 in mid, M6 in whale)
       const w = pickBestNonLimitedWeapon(ch, wepMap);
       const stdM = mode === "65" ? 6 : mode === "61" ? 2 : 0;
       const stdRef = mode === "65" ? 5 : 1;
-      return createBenchmarkSlot(ch.id, stdM, w.wid, stdRef, fpOverride, charMap, rollBudget);
+      return { ...baseSl, m: stdM, wid: w.wid, ref: stdRef };
     }
     // 3.1 Anniversary 5-pick-1 beneficiary gets free 0+1 even in F2P mode!
     if (mode === "f2p") {
-      if (annivCid && ch.id === annivCid) {
+      if (annivBeneficiaryCid && ch.id === annivBeneficiaryCid) {
         const w = pickSigWeapon(ch, wepMap, 1);
-        return createBenchmarkSlot(ch.id, 0, w.wid, w.ref, fpOverride, charMap, rollBudget);
+        return { ...baseSl, m: 0, wid: w.wid, ref: w.ref };
       }
       const w = pickBestNonLimitedWeapon(ch, wepMap);
-      return createBenchmarkSlot(ch.id, 0, w.wid, w.ref, fpOverride, charMap, rollBudget);
+      return { ...baseSl, m: 0, wid: w.wid, ref: w.ref };
     }
     const mLv = mode === "01" ? 0 : mode === "11" ? 1 : mode === "21" ? 2 : 6;
     const refLv = mode === "65" ? 5 : 1;
     const w = pickSigWeapon(ch, wepMap, refLv);
-    return createBenchmarkSlot(ch.id, mLv, w.wid, w.ref, fpOverride, charMap, rollBudget);
+    return { ...baseSl, m: mLv, wid: w.wid, ref: w.ref };
   };
 
-  const specs: Array<{ tag: string; modes: ["f2p" | "01" | "11" | "21" | "61" | "65", "f2p" | "01" | "11" | "21" | "61" | "65", "f2p" | "01" | "11" | "21" | "61" | "65"] }> = [];
+  const specs: Array<{ tag: string; modes: [LeaderboardSlotMode, LeaderboardSlotMode, LeaderboardSlotMode] }> = [];
   const slot2IsGiveaway = chars[2].id === "1661" || chars[2].id === "1341" || chars[2].id === "1201";
 
   // 1) Low-gold F2P baseline (0+0替武, 3.1自选0+1, 佩洛伊斯6+5)
@@ -473,14 +469,26 @@ function expandTemplateCandidates(
 
   const results: BuildCandidateSpec[] = [];
   for (const sp of specs) {
-    const slots = [0, 1, 2].map((i) => makeSlotWithMode(i, sp.modes[i]));
-    deduplicateSquadAuraSets(slots, charMap);
-    // Keep Astra Yao + Support standard non-colliding discs
-    if (slots[1]?.cid === "1311" && slots[2]?.cid && charMap[slots[2].cid]?.wt === "Support") {
-      slots[1].fourPc = "静听";
-      slots[2].fourPc = "月光";
+    // Per-beneficiary 3.1 Anniversary Selector expansion (#6 M1):
+    // When 2+ eligible 3.1 characters are in "f2p" mode, expand one candidate per beneficiary
+    // instead of naively picking cids[0], so the highest-ROI 0-gold 3.1 assignment always wins!
+    const f2pAnnivEligible = annivCids.filter((cid) => {
+      const sIdx = tpl.cids.indexOf(cid);
+      return sIdx >= 0 && sp.modes[sIdx] === "f2p";
+    });
+    const beneficiaryChoices: Array<string | null> =
+      f2pAnnivEligible.length >= 2
+        ? f2pAnnivEligible
+        : [f2pAnnivEligible[0] ?? annivCids[0] ?? null];
+
+    for (const chosenBeneficiary of beneficiaryChoices) {
+      const slots = [0, 1, 2].map((i) => makeSlotWithMode(i, sp.modes[i], chosenBeneficiary));
+      const tag =
+        f2pAnnivEligible.length >= 2 && chosenBeneficiary && charMap[chosenBeneficiary]
+          ? `${sp.tag}·选${charMap[chosenBeneficiary].n}`
+          : sp.tag;
+      results.push({ tpl, trioKey, profileTag: tag, slots });
     }
-    results.push({ tpl, profileTag: sp.tag, slots });
   }
   return results;
 }
@@ -509,7 +517,7 @@ export function computeDpsLeaderboard(
   const templates = buildArchetypeTemplates(charMap);
   const rollBudget = Math.max(12, Math.min(42, Number(env?.rollBudget) || 28));
 
-  // Build deduplicated candidate specs
+  // Build deduplicated candidate specs grouped by trioKey for warm cache locality & shared trio setup
   const seenBuildKeys = new Set<string>();
   const uniqueSpecs: BuildCandidateSpec[] = [];
   for (const tpl of templates) {
@@ -528,24 +536,44 @@ export function computeDpsLeaderboard(
   delete baseEnv.timelineBlocks;
   delete baseEnv.timelineAnalysis;
 
+  // Cache trio-invariant environment & Bangboo metadata across all 4-10 gold tiers of the same trio!
+  interface TrioSharedSetup {
+    bbId: string;
+    bb: BangbooDef | undefined;
+    teamEnv: EnvConfig;
+    carry: AgentDef | undefined;
+  }
+  const trioSetupCache = new Map<string, TrioSharedSetup>();
+
   const entries: LeaderboardEntry[] = [];
   for (let idx = 0; idx < uniqueSpecs.length; idx++) {
     const spec = uniqueSpecs[idx];
-    const bbId = bangbooMap[spec.tpl.bangboo] ? spec.tpl.bangboo : "none";
-    const bb = bangbooMap[bbId];
-    const teamEnv: EnvConfig = {
-      ...baseEnv,
-      bangbooId: bbId,
-      bangbooStar: bb ? getDefaultBangbooStar(bb) : 1
-    };
+    let trioSetup = trioSetupCache.get(spec.trioKey);
+    if (!trioSetup) {
+      const bbId = bangbooMap[spec.tpl.bangboo] ? spec.tpl.bangboo : "none";
+      const bb = bangbooMap[bbId];
+      const teamEnv: EnvConfig = {
+        ...baseEnv,
+        bangbooId: bbId,
+        bangbooStar: bb ? getDefaultBangbooStar(bb) : 1
+      };
+      trioSetup = {
+        bbId,
+        bb,
+        teamEnv,
+        carry: charMap[spec.slots[0].cid]
+      };
+      trioSetupCache.set(spec.trioKey, trioSetup);
+    }
+
+    const { bbId, bb, teamEnv, carry } = trioSetup;
+    if (!carry) continue;
 
     const sim = simulateTeamV2(spec.slots, teamEnv, charMap, wepMap, {
       fastMode: true,
       skipSoloBaseline: true
     });
     const goldBreakdown = analyzeTeamGoldCost(spec.slots, charMap, wepMap);
-    const carry = charMap[spec.slots[0].cid];
-    if (!carry) continue;
 
     const slotBriefs: LeaderboardSlotBrief[] = spec.slots.map((sl, si) => {
       const ch = charMap[sl.cid];
@@ -729,23 +757,82 @@ export function filterAndRankLeaderboard(
   });
 }
 
+function getExactGoldBucketIdx(totalGold: number): number {
+  if (totalGold < 0 || totalGold > 99) return -1;
+  if (totalGold <= 6) return totalGold + 1; // 1..7 ("0".."6")
+  if (totalGold <= 8) return 8;             // "7-8"
+  if (totalGold <= 12) return 9;            // "9-12"
+  return 10;                                // "13+"
+}
+
 /**
  * Counts how many ranked rows exist in each Gold Bucket under the current non-gold filters & viewMode.
+ * Single-pass O(N) over `entries` with zero nested array filters.
  */
 export function computeGoldBucketCounts(
   entries: LeaderboardEntry[],
   filter: LeaderboardFilter
 ): Record<GoldBucketId, number> {
-  const baseMatched = entries.filter((e) => passesNonGoldFilters(e, filter));
   const counts = {} as Record<GoldBucketId, number>;
-  for (const b of GOLD_BUCKETS) {
-    const inBucket = baseMatched.filter((e) => matchesGoldBucket(e.totalGold, b.id, filter.goldMode));
-    if (filter.viewMode === "perCarry") {
-      const carries = new Set(inBucket.map((e) => e.carryCid));
-      counts[b.id] = carries.size;
+  for (const b of GOLD_BUCKETS) counts[b.id] = 0;
+
+  if (filter.viewMode === "perCarry") {
+    const carryMask = new Map<string, number>();
+    const carryMinIdx = new Map<string, number>();
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (!passesNonGoldFilters(e, filter)) continue;
+      const bIdx = getExactGoldBucketIdx(e.totalGold);
+      const prevMask = carryMask.get(e.carryCid) || 0;
+      carryMask.set(e.carryCid, bIdx >= 1 ? prevMask | (1 << bIdx) : prevMask);
+      if (bIdx >= 1) {
+        const prevMin = carryMinIdx.get(e.carryCid);
+        if (prevMin === undefined || bIdx < prevMin) carryMinIdx.set(e.carryCid, bIdx);
+      }
+    }
+    counts.all = carryMask.size;
+    if (filter.goldMode === "max") {
+      const starts = new Int32Array(GOLD_BUCKETS.length + 1);
+      for (const minIdx of carryMinIdx.values()) {
+        starts[minIdx]++;
+      }
+      let running = 0;
+      for (let i = 1; i < GOLD_BUCKETS.length; i++) {
+        running += starts[i];
+        counts[GOLD_BUCKETS[i].id] = running;
+      }
     } else {
-      counts[b.id] = inBucket.length;
+      for (const mask of carryMask.values()) {
+        for (let i = 1; i < GOLD_BUCKETS.length; i++) {
+          if (mask & (1 << i)) counts[GOLD_BUCKETS[i].id]++;
+        }
+      }
+    }
+    return counts;
+  }
+
+  // viewMode === "allTeams"
+  const exactCounts = new Int32Array(GOLD_BUCKETS.length);
+  let totalAll = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (!passesNonGoldFilters(e, filter)) continue;
+    totalAll++;
+    const bIdx = getExactGoldBucketIdx(e.totalGold);
+    if (bIdx >= 1) exactCounts[bIdx]++;
+  }
+  counts.all = totalAll;
+  if (filter.goldMode === "max") {
+    let running = 0;
+    for (let i = 1; i < GOLD_BUCKETS.length; i++) {
+      running += exactCounts[i];
+      counts[GOLD_BUCKETS[i].id] = running;
+    }
+  } else {
+    for (let i = 1; i < GOLD_BUCKETS.length; i++) {
+      counts[GOLD_BUCKETS[i].id] = exactCounts[i];
     }
   }
   return counts;
 }
+

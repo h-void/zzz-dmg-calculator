@@ -22,7 +22,40 @@ export const STORAGE_WORKSPACE_KEY = "zzz_v33_workspace_state_v2";
 export const STORAGE_ENKA_VAULT_KEY = "zzz_v33_enka_vault_v1";
 
 export function deepClone<T>(obj: T): T {
-  return JSON.parse(JSON.stringify(obj));
+  if (obj === null || typeof obj !== "object") return obj;
+  if (Array.isArray(obj)) {
+    const len = obj.length;
+    const out = new Array(len);
+    for (let i = 0; i < len; i++) out[i] = deepClone(obj[i]);
+    return out as unknown as T;
+  }
+  if (obj instanceof Set) {
+    const s = new Set();
+    obj.forEach((v) => s.add(deepClone(v)));
+    return s as unknown as T;
+  }
+  if (obj instanceof Map) {
+    const m = new Map();
+    obj.forEach((v, k) => m.set(deepClone(k), deepClone(v)));
+    return m as unknown as T;
+  }
+  if (obj instanceof Date) return new Date(obj.getTime()) as unknown as T;
+  const src = obj as Record<string, any>;
+  const out: Record<string, any> = {};
+  const keys = Object.keys(src);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const v = src[k];
+    if (v !== undefined && typeof v !== "function") {
+      out[k] = deepClone(v);
+    }
+  }
+  return out as T;
+}
+
+export let registryVersion = 0;
+export function getRegistryVersion(): number {
+  return registryVersion;
 }
 
 export let SC_CHARS: AgentDef[] = deepClone(DEFAULT_CHARS);
@@ -98,6 +131,7 @@ export function rebuildDataMaps(): void {
 
   NON_LIM_S_CHARS = new Set(SC_CHARS.filter((c) => c.isFreeS).map((c) => c.id));
   NON_LIM_S_WEPS = new Set(WEP_LIST.filter((w) => w.isFreeS).map((w) => w.id));
+  registryVersion++;
 }
 
 /**
@@ -120,6 +154,7 @@ export function hydrateWorkerRegistries(payload: {
   STAGE_BUFFS = payload.stageBuffs;
   NON_LIM_S_CHARS = new Set(SC_CHARS.filter((c) => c.isFreeS).map((c) => c.id));
   NON_LIM_S_WEPS = new Set(WEP_LIST.filter((w) => w.isFreeS).map((w) => w.id));
+  registryVersion++;
 }
 
 export function loadCustomDBFromStorage(): void {

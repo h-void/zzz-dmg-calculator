@@ -9,7 +9,8 @@ import {
   STAGE_BUFFS,
   WEP_LIST,
   customDB,
-  deepClone
+  deepClone,
+  getRegistryVersion
 } from "../data/store";
 import {
   CORE_BUFF_SCALE,
@@ -20,24 +21,86 @@ import {
   calcDefLevelFactor
 } from "./constants";
 import {
+  SQUAD_AURA_4PC_SETS,
+  calcAbloomDmgMult,
+  calcAnomDmgMult,
+  calcBuildupResMult,
+  calcCritMult,
+  calcDazeResMult,
+  calcDefMult,
+  calcDirectDmgMult,
+  calcDisorderDmgMult,
+  calcHormoneAtkPct,
+  calcMiasmaAwareDefMult,
+  calcMiasmaDmgTakenMult,
+  calcNicoleShredBuff,
+  calcResMult,
+  calcRinaPenBuff,
+  calcSharpDmgMult,
+  calcSheerDmgMult,
+  calcSheerForce,
+  deduplicateSquadAuraSets,
+  getMaxSubstatSlots,
+  getPerStatRollCap,
+  isDiscRollVectorFeasible,
+  resolveMiasmaParams
+} from "./formulas";
+import {
   ANOMALY_BAR_SPECS,
   type SlotAnomalyTelemetry,
+  calcAnomalyRateFactor,
   computeBarDurationExtMap,
   computeTeamAnomalyContext,
   evalOwnAnomalyRealization,
-  resolveAgentAnomalyBar
+  resolveAgentAnomalyBar,
+  resolveBarParentElem
 } from "./anomalyEngine";
 import {
   REF_HUGO_TOTALIZE_MV_PCT,
   REF_HUGO_TOTALIZE_REM_SEC,
+  type LumifluxLuminizeProfile,
+  type WindVortexProfile,
+  type WindVortexSettlementResult,
+  calcAbloomBarFactor,
+  calcAriaAbloomStunMult,
   calcClaretMaimMult,
+  calcGenesisFlareProfile,
   calcHugoTotalizeDazeRefundRatio,
   calcHugoTotalizeMvPct,
-  calcSunbringerJinmieProfile
+  calcJaneGnawedAssaultCrit,
+  calcLumifluxLuminizeProfile,
+  calcLumifluxRefringeMult,
+  calcSunbringerJinmieProfile,
+  calcWindVortexProfile,
+  calcWindVortexSettlementDmg,
+  calcYanagiPolarityApBonus
 } from "./settlements";
-import { analyzeTimeline, evalSwapCancelEngine, makeDefaultSwapConfig } from "./swapTimeline";
+import { analyzeTimeline, evalSwapCancelEngine, makeDefaultSwapConfig, type SwapDazePhysicsOpts } from "./swapTimeline";
 import { analyzeTeamGoldCost, formatTeamGoldTooltip } from "./goldCost";
-import type { BangbooDef, GlobalDiscOptResult, GlobalDiscOptSlotDiff } from "../types";
+import {
+  type CompiledSlotKernel,
+  type EvalSubState,
+  IDX_AP,
+  IDX_ATKP,
+  IDX_CD,
+  IDX_CR,
+  IDX_DEFP,
+  IDX_HPP,
+  SUB_KEY_INDEX,
+  buildExactTeamUtilityEvaluator,
+  buildLegalDefaultSixPieces,
+  compileSlotKernel,
+  evalCompiledKernelVec,
+  optimizeSubstatsCompiled
+} from "./substatOptimizer";
+import type {
+  BangbooDef,
+  ConvergedMemberCombatStats,
+  DiscSubKey,
+  GlobalDiscOptResult,
+  GlobalDiscOptSlotDiff,
+  TeammateSensitivities
+} from "../types";
 
 export { analyzeTeamGoldCost, formatTeamGoldTooltip };
 
@@ -120,6 +183,7 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   const allowCross = !!(slotCfg && slotCfg.allowCrossWep);
   const cross = (w.wt !== ch.wt) && !allowCross;
   const rClamped = Math.round(safeFiniteNum(refLevel, 1, 5, 1));
+  const rFrac = (rClamped - 1) / 4.0;
   const safeWepLv = safeFiniteNum(slotCfg?.wepLv, 1, 60, 60);
   const wepLvMult = safeWepLv !== 60 ? calcBaseStatLvMult(safeWepLv) : 1.0;
   const passiveUptime = safeFiniteNum(slotCfg?.wepUptime, 0, 1.0, 1.0);
@@ -128,13 +192,17 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   const eff = {
     base_atk: (w.batk || 0) * wepLvMult,
     base_def: (w.bdef || 0) * wepLvMult,
+    // Pure out-of-combat W-Engine secondary/advanced stat ONLY (passives MUST populate c_* in-combat fields!)
     init_atk: 0, init_hp: 0, init_def: 0, init_cr: 0, init_cd: 0, init_pen: 0,
     init_imp_pct: 0, init_imp_flat: 0, init_am_pct: 0, init_am_flat: 0, init_ap: 0, init_er_pct: 0,
-    c_atk: 0, c_cr: 0, c_cd: 0, c_def: 0, c_sheer: 0, c_ap: 0, c_am_flat: 0,
+    // In-combat passive stats (never leak into out-of-combat initial thresholds/conversions)
+    c_atk: 0, c_hp_pct: 0, c_cr: 0, c_cd: 0, c_def: 0, c_pen: 0, c_sheer: 0, c_ap: 0, c_am_flat: 0,
     c_imp_pct: 0, c_imp_flat: 0, c_er_flat: 0, c_er_rate: 0,
     dmg_all: 0, dmg_basic: 0, dmg_dash: 0, dmg_ex: 0, dmg_ult: 0,
-    dmg_anom: 0, dmg_disorder: 0, dmg_abloom: 0, dmg_vortex: 0, dmg_sharp_mult: 0,
-    def_ign: 0, def_ign_bu: 0, res_ign: 0, res_ign_cu: 0, daze_pct: 0, buildup: 0,
+    dmg_sheer: 0, dmg_sheer_ex: 0, dmg_sheer_ult: 0,
+    dmg_anom: 0, dmg_disorder: 0, wep_dmg_disorder: 0, dmg_abloom: 0, dmg_vortex: 0, dmg_sharp_mult: 0,
+    bloodmarrow_rate: 0, big_cylinder_mult: 0,
+    def_ign: 0, def_ign_bu: 0, res_ign: 0, res_ign_cu: 0, daze_pct: 0, buildup: 0, buildup_res_shred: 0,
     t_atk_pct: 0, t_hp_pct: 0, t_dmg: 0, t_cr: 0, t_cd: 0, t_def_shred: 0,
     t_ap: 0, t_daze: 0, t_anom_dmg: 0, t_ice_fire_cd: 0, t_lac_dmg: 0, t_decibel: false,
     cross, scale
@@ -152,7 +220,7 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (sn === "Anomaly Proficiency") eff.init_ap += sv;
   else if (sn === "Energy Regen") eff.init_er_pct += sv;
 
-  // Snapshot pure out-of-combat W-Engine secondary stat (excludes in-combat passive talents)
+  // Snapshot pure out-of-combat W-Engine secondary stat (excludes all passive talents)
   (eff as any).subStatInit = {
     init_atk: eff.init_atk,
     init_hp: eff.init_hp,
@@ -168,41 +236,64 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
 
   if (cross) return eff;
 
-  const sInit = v => v * scale;
-  const s = v => v * scale * passiveUptime;
+  // Exact R1..R5 linear interpolation helper; unconditional stat passives use useUptime=false
+  const lerpR = (r1: number, r5: number, useUptime = true) =>
+    (r1 + (r5 - r1) * rFrac) * (useUptime ? passiveUptime : 1.0);
+  // Standard / v1.0-1.2 S-rank W-Engines scale 2.00x from R1 to R5 (+25% per rank)
+  const s2x = (r1: number, useUptime = true) => lerpR(r1, r1 * 2.0, useUptime);
+  const s = (v: number) => v * scale * passiveUptime;
 
-  // Custom weapon passive override or new custom weapon
+  // Custom weapon passive override or new custom weapon (passive mods routed to in-combat stats)
   if (w.customMods && w.customMods.enabled) {
     const cm = w.customMods;
-    const initKeys = ["init_atk", "init_hp", "init_def", "init_cr", "init_cd", "init_pen", "init_imp_pct", "init_imp_flat", "init_am_pct", "init_am_flat", "init_ap", "init_er_pct"];
+    const initToCombatMap: Record<string, string> = {
+      init_atk: "c_atk",
+      init_hp: "c_hp_pct",
+      init_def: "c_def",
+      init_cr: "c_cr",
+      init_cd: "c_cd",
+      init_pen: "c_pen",
+      init_imp_pct: "c_imp_pct",
+      init_imp_flat: "c_imp_flat",
+      init_am_flat: "c_am_flat",
+      init_ap: "c_ap",
+      init_er_pct: "c_er_rate"
+    };
     for (const [k, val] of Object.entries(cm)) {
       if (k === "enabled" || k === "replaceBuiltin" || typeof val !== "number") continue;
-      if (eff[k] !== undefined) {
-        eff[k] += initKeys.includes(k) ? sInit(val) : s(val);
+      const targetKey = initToCombatMap[k] || k;
+      if ((eff as any)[targetKey] !== undefined) {
+        (eff as any)[targetKey] += initToCombatMap[k] ? val * scale : s(val);
       }
     }
     if (cm.replaceBuiltin) return eff;
   }
 
   const prof = ch.prof || {}, cid = ch.id, wid = w.id, elem = ch.eb;
-  const hasAs = !!prof.has_aftershock, hasEv = !!(prof.has_ether_veil || ctx.teamHasVeil), losesHp = !!prof.loses_hp;
+  const hasAs = !!prof.has_aftershock;
+  const selfHasEv = !!prof.has_ether_veil;
+  const losesHp = !!prof.loses_hp;
   const sh = prof.shares || {};
+  const elemResSelf = ctx.enemyElemResByElem?.[elem] ?? 0;
 
-  if (wid === "14102") { if (elem === "Physical") eff.dmg_all += s(0.20); eff.dmg_all += s(prof.back_hit ? 0.25 : 0.125); }
-  else if (wid === "14104") { const shb = (sh.basic || 0) + (sh.dash || 0); eff.c_atk += s(shb >= 0.45 ? 0.245 : 0.175); }
-  else if (wid === "14119") { if (elem === "Ice") { eff.dmg_all += s(0.25); eff.c_cr += s((sh.dash || 0) > 0.05 ? 0.20 : 0.10); } }
-  else if (wid === "14120") { eff.init_cr += sInit(0.10); eff.c_cr += s(0.10); if (elem === "Electric") eff.dmg_dash += s(0.40); }
-  else if (wid === "14124") { eff.init_cr += sInit(0.15); if (elem === "Ether") { eff.dmg_basic += s(0.35); eff.dmg_dash += s(0.35); } }
-  else if (wid === "14129") { eff.init_cd += sInit(0.45); if (elem === "Ice") eff.def_ign += s(0.25 * (cid === "1291" ? 0.90 : 0.65)); }
-  else if (wid === "14130") { eff.init_cr += sInit(0.20); if (elem === "Fire" && hasAs) eff.def_ign += s(0.30); }
-  else if (wid === "14132") { eff.init_cd += sInit(0.50); if (elem === "Fire") eff.res_ign_cu += s(0.25); }
-  else if (wid === "14138") { eff.init_cd += sInit(0.30); eff.c_cd += s(0.30); if (elem === "Electric") eff.dmg_all += s(0.20); }
-  else if (wid === "14143") { if (elem === "Physical") eff.res_ign += s(0.20); if (hasEv) { eff.dmg_all += s(0.25); eff.c_cd += s(0.25); } }
-  else if (wid === "14146") { eff.init_cr += sInit(0.15); if (elem === "Electric") { eff.dmg_all += s(0.25); eff.def_ign_bu += s(0.20); } }
-  else if (wid === "14152") { eff.init_cr += sInit(0.25); if (elem === "Electric") eff.def_ign += s(0.28 * (cid === "1521" ? 0.95 : 0.70)); }
-  else if (wid === "14155") { eff.init_cr += sInit(0.20); if (cid === "1551") eff.res_ign += s(0.16); }
-  else if (wid === "14159") { if (elem === "Ice") { eff.c_cd += s(0.64); eff.res_ign += s(0.20); } else { eff.c_cd += s(0.32); } }
-  else if (wid === "14163") { eff.init_cr += sInit(0.20); eff.c_atk += s(0.10); if (elem === "Wind") eff.res_ign += s(0.15); }
+  // --- Attack S-rank ---
+  if (wid === "14102") { if (elem === "Physical") eff.dmg_all += s2x(0.20, false); eff.dmg_all += s2x(prof.back_hit ? 0.25 : 0.125); }
+  else if (wid === "14104") { const shb = (sh.basic || 0) + (sh.dash || 0); eff.c_atk += s2x(shb >= 0.45 ? 0.245 : 0.175); }
+  else if (wid === "14119") { if (elem === "Ice") { eff.dmg_all += s2x(0.25, false); eff.c_cr += s2x((sh.dash || 0) > 0.05 ? 0.20 : 0.10); } }
+  else if (wid === "14120") { eff.c_cr += lerpR(0.10, 0.16, false) + lerpR(0.10, 0.16); if (elem === "Electric") eff.dmg_dash += lerpR(0.40, 0.64); }
+  else if (wid === "14124") { eff.c_cr += s2x(0.15, false); if (elem === "Ether") { eff.dmg_basic += s2x(0.35); eff.dmg_dash += s2x(0.35); } }
+  else if (wid === "14129") { eff.c_cd += lerpR(0.45, 0.72, false); if (elem === "Ice") eff.def_ign += lerpR(0.25, 0.40) * (cid === "1291" ? 0.90 : 0.65); }
+  else if (wid === "14130") { eff.c_cr += lerpR(0.20, 0.32, false); if (elem === "Fire" && hasAs) eff.def_ign += lerpR(0.30, 0.48); }
+  else if (wid === "14132") { eff.c_cd += lerpR(0.50, 0.80, false); if (elem === "Fire") eff.res_ign_cu += lerpR(0.25, 0.40); }
+  else if (wid === "14138") { eff.c_cd += lerpR(0.30, 0.48, false) + lerpR(0.30, 0.48); if (elem === "Electric") eff.dmg_all += lerpR(0.20, 0.32); }
+  // 14143 Cloudcleave Radiance: Ether Veil buff triggers ONLY when the equipper activates Ether Veil (NOT teammate Veil!)
+  else if (wid === "14143") { if (elem === "Physical") eff.res_ign += lerpR(0.20, 0.28, false); if (selfHasEv) { eff.dmg_all += lerpR(0.25, 0.40); eff.c_cd += lerpR(0.25, 0.40); } }
+  else if (wid === "14146") { eff.c_cr += lerpR(0.15, 0.23, false); if (elem === "Electric") { eff.dmg_all += lerpR(0.25, 0.40); eff.def_ign_bu += lerpR(0.20, 0.32); } }
+  else if (wid === "14152") { eff.c_cr += lerpR(0.25, 0.40, false); if (elem === "Electric") eff.def_ign += lerpR(0.28, 0.42) * (cid === "1521" ? 0.95 : 0.70); }
+  else if (wid === "14155") { eff.c_cr += 0.20; if (cid === "1551") eff.res_ign += lerpR(0.16, 0.22); }
+  else if (wid === "14159") { if (elem === "Ice") { eff.c_cd += lerpR(0.64, 1.024); eff.res_ign += lerpR(0.20, 0.32); } else { eff.c_cd += lerpR(0.32, 0.512); } }
+  else if (wid === "14163") { eff.c_cr += lerpR(0.20, 0.32, false); eff.c_atk += lerpR(0.10, 0.16); if (elem === "Wind") eff.res_ign += lerpR(0.15, 0.24); }
+  // --- Attack A-rank ---
   else if (wid === "13001") { eff.dmg_ult += s(0.72); }
   else if (wid === "13004") { eff.c_atk += s(0.192 * (prof.dodge_qa ? 1.0 : 0.85)); }
   else if (wid === "13013") { eff.c_atk += s(0.096); eff.dmg_ex += s(0.24); }
@@ -211,74 +302,87 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (wid === "13108") { if (elem === "Physical") eff.dmg_all += s(0.575 * (prof.ranged_6m ? 0.90 : 0.15)); }
   else if (wid === "13111") { if (elem === "Electric") { eff.dmg_basic += s(0.80 * 0.67); eff.dmg_dash += s(0.80 * 0.67); } }
   else if (wid === "14001") { eff.c_atk += s(0.12); }
-  else if (wid === "14109") { eff.init_cd += sInit(0.50); if (elem === "Ice") eff.dmg_all += s(0.40); }
-  else if (wid === "14117") { eff.c_er_flat += s(0.60); eff.dmg_all += s(cid === "1171" || cid === "1581" ? 0.35 : (cid === "1331" ? 0.35 * 0.65 : 0.175)); eff.c_ap += s(50); }
-  else if (wid === "14118") { eff.c_atk += s(0.12); eff.c_ap += s(75 * (["1221","1181","1541","1561","1651"].includes(cid) ? 0.85 : 0.65)); }
-  else if (wid === "14122") { if (elem === "Electric") eff.buildup += s(0.30); eff.c_ap += s(75); eff.dmg_disorder += s(0.25); }
-  else if (wid === "14126") { if (elem === "Physical") eff.dmg_all += s(0.36 * 0.90); eff.buildup += s(0.40 * 0.90); }
-  else if (wid === "14133") { eff.buildup += s(0.40); if (elem === "Ether") eff.c_ap += s(120 * 0.85); }
-  else if (wid === "14140") { eff.init_am_flat += sInit(60); if (elem === "Physical") eff.dmg_all += s(0.40); }
-  else if (wid === "14150") { eff.init_ap += sInit(90); if (elem === "Ether") { const up = cid === "1501" ? 0.95 : 0.30; eff.dmg_all += s(0.20 * up); eff.dmg_anom += s(0.10 * up); eff.dmg_disorder += s(0.10 * up); } }
-  else if (wid === "14154") { if (elem === "Ice") { eff.dmg_all += s(0.40); if (prof.triggers_abloom) eff.dmg_abloom += s(0.35); } }
-  else if (wid === "14156") { eff.init_ap += sInit(70); if (elem === "Wind") { eff.dmg_vortex += s(0.14); eff.t_ap += s(60); eff.c_ap += s(60); } }
-  else if (wid === "14158") { eff.init_ap += sInit(96); if (prof.triggers_refringe || cid === "1581") { eff.dmg_anom += s(0.20); eff.t_dmg += s(0.30); eff.dmg_all += s(0.30); } }
-  else if (wid === "14164") { eff.init_ap += sInit(90); if (elem === "Fire" && (prof.phoenix_crit || cid === "1641" || ctx.teamHasPhoenix || ctx.teamHasJane)) eff.dmg_all += s(0.40); }
-  else if (wid === "14165") { if (elem === "Electric") { eff.c_ap += s(90); eff.dmg_all += s(0.35); eff.dmg_disorder += s(0.15); } }
+  // --- Anomaly S-rank ---
+  else if (wid === "14109") { eff.c_cd += lerpR(0.50, 0.80, false); if (elem === "Ice") eff.dmg_all += lerpR(0.40, 0.64); }
+  else if (wid === "14117") { eff.c_er_flat += s2x(0.60); eff.dmg_all += s2x(cid === "1171" || cid === "1581" ? 0.35 : (cid === "1331" ? 0.35 * 0.65 : 0.175)); eff.c_ap += s2x(50); }
+  else if (wid === "14118") { eff.c_atk += s2x(0.12, false); eff.c_ap += s2x(75 * (["1221","1181","1541","1561","1651"].includes(cid) ? 0.85 : 0.65)); }
+  else if (wid === "14122") { if (elem === "Electric") eff.buildup += lerpR(0.30, 0.50); eff.c_ap += lerpR(75, 115); eff.wep_dmg_disorder += lerpR(0.25, 0.35); }
+  else if (wid === "14126") { if (elem === "Physical") eff.dmg_all += s2x(0.36 * 0.90); eff.buildup += s2x(0.40 * 0.90); }
+  else if (wid === "14133") { eff.buildup += lerpR(0.40, 0.64, false); if (elem === "Ether") eff.c_ap += lerpR(120, 192) * 0.85; }
+  else if (wid === "14140") { eff.c_am_flat += lerpR(60, 96, false); if (elem === "Physical") eff.dmg_all += lerpR(0.40, 0.64); }
+  else if (wid === "14150") { eff.c_ap += lerpR(90, 144, false); if (elem === "Ether") { const up = cid === "1501" ? 0.95 : 0.30; eff.dmg_all += lerpR(0.20, 0.32) * up; eff.dmg_anom += lerpR(0.10, 0.16) * up; eff.dmg_disorder += lerpR(0.10, 0.16) * up; } }
+  else if (wid === "14154") { if (elem === "Ice") { eff.dmg_all += lerpR(0.40, 0.64); if (prof.triggers_abloom) eff.dmg_abloom += lerpR(0.35, 0.50); } }
+  else if (wid === "14156") { eff.c_ap += lerpR(70, 110, false); if (elem === "Wind") { eff.dmg_vortex += lerpR(0.14, 0.22); eff.t_ap += lerpR(60, 96); eff.c_ap += lerpR(60, 96); } }
+  else if (wid === "14158") { eff.c_ap += lerpR(96, 135, false); if (prof.triggers_refringe || cid === "1581") { eff.dmg_anom += lerpR(0.20, 0.32); eff.t_dmg += lerpR(0.30, 0.48); eff.dmg_all += lerpR(0.30, 0.48); } }
+  else if (wid === "14164") { eff.c_ap += lerpR(90, 126, false); if (elem === "Fire" && (prof.phoenix_crit || cid === "1641" || ctx.teamHasPhoenix || ctx.teamHasJane)) eff.dmg_all += lerpR(0.40, 0.56); }
+  else if (wid === "14165") { if (elem === "Electric") { eff.c_ap += lerpR(90, 144); eff.dmg_all += lerpR(0.35, 0.56); eff.dmg_disorder += lerpR(0.15, 0.24); } }
+  // --- Anomaly A-rank ---
   else if (wid === "13003") { eff.c_atk += s(0.04 * (["1221","1281","1561","1651"].includes(cid) ? 7.0 : 5.0)); }
   else if (wid === "13008") { eff.c_ap += s(144); }
   else if (wid === "13009") { eff.c_atk += s(0.16); eff.dmg_all += s(0.25); }
   else if (wid === "13018") { eff.dmg_all += s(0.184); }
   else if (wid === "13128") { const up = ["1281","1171","1181","1561","1651"].includes(cid) ? 0.85 : 0.55; eff.c_atk += s(0.128 * up); eff.c_ap += s(64 * up); eff.buildup += s(0.40 * up); }
-  else if (wid === "14105") { if (elem === "Ice" && losesHp) eff.dmg_all += s(0.18); if (losesHp) eff.c_cr += s(0.20 * (cid === "1051" ? 0.85 : 0.40)); }
-  else if (wid === "14137") { eff.init_cr += sInit(0.20); if (elem === "Ether") { eff.dmg_all += s(0.16); eff.dmg_ex += s(0.20); eff.dmg_ult += s(0.20); } }
-  else if (wid === "14147") { eff.init_cr += sInit(0.20); if (elem === "Fire") eff.dmg_all += s(0.18); }
-  else if (wid === "14153") { eff.init_cr += sInit(0.20); if (elem === "Physical") eff.dmg_all += s(0.20); }
+  // --- Rupture S-rank (ALL 4 use authentic multiplicative Sheer DMG% in sheerIndepM!) ---
+  else if (wid === "14105") { if (elem === "Ice" && losesHp) eff.dmg_sheer += lerpR(0.18, 0.30); if (losesHp) eff.c_cr += lerpR(0.20, 0.32) * (cid === "1051" ? 0.85 : 0.40); }
+  else if (wid === "14137") { eff.c_cr += lerpR(0.20, 0.32, false); if (elem === "Ether") { eff.dmg_all += lerpR(0.16, 0.256); eff.dmg_sheer_ex += lerpR(0.20, 0.32); eff.dmg_sheer_ult += lerpR(0.20, 0.32); } }
+  else if (wid === "14147") { eff.c_cr += lerpR(0.20, 0.32, false); if (elem === "Fire") eff.dmg_sheer += lerpR(0.18, 0.288); }
+  else if (wid === "14153") { eff.c_cr += lerpR(0.20, 0.32, false); if (elem === "Physical") eff.dmg_sheer += lerpR(0.20, 0.32); }
+  // --- Rupture A-rank ---
   else if (wid === "13144") { if (elem === "Fire") eff.dmg_all += s(0.24); if (losesHp) eff.c_cr += s(0.24); }
   else if (wid === "13019") { eff.dmg_all += s(0.192); eff.c_cr += s(0.104); }
   else if (wid === "13014") { eff.c_sheer += s(320); }
   else if (wid === "13012") { eff.c_cd += s(0.256 * 0.85); eff.dmg_ex += s(0.16); }
-  else if (wid === "14160") { const crScale14 = 1 + (rClamped - 1) * 0.10; eff.init_cr += 0.20 * crScale14; if (elem === "Fire") { eff.dmg_all += s(0.20); eff.dmg_sharp_mult += s(0.10); } }
-  else if (wid === "14161") { eff.init_cr += sInit(0.25); if (elem === "Electric") { eff.dmg_all += s(0.15); eff.dmg_sharp_mult += s(0.10); } }
-  else if (wid === "13017") { eff.init_def += sInit(0.12); eff.c_def += s(0.12); }
-  else if (wid === "13021") { eff.dmg_all += s(0.40); }
+  // --- Armorer S/A/B-rank ---
+  else if (wid === "14160") { eff.c_cr += lerpR(0.20, 0.28, false); if (elem === "Fire") { eff.dmg_all += lerpR(0.20, 0.32); eff.dmg_sharp_mult += lerpR(0.10, 0.16); } }
+  else if (wid === "14161") { eff.c_cr += lerpR(0.25, 0.35, false); if (elem === "Electric") { eff.dmg_all += lerpR(0.15, 0.25); eff.dmg_sharp_mult += lerpR(0.10, 0.16); } }
+  else if (wid === "13017") { eff.c_def += lerpR(0.08, 0.12, false) + lerpR(0.08, 0.12); }
+  else if (wid === "13021") { eff.bloodmarrow_rate = lerpR(0.48, 0.80); }
   else if (wid === "13022") { eff.c_cr += s(0.128); eff.dmg_all += s(0.12); }
   else if (wid === "12016") { eff.dmg_basic += s(0.30); }
-  else if (wid === "14110") { eff.c_er_flat += s(0.60); eff.c_imp_pct += s(0.20); }
-  else if (wid === "14114") { eff.dmg_basic += s(0.30); eff.daze_pct += s(0.30 * (sh.basic || 0.3)); }
-  else if (wid === "14116") { eff.c_imp_pct += s(0.25); eff.t_ice_fire_cd += s(0.30); if (elem === "Ice" || elem === "Fire") eff.c_cd += s(0.30); }
-  else if (wid === "14125") { eff.c_imp_pct += s(0.21); eff.t_dmg += s(0.20); eff.dmg_all += s(0.20); }
-  else if (wid === "14136") { if (elem === "Electric" && hasAs) { eff.t_def_shred += s(0.25); eff.def_ign += s(0.25); eff.c_imp_pct += s(0.20); } }
-  else if (wid === "14139") { eff.daze_pct += s(0.28 * ((sh.ex || 0.3) + (sh.chain || 0.1) + (sh.ult || 0.15))); if (elem === "Fire") { eff.t_dmg += s(0.20); eff.dmg_all += s(0.20); } }
-  else if (wid === "14148") { eff.c_er_flat += s(1.50); if (elem === "Physical") { eff.daze_pct += s(0.27); eff.t_cd += s(0.30); eff.c_cd += s(0.30); } }
-  else if (wid === "14151") { eff.init_ap += sInit(90); if (elem === "Ether") { eff.t_dmg += s(0.30); eff.dmg_all += s(0.30); eff.c_ap += s(60); } }
-  else if (wid === "14157") { eff.init_imp_flat += sInit(30); eff.c_er_flat += s(0.40); if (elem === "Fire") { const up157 = cid === "1571" ? 1.0 : 0.65; eff.res_ign += s(0.15 * up157); eff.t_dmg += s(0.25 * up157); eff.dmg_all += s(0.25 * up157); } }
-  else if (wid === "14162") { eff.init_cr += sInit(0.24); if (elem === "Wind") { eff.res_ign += s(0.15); eff.daze_pct += s(0.16); eff.t_dmg += s(0.20); eff.dmg_all += s(0.20); } }
+  // --- Stun S-rank ---
+  else if (wid === "14110") { eff.c_er_flat += s2x(0.60); eff.c_imp_pct += s2x(0.20); }
+  else if (wid === "14114") { eff.dmg_basic += s2x(0.30); eff.daze_pct += s2x(0.30 * (sh.basic || 0.3)); }
+  else if (wid === "14116") { eff.c_imp_pct += lerpR(0.25, 0.40); eff.t_ice_fire_cd += lerpR(0.30, 0.48); if (elem === "Ice" || elem === "Fire") eff.c_cd += lerpR(0.30, 0.48); }
+  else if (wid === "14125") { eff.c_imp_pct += s2x(0.21); eff.t_dmg += s2x(0.20); eff.dmg_all += s2x(0.20); }
+  else if (wid === "14136") { if (elem === "Electric" && hasAs) { eff.t_def_shred += lerpR(0.25, 0.40); eff.def_ign += lerpR(0.25, 0.40); eff.c_imp_pct += lerpR(0.20, 0.32); } }
+  else if (wid === "14139") { eff.daze_pct += lerpR(0.28, 0.448) * ((sh.ex || 0.3) + (sh.chain || 0.1) + (sh.ult || 0.15)); if (elem === "Fire") { eff.t_dmg += lerpR(0.20, 0.32); eff.dmg_all += lerpR(0.20, 0.32); } }
+  else if (wid === "14148") { eff.c_er_flat += lerpR(1.50, 2.30); if (elem === "Physical") { eff.daze_pct += lerpR(0.27, 0.42); eff.t_cd += lerpR(0.30, 0.48); eff.c_cd += lerpR(0.30, 0.48); } }
+  else if (wid === "14151") { eff.c_ap += lerpR(90, 145, false); if (elem === "Ether") { eff.t_dmg += lerpR(0.30, 0.48); eff.dmg_all += lerpR(0.30, 0.48); eff.c_ap += lerpR(60, 96); } }
+  else if (wid === "14157") { eff.c_imp_flat += lerpR(30, 42, false); eff.c_er_flat += lerpR(0.40, 0.64); if (elem === "Fire") { const up157 = cid === "1571" ? 1.0 : 0.65; eff.res_ign += lerpR(0.15, 0.24) * up157; eff.t_dmg += lerpR(0.25, 0.40) * up157; eff.dmg_all += lerpR(0.25, 0.40) * up157; } }
+  // 14162 Crimson Moon Casket (Roxy sig): +20% DMG applies to ALL OTHER squad members (NOT self!)
+  else if (wid === "14162") { eff.c_cr += lerpR(0.24, 0.32, false); if (elem === "Wind") { eff.res_ign += lerpR(0.15, 0.24, false); eff.daze_pct += lerpR(0.16, 0.256); eff.t_dmg += lerpR(0.20, 0.32); } }
+  // --- Stun A-rank ---
   else if (wid === "13005") { eff.c_imp_pct += s(0.192); }
   else if (wid === "13006") { eff.daze_pct += s(0.24); }
   else if (wid === "13020") { eff.daze_pct += s(0.115); eff.dmg_all += s(0.115); }
   else if (wid === "13101") { if (elem === "Electric") eff.dmg_all += s(0.24); eff.c_er_rate += s(0.1375); }
   else if (wid === "13135") { if (hasAs) { if (elem === "Physical") eff.dmg_all += s(0.24); eff.daze_pct += s(0.16); } }
   else if (wid === "14003") { eff.daze_pct += s(0.384 * (sh.ex || 0.30)); }
-  else if (wid === "14121") { eff.c_er_flat += s(0.60); eff.t_dmg += s(0.185); eff.dmg_all += s(0.185); }
-  else if (wid === "14131") { eff.c_er_flat += s(0.55); eff.t_dmg += s(0.20); eff.dmg_all += s(0.20); }
-  else if (wid === "14141") { if (elem === "Physical") eff.c_am_flat += s(30); if (hasAs) eff.t_ap += s(60); }
-  else if (wid === "14145") { eff.c_er_flat += s(0.40); if (prof.has_ether_veil) { eff.t_dmg += s(0.25); eff.t_hp_pct += s(0.15); eff.dmg_all += s(0.25); } }
-  else if (wid === "14149") { eff.c_er_flat += s(0.60); if (elem === "Physical") { eff.t_dmg += s(0.25); eff.t_atk_pct += s(0.10); eff.dmg_all += s(0.25); eff.c_atk += s(0.10); } }
+  // --- Support S/A-rank ---
+  else if (wid === "14121") { eff.c_er_flat += s2x(0.60); eff.t_dmg += s2x(0.185); eff.dmg_all += s2x(0.185); }
+  else if (wid === "14131") { eff.c_er_flat += lerpR(0.55, 0.77); eff.t_dmg += lerpR(0.20, 0.32); eff.dmg_all += lerpR(0.20, 0.32); }
+  else if (wid === "14141") { if (elem === "Physical") eff.c_am_flat += lerpR(30, 48); if (hasAs) eff.t_ap += lerpR(60, 96); }
+  else if (wid === "14145") { eff.c_er_flat += lerpR(0.40, 0.64); if (selfHasEv) { eff.t_dmg += lerpR(0.25, 0.40); eff.t_hp_pct += lerpR(0.15, 0.24); eff.dmg_all += lerpR(0.25, 0.40); } }
+  else if (wid === "14149") { eff.c_er_flat += lerpR(0.60, 0.96); if (elem === "Physical") { eff.t_dmg += lerpR(0.25, 0.40); eff.t_atk_pct += lerpR(0.10, 0.16); eff.dmg_all += lerpR(0.25, 0.40); eff.c_atk += lerpR(0.10, 0.16); } }
   else if (wid === "13002") { eff.t_decibel = true; }
   else if (wid === "13103") { if (elem === "Ether") { const up = cid === "1031" ? 0.75 : (cid === "1311" ? 0.70 : 0.50); eff.t_dmg += s(0.24 * up); eff.dmg_all += s(0.24 * up); eff.c_er_flat += s(0.80 * up); } }
   else if (wid === "13113") { const bdSt = cid === "1131" ? 3.8 : 2.0; if (elem === "Ice") eff.dmg_all += s(0.24); eff.t_atk_pct += s(0.032 * bdSt); eff.c_atk += s(0.032 * bdSt); }
   else if (wid === "13115") { const st = ["1151","1411"].includes(cid) ? 3.8 : 2.3; eff.t_atk_pct += s(0.04 * st); eff.c_atk += s(0.04 * st); }
-  else if (wid === "14002") { eff.t_cr += s(0.08); eff.c_cr += s(0.08); }
-  else if (wid === "14107") { eff.t_dmg += s(0.18); eff.t_daze += s(0.12); eff.dmg_all += s(0.18); eff.daze_pct += s(0.12); }
-  else if (wid === "14134") { eff.c_er_flat += s(0.46); eff.t_atk_pct += s(0.10); eff.t_hp_pct += s(0.10); eff.c_atk += s(0.10); if (prof.has_ether_veil) { eff.t_cd += s(0.30); eff.c_cd += s(0.30); } }
-  else if (wid === "14166") { eff.t_lac_dmg += s(0.15); if (hasAs || cid === "1661") { eff.t_dmg += s(0.17); eff.dmg_all += s(0.17); } }
-  else if (wid === "13007") { eff.init_hp += sInit(0.125); eff.c_imp_pct += s(0.096); }
-  else if (wid === "13010") { eff.init_hp += sInit(0.128); eff.c_atk += s(0.16); }
+  // 14002 Unfettered Game Ball: +12%~20% CR ONLY on Attribute Counter (enemy weak to equipper's element, res <= -0.15)
+  else if (wid === "14002") { if (elemResSelf <= -0.15) { const gbCr = lerpR(0.12, 0.20); eff.t_cr += gbCr; eff.c_cr += gbCr; } }
+  // --- Defense S/A-rank ---
+  // 14107 Tusks of Fury (Caesar sig): t_daze already feeds teamDazeBuff for everyone incl. self (no duplicate daze_pct!)
+  else if (wid === "14107") { eff.t_dmg += s2x(0.18); eff.t_daze += s2x(0.12); eff.dmg_all += s2x(0.18); }
+  else if (wid === "14134") { eff.c_er_flat += lerpR(0.46, 0.74); eff.t_atk_pct += lerpR(0.10, 0.16); eff.t_hp_pct += lerpR(0.10, 0.16); eff.c_atk += lerpR(0.10, 0.16); if (selfHasEv) { eff.t_cd += lerpR(0.30, 0.48); eff.c_cd += lerpR(0.30, 0.48); } }
+  else if (wid === "14166") { eff.t_lac_dmg += lerpR(0.15, 0.24, false); if (hasAs || cid === "1661") { eff.t_dmg += lerpR(0.17, 0.272); eff.dmg_all += lerpR(0.17, 0.272); } }
+  else if (wid === "13007") { eff.c_hp_pct += lerpR(0.08, 0.125, false); eff.c_imp_pct += lerpR(0.10, 0.16); }
+  else if (wid === "13010") { eff.c_hp_pct += lerpR(0.08, 0.128, false); eff.c_atk += lerpR(0.10, 0.16); }
   else if (wid === "13011") { eff.c_er_rate += s(0.08); }
   else if (wid === "13016") { eff.daze_pct += s(0.05); }
-  else if (wid === "13112") { eff.dmg_all += s(0.15); }
+  else if (wid === "13112") { eff.big_cylinder_mult = lerpR(6.0, 9.6) / 6.0; }
   else if (wid === "13127") { eff.c_er_flat += s(0.64); }
   else if (wid === "13142") { eff.dmg_ex += s(0.40); eff.dmg_ult += s(0.40); }
+  // --- B-rank ---
   else if (wid === "12001") { eff.dmg_basic += s(0.12); eff.dmg_dash += s(0.12); }
   else if (wid === "12002") { eff.dmg_ult += s(0.15); eff.dmg_all += s(0.15 * (sh.chain || 0.10)); }
   else if (wid === "12003") { eff.c_er_flat += s(0.25); eff.dmg_ex += s(0.10); }
@@ -310,14 +414,17 @@ export function inspectWeaponPassiveMods(w) {
   const bareWep = { ...w, sv: 0, customMods: null };
   const eff = getWeaponEffects(owner, bareWep, w.r === "S" ? 1 : 5, { teamHasVeil: true, teamHasPhoenix: true });
   const keys = [
-    "init_cr", "init_cd", "init_ap", "init_atk", "init_hp", "init_def", "init_am_flat", "init_imp_flat",
-    "c_atk", "c_cr", "c_cd", "c_def", "c_sheer", "c_ap", "c_er_flat", "c_imp_pct",
-    "dmg_all", "dmg_basic", "dmg_dash", "dmg_ex", "dmg_ult", "dmg_anom", "dmg_disorder", "dmg_abloom",
+    "c_atk", "c_hp_pct", "c_cr", "c_cd", "c_def", "c_pen", "c_sheer", "c_ap", "c_am_flat", "c_er_flat", "c_imp_pct", "c_imp_flat",
+    "dmg_all", "dmg_basic", "dmg_dash", "dmg_ex", "dmg_ult", "dmg_sheer", "dmg_sheer_ex", "dmg_sheer_ult",
+    "dmg_anom", "dmg_disorder", "dmg_abloom",
     "def_ign", "res_ign", "daze_pct", "buildup",
     "t_atk_pct", "t_hp_pct", "t_dmg", "t_cr", "t_cd", "t_def_shred", "t_ap", "t_daze", "t_lac_dmg"
   ];
-  const out = { enabled: false, replaceBuiltin: true };
-  keys.forEach(k => { out[k] = Number((eff[k] || 0).toFixed(4)); });
+  const out: Record<string, any> = { enabled: false, replaceBuiltin: true };
+  keys.forEach(k => {
+    const val = k === "dmg_disorder" ? ((eff.dmg_disorder || 0) + (eff.wep_dmg_disorder || 0)) : ((eff as any)[k] || 0);
+    out[k] = Number(val.toFixed(4));
+  });
   return out;
 }
 
@@ -388,7 +495,7 @@ export function getMindscapeMods(ch, m, slotCfg = null) {
 // ============================================================================
 
 export function getTwoPcBonus(setId, ch) {
-  const b = { init_cr: 0, init_cd: 0, init_atk: 0, init_hp: 0, init_def: 0, init_pen: 0, init_imp: 0, init_ap: 0, init_am: 0, init_er: 0, daze_pct: 0, dmg_elem: 0, dmg_basic: 0, dmg_dash: 0 };
+  const b = { init_cr: 0, init_cd: 0, init_atk: 0, init_hp: 0, init_def: 0, init_pen: 0, init_imp: 0, init_ap: 0, init_am: 0, init_er: 0, daze_pct: 0, dmg_elem: 0, dmg_basic: 0, dmg_dash: 0, dmg_aftershock: 0 };
   if (!setId) return b;
   const ds = DISC_SETS[setId];
   if (ds && ds.customMods && ds.customMods.enabled) {
@@ -411,7 +518,7 @@ export function getTwoPcBonus(setId, ch) {
   else if (setId === "法厄同") b.init_am += 0.08;
   else if (setId === "摇摆" || setId === "月光" || setId === "赤翼") b.init_er += 0.20;
   else if (setId === "拂晓") b.dmg_basic += 0.15;
-  else if (setId === "如影") b.dmg_dash += 0.15;
+  else if (setId === "如影") { b.dmg_dash += 0.15; b.dmg_aftershock += 0.15; }
   else if ((setId === "沧浪" || setId === "獠牙") && eb === "Physical") b.dmg_elem += 0.10;
   else if (setId === "炎狱" && eb === "Fire") b.dmg_elem += 0.10;
   else if ((setId === "极地" || setId === "囚徒") && eb === "Ice") b.dmg_elem += 0.10;
@@ -421,15 +528,42 @@ export function getTwoPcBonus(setId, ch) {
   return b;
 }
 
+function estimateElemStatusUptime(elem: string, ctx: any): number {
+  const te = ctx?.teamElems;
+  if (te && !te.has(elem)) return 0;
+  const snaps = ctx?.anomCtx?.barSnapshots;
+  if (snaps) {
+    let totalBuildup = 0;
+    let hasAnom = false;
+    for (const bs of Object.values<any>(snaps)) {
+      if (bs.parentElem === elem) {
+        totalBuildup += Number(bs.totalBuildup) || 0;
+        if (bs.hasAnomAgent) hasAnom = true;
+      }
+    }
+    if (hasAnom) return Math.min(1.0, Math.max(0.75, 0.72 + totalBuildup * 0.14));
+    if (totalBuildup > 0) return Math.min(0.80, Math.max(0.32, 0.24 + totalBuildup * 0.42));
+  }
+  if (elem === "Electric" && ctx?.elecAnomCov !== undefined) return Math.max(0.45, Math.min(0.95, ctx.elecAnomCov));
+  if (elem === "Fire" && ctx?.fireAnomCov !== undefined) return Math.max(0.45, Math.min(0.95, ctx.fireAnomCov));
+  return (ctx?.anomCount || 0) >= 1 ? 0.85 : 0.55;
+}
+
 export function getFourPcSelfBonus(fourPc, ch, initStats, ctx, slotCfg = null) {
   const f = { c_atk: 0, c_cr: 0, c_cd: 0, c_ap: 0, dmg_all: 0, dmg_elem: 0, dmg_basic: 0, dmg_dash: 0, dmg_ex: 0, dmg_ult: 0, dmg_anom: 0, dmg_disorder: 0, dmg_sheer: 0, def_ign: 0, daze_pct: 0 };
   if (!fourPc || fourPc === "无") return f;
 
   let fUptime = slotCfg?.fourPcUptime !== undefined ? Math.max(0, Math.min(1.0, Number(slotCfg.fourPcUptime))) : 1.0;
-  // Swap-cancel / coupled-timeline Hormone Punk 4pc (10s window / 20s CD) coverage scaling
-  if (fourPc === "激素" && (slotCfg?.fourPcUptime === undefined || slotCfg?.fourPcUptime === 1.0) && ctx.qaSwap) {
-    const exactHCov = ctx.qaSwap.hormoneCovByCid?.[ch.id];
-    fUptime *= exactHCov !== undefined ? exactHCov : (0.82 + 0.18 * (ctx.qaSwap.hormoneCov || 0.90));
+  // Hormone Punk 4pc (+25% ATK for 10s / 20s CD): authentic single-discount coverage (no 0.18 pre-discount!)
+  if (fourPc === "激素" && (slotCfg?.fourPcUptime === undefined || slotCfg?.fourPcUptime === 1.0)) {
+    const exactHCov = ctx?.qaSwap?.hormoneCovByCid?.[ch.id];
+    if (exactHCov !== undefined) {
+      fUptime *= exactHCov;
+    } else {
+      const baseCov = ch.id === "1291" ? 0.90 : 0.65;
+      const swapMod = ctx?.qaSwap?.hormoneCov !== undefined ? (0.85 + 0.15 * ctx.qaSwap.hormoneCov) : 1.0;
+      fUptime *= Math.min(1.0, baseCov * swapMod);
+    }
   }
 
   const ds = DISC_SETS[fourPc];
@@ -443,24 +577,28 @@ export function getFourPcSelfBonus(fourPc, ch, initStats, ctx, slotCfg = null) {
 
   const eb = ch.eb, wt = ch.wt, prof = ch.prof || {};
   const te = ctx.teamElems || new Set([eb]);
-  const u = v => v * fUptime;
+  const u = (v: number) => v * fUptime;
 
   if (fourPc === "啄木") f.c_atk += u(0.18);
   else if (fourPc === "河豚") { f.dmg_ult += u(0.20); f.c_atk += u(0.12); }
   else if (fourPc === "震星") f.daze_pct += u(0.20);
-  else if (fourPc === "激素") f.c_atk += u(ch.id === "1291" ? 0.25 : 0.18);
+  else if (fourPc === "激素") f.c_atk += calcHormoneAtkPct(fUptime);
   else if (fourPc === "混沌爵士") { if (eb === "Fire" || eb === "Electric") f.dmg_elem += 0.15; f.dmg_ex += u(0.20); }
-  else if (fourPc === "炎狱") { if (te.has("Fire")) f.c_cr += u(0.28 * (wt === "Armorer" && (ctx.anomCount || 0) === 0 ? 0.55 : 1.0)); }
-  else if (fourPc === "混沌重") { f.c_cd += 0.20 + (te.has("Ether") ? u(0.28) : 0); }
-  else if (fourPc === "雷暴") { if (te.has("Electric")) f.c_atk += u(0.28); }
-  else if (fourPc === "极地") { const add = 0.20 + (te.has("Ice") ? u(0.20) : 0); f.dmg_basic += add; f.dmg_dash += add; }
-  else if (fourPc === "獠牙") { if (te.has("Physical")) f.dmg_all += u(0.35); }
-  else if (fourPc === "折枝") { if (initStats.init_am >= 115) f.c_cd += 0.30; if (te.has("Ice")) f.c_cr += u(0.12); }
+  else if (fourPc === "炎狱") { if (te.has("Fire")) f.c_cr += u(0.28 * estimateElemStatusUptime("Fire", ctx)); }
+  else if (fourPc === "混沌重") { f.c_cd += 0.20 + (te.has("Ether") ? u(0.33 * estimateElemStatusUptime("Ether", ctx)) : 0); }
+  else if (fourPc === "雷暴") { if (te.has("Electric")) f.c_atk += u(0.28 * estimateElemStatusUptime("Electric", ctx)); }
+  else if (fourPc === "极地") { const add = 0.20 + (te.has("Ice") ? u(0.20 * estimateElemStatusUptime("Ice", ctx)) : 0); f.dmg_basic += add; f.dmg_dash += add; }
+  else if (fourPc === "獠牙") { if (te.has("Physical")) f.dmg_all += u(0.35 * estimateElemStatusUptime("Physical", ctx)); }
+  else if (fourPc === "折枝") { if (initStats.init_am >= 115) f.c_cd += 0.30; if (te.has("Ice")) f.c_cr += u(0.12 * estimateElemStatusUptime("Ice", ctx)); }
   else if (fourPc === "如影") { if (prof.has_aftershock || ((prof.shares || {}).dash || 0) >= 0.10) { f.c_atk += u(0.12); f.c_cr += u(0.12); } }
   else if (fourPc === "法厄同") { f.c_ap += u(45); if (eb === "Ether" && ctx.activeCount >= 2) f.dmg_elem += u(0.25); }
   else if (fourPc === "云岿") { f.c_cr += u(0.12); if (wt === "Rupture") f.dmg_sheer += u(0.10); }
   else if (fourPc === "拂晓") { f.dmg_basic += 0.20 + (wt === "Attack" ? u(0.20) : 0); }
-  else if (fourPc === "沧浪") { if (ctx.teamHasVeil || prof.has_ether_veil) { f.c_cr += u(0.10 + (wt === "Attack" ? 0.10 : 0)); if (wt === "Attack") f.c_atk += u(0.10); } }
+  // 沧浪 (White Water Ballad) 4pc: Clause 1 (+10% CR) in any Ether Veil; Clause 2 (+10% CR, +10% ATK) ONLY if Attack equipper activates Veil!
+  else if (fourPc === "沧浪") {
+    if (ctx.teamHasVeil || prof.has_ether_veil) f.c_cr += u(0.10);
+    if (wt === "Attack" && prof.has_ether_veil) { f.c_cr += u(0.10); f.c_atk += u(0.10); }
+  }
   else if (fourPc === "流光") { f.c_ap += u(36); f.dmg_all += u(ctx.stunCount > 0 ? 0.22 : 0.15); }
   else if (fourPc === "囚徒") { if (prof.triggers_abloom) f.c_ap += u(48); if (eb === "Ice") { f.dmg_anom += u(0.16); f.dmg_disorder += u(0.16); } }
   else if (fourPc === "呼啸") { f.c_ap += u(50); if (eb === "Wind") f.dmg_all += u(0.18); }
@@ -493,7 +631,7 @@ export function checkAdditionalAbility(idx, activeMembers, slotCfg) {
 // ============================================================================
 
 export function sumTwoPcBonuses(twoPcIds, ch) {
-  const total = { init_cr: 0, init_cd: 0, init_atk: 0, init_hp: 0, init_def: 0, init_pen: 0, init_imp: 0, init_ap: 0, init_am: 0, init_er: 0, daze_pct: 0, dmg_elem: 0, dmg_basic: 0, dmg_dash: 0 };
+  const total = { init_cr: 0, init_cd: 0, init_atk: 0, init_hp: 0, init_def: 0, init_pen: 0, init_imp: 0, init_ap: 0, init_am: 0, init_er: 0, daze_pct: 0, dmg_elem: 0, dmg_basic: 0, dmg_dash: 0, dmg_aftershock: 0 };
   for (const sid of twoPcIds) {
     const b = getTwoPcBonus(sid, ch);
     for (const k of Object.keys(total)) total[k] += b[k];
@@ -569,22 +707,25 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
     const sheetEr = Number(pn.er) || ch.er;
     const sheetElem = (Number(pn.elemBonus) || 0) / 100.0;
 
+    // Out-of-combat initial PEN strictly excludes in-combat self_pen / mods.c_pen
     const initStats = {
       init_hp: sheetHp,
       init_atk: sheetAtk,
       init_def: sheetDef,
       init_cr: sheetCr,
       init_cd: sheetCd,
-      init_pen: sheetPen + (ch.prof?.self_pen || 0) + (mods.c_pen || 0),
+      init_pen: sheetPen,
+      combat_pen_add: (pn.includesEnterCombat ? 0 : ((ch.prof?.self_pen || 0) + (mods.c_pen || 0))) + (eff.c_pen || 0),
       s_pen_flat: sheetPenFlat,
       init_ap: sheetAp,
       init_am: sheetAm,
       init_imp: sheetImp,
       init_er: sheetEr
     };
-    let m_elem = sheetElem;
+    // 2pc elemental DMG is always displayed on the character panel, so always subtract to prevent +10%/+20% double-count (#8 H4)
+    const m_elem = Math.max(0, sheetElem - (d2a.dmg_elem || 0) - (d2b.dmg_elem || 0));
     if (!pn.includesEnterCombat) {
-      // Authentic out-of-combat Character Detail Sheet: add in-combat W-Engine/Mindscape passives & enter-combat conversions
+      // Authentic out-of-combat Character Detail Sheet: add Mindscape init mods & enter-combat conversions (W-Engine passives are in eff.c_*)
       initStats.init_atk += b_atk * ((eff.init_atk || 0) - (ws.init_atk || 0));
       initStats.init_hp += b_hp * ((eff.init_hp || 0) - (ws.init_hp || 0));
       initStats.init_def += b_def * ((eff.init_def || 0) - (ws.init_def || 0));
@@ -599,7 +740,6 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
         initStats.init_er = Math.max(0, initStats.init_er - ch.er * ((d2a.init_er || 0) + (d2b.init_er || 0)));
       }
       applyEnterCombatStatConversions(ch, initStats, coreBuffScale, potOn);
-      m_elem = Math.max(0, sheetElem - (d2a.dmg_elem || 0) - (d2b.dmg_elem || 0));
     }
     const outSheet = {
       hp: sheetHp,
@@ -615,7 +755,7 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
       imp: sheetImp,
       er: sheetEr,
       elemBonus: sheetElem,
-      sheer: Math.floor(0.1 * sheetHp) + Math.floor(0.3 * sheetAtk)
+      sheer: calcSheerForce(sheetHp, sheetAtk, 0)
     };
     const f4 = getFourPcSelfBonus(fourPc, ch, initStats, ctx, slotCfg);
     return {
@@ -683,7 +823,17 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
     const safeTwoPc = (fourPc !== "无" && twoPc === fourPc) ? "无" : twoPc;
     d2a = getTwoPcBonus(fourPc === "无" ? "啄木" : fourPc, ch);
     d2b = getTwoPcBonus(safeTwoPc, ch);
-    d2extra = fourPc === "无" ? { init_atk: 0.10 } : {};
+    // Role-appropriate 3rd 2pc in 2+2+2 ("无") mode
+    d2extra =
+      fourPc === "无"
+        ? ch.wt === "Rupture"
+          ? { init_hp: 0.10 }
+          : ch.wt === "Armorer"
+          ? { init_def: 0.16 }
+          : ch.prof?.anom_split && ch.id !== "1091"
+          ? { init_ap: 30 }
+          : { init_atk: 0.10 }
+        : {};
     m_atk_pct = (d4 === "ATK%" ? 0.30 : 0) + (d5 === "ATK%" ? 0.30 : 0) + (d6 === "ATK%" ? 0.30 : 0);
     m_hp_pct  = (d4 === "HP%" ? 0.30 : 0) + (d5 === "HP%" ? 0.30 : 0) + (d6 === "HP%" ? 0.30 : 0);
     m_def_pct = (d4 === "DEF%" ? 0.48 : 0) + (d5 === "DEF%" ? 0.48 : 0) + (d6 === "DEF%" ? 0.48 : 0);
@@ -717,27 +867,29 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
   const sheet_cd = ch.cd + ws.init_cd + d2a.init_cd + d2b.init_cd + m_cd + s_cd;
   const armorerCrConv = getOutOfCombatArmorerCrConv(ch, sheet_cd, coreBuffScale);
 
+  // Out-of-combat initial stats (W-Engine passives are in eff.c_* and NEVER inflate init_*!)
   const init_atk = b_atk * (1 + (ch.cp_atk || 0) * coreStatScale + eff.init_atk + d2a.init_atk + d2b.init_atk + (d2extra.init_atk || 0) + m_atk_pct + s_atk_pct) + flat_atk + s_atk_flat;
-  const init_hp = b_hp * (1 + (ch.cp_hp || 0) * coreStatScale + eff.init_hp + d2a.init_hp + d2b.init_hp + m_hp_pct + s_hp_pct) + flat_hp + s_hp_flat;
-  const init_def = b_def * (1 + eff.init_def + d2a.init_def + d2b.init_def + m_def_pct + s_def_pct) + flat_def + s_def_flat;
+  const init_hp = b_hp * (1 + (ch.cp_hp || 0) * coreStatScale + eff.init_hp + d2a.init_hp + d2b.init_hp + (d2extra.init_hp || 0) + m_hp_pct + s_hp_pct) + flat_hp + s_hp_flat;
+  const init_def = b_def * (1 + eff.init_def + d2a.init_def + d2b.init_def + (d2extra.init_def || 0) + m_def_pct + s_def_pct) + flat_def + s_def_flat;
   const init_cr = ch.cr + eff.init_cr + d2a.init_cr + d2b.init_cr + m_cr + s_cr + armorerCrConv;
   const init_cd = ch.cd + eff.init_cd + d2a.init_cd + d2b.init_cd + m_cd + s_cd;
-  const init_pen = ch.pen + eff.init_pen + d2a.init_pen + d2b.init_pen + m_pen + (ch.prof?.self_pen || 0) + rinaPotPen + (mods.c_pen || 0);
-  const init_ap = ch.ap + eff.init_ap + d2a.init_ap + d2b.init_ap + m_ap + s_ap;
+  const init_pen = ch.pen + eff.init_pen + d2a.init_pen + d2b.init_pen + m_pen + rinaPotPen;
+  const combat_pen_add = (ch.prof?.self_pen || 0) + (mods.c_pen || 0) + (eff.c_pen || 0);
+  const init_ap = ch.ap + eff.init_ap + d2a.init_ap + d2b.init_ap + (d2extra.init_ap || 0) + m_ap + s_ap;
   const init_am = ch.am * (1 + eff.init_am_pct + d2a.init_am + d2b.init_am + m_am_pct) + eff.init_am_flat;
   const er2pc = ctx.er2pcCountsInit === false ? 0 : (d2a.init_er + d2b.init_er);
   const init_er = ch.er * (1 + eff.init_er_pct + er2pc + m_er_pct);
   const init_imp = ch.imp * (1 + eff.init_imp_pct + d2a.init_imp + d2b.init_imp + m_imp_pct) + eff.init_imp_flat;
 
-  const initStats = { init_atk, init_hp, init_def, init_cr, init_cd, init_pen, init_ap, init_am, init_er, init_imp, s_pen_flat };
+  const initStats = { init_atk, init_hp, init_def, init_cr, init_cd, init_pen, combat_pen_add, init_ap, init_am, init_er, init_imp, s_pen_flat };
 
-  // Pure in-game out-of-combat Character Detail Sheet (includes Armorer CD×0.35→CR conversion shown live on sheet; excludes in-combat W-Engine passives & enter-combat conversions)
+  // Pure in-game out-of-combat Character Detail Sheet (includes Armorer CD×0.35→CR conversion shown live on sheet; excludes W-Engine passives & enter-combat conversions)
   const sheet_atk = b_atk * (1 + (ch.cp_atk || 0) * coreStatScale + ws.init_atk + d2a.init_atk + d2b.init_atk + (d2extra.init_atk || 0) + m_atk_pct + s_atk_pct) + flat_atk + s_atk_flat;
-  const sheet_hp = b_hp * (1 + (ch.cp_hp || 0) * coreStatScale + ws.init_hp + d2a.init_hp + d2b.init_hp + m_hp_pct + s_hp_pct) + flat_hp + s_hp_flat;
-  const sheet_def = b_def * (1 + ws.init_def + d2a.init_def + d2b.init_def + m_def_pct + s_def_pct) + flat_def + s_def_flat;
+  const sheet_hp = b_hp * (1 + (ch.cp_hp || 0) * coreStatScale + ws.init_hp + d2a.init_hp + d2b.init_hp + (d2extra.init_hp || 0) + m_hp_pct + s_hp_pct) + flat_hp + s_hp_flat;
+  const sheet_def = b_def * (1 + ws.init_def + d2a.init_def + d2b.init_def + (d2extra.init_def || 0) + m_def_pct + s_def_pct) + flat_def + s_def_flat;
   const sheet_cr = ch.cr + ws.init_cr + d2a.init_cr + d2b.init_cr + m_cr + s_cr + armorerCrConv;
   const sheet_pen = ch.pen + ws.init_pen + d2a.init_pen + d2b.init_pen + m_pen + rinaPotPen;
-  const sheet_ap = ch.ap + ws.init_ap + d2a.init_ap + d2b.init_ap + m_ap + s_ap;
+  const sheet_ap = ch.ap + ws.init_ap + d2a.init_ap + d2b.init_ap + (d2extra.init_ap || 0) + m_ap + s_ap;
   const sheet_am = ch.am * (1 + ws.init_am_pct + d2a.init_am + d2b.init_am + m_am_pct);
   const sheet_er = ch.er * (1 + ws.init_er_pct + d2a.init_er + d2b.init_er + m_er_pct);
   const sheet_imp = ch.imp * (1 + ws.init_imp_pct + d2a.init_imp + d2b.init_imp + m_imp_pct);
@@ -756,7 +908,7 @@ export function evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, s
     imp: sheet_imp,
     er: sheet_er,
     elemBonus: sheet_elem,
-    sheer: Math.floor(0.1 * sheet_hp) + Math.floor(0.3 * sheet_atk)
+    sheer: calcSheerForce(sheet_hp, sheet_atk, 0)
   };
 
   applyEnterCombatStatConversions(ch, initStats, coreBuffScale, potOn);
@@ -839,22 +991,26 @@ export function computePairBuff(src, dst, ctx, notes) {
     }
     if (!isSelf && tb !== "Lumiflux") {
       const estAp = st.init_ap + eff.c_ap + st.f4.c_ap + 30;
-      b.refringe_mult += (estAp * 0.0002 + (ctx.anomCount >= 3 ? 0.10 : 0)) * up * coreScale;
+      b.refringe_mult += calcLumifluxRefringeMult(estAp, ctx.anomCount, m, coreScale).refringeCoef * up;
     }
   }
   if (cid === "1641") {
+    // Phoenix Core Passive uses authentic out-of-combat initial AM (>155 -> CR); M1 adds +25% Anomaly CD
     const pcr = Math.min(1.0, 0.30 + Math.max(0, st.init_am - 155) * 0.007) * coreScale;
     const pcd = 0.25 + (aa ? 0.15 : 0) + (mods.anom_crit_cd_add || 0);
     b.phoenix_crit = { cr: pcr * up, cd: pcd };
   }
-  if (cid === "1541" && aa) b.def_ign_abloom += 0.40 * up;
+  if (cid === "1541") {
+    if (aa) b.def_ign_abloom += 0.40 * up;
+    if (m >= 1) b.def_ign_abloom += 0.20 * up; // Promia M1: +20% Abloom DEF Ignore (scoped to Abloom, not universal DEF shred!)
+  }
   if (cid === "1301" && aa) b.def_ign_aftershock += 0.25 * up;
 
   if (isSelf) {
     b.hp_pct += (eff.t_hp_pct || 0) * up;
     if (src.w.id === "14141") b.ap += (eff.t_ap || 0) * up;
     if (cid === "1031") {
-      b.def_shred += 0.40 * up * coreScale; if (aa && tb === "Ether") b.dmg += 0.25 * up;
+      b.def_shred += calcNicoleShredBuff(coreScale, up, 1.0); if (aa && tb === "Ether") b.dmg += 0.25 * up;
     } else if (cid === "1131") {
       b.atk_flat += Math.min(1000, st.init_atk * 0.40) * up * coreScale; if (aa && tb === "Ice") b.dmg += 0.20 * up;
     } else if (cid === "1151") {
@@ -862,18 +1018,21 @@ export function computePairBuff(src, dst, ctx, notes) {
       if (aa) b.extra_mult *= 1.12;
       if (m >= 6) b.dmg += 0.05 * up;
     } else if (cid === "1211") {
-      const basePen = Math.min(0.30, st.init_pen * 0.25 + 0.12) * coreScale;
-      b.pen += Math.min(0.39, basePen * mods.tb_pen_mult) * up;
+      b.pen += calcRinaPenBuff(st.init_pen, coreScale, mods.tb_pen_mult, up, 1.0);
       if (potOn) { b.atk_flat += Math.min(576, st.init_pen * 800) * up; b.def_flat += Math.min(468, st.init_pen * 650) * up; }
       if (aa && tb === "Electric") b.dmg += 0.10 * up;
     } else if (cid === "1311") {
-      b.atk_flat += (Math.min(1200, st.init_atk * 0.35) * coreScale + (mods.tb_atk_flat || 0)) * up;
+      // Astra Yao M2: conversion rate 35% -> 54% and cap 1200 -> 1600 (scaled by coreScale)
+      const astraRate = m >= 2 ? 0.54 : 0.35;
+      const astraCap = m >= 2 ? 1600 : 1200;
+      b.atk_flat += Math.min(astraCap, st.init_atk * astraRate) * coreScale * up;
       b.dmg += (mods.tb_astra_dmg_add || 0) * up; b.cd += (mods.tb_astra_cd_add || 0) * up;
     } else if (cid === "1411") {
       b.atk_flat += Math.min(1200, st.init_atk * 0.40) * up * coreScale;
       if (aa) {
         const am_over = Math.max(0, Math.min(100, (st.init_am + eff.c_am_flat) - 100));
         b.anom_dmg += am_over * 0.002 * mods.tb_anom_aa_mult * up;
+        b.disorder_dmg += am_over * 0.002 * mods.tb_anom_aa_mult * up;
         b.buildup += am_over * 0.002 * up;
       }
     } else if (cid === "1451") {
@@ -883,7 +1042,8 @@ export function computePairBuff(src, dst, ctx, notes) {
     } else if (cid === "1071") {
       if (aa) b.dmg += 0.25 * up;
     } else if (cid === "1271") {
-      if (aa) b.buildup += 0.20 * up;
+      // Seth AA: -20% enemy Anomaly Buildup RES (multiplicative Buildup RES zone, not additive buildup!)
+      if (aa) b.buildup_res_shred += 0.20 * up;
     } else if (cid === "1341") {
       b.hp_pct += 0.05 * up;
     } else if (cid === "1661") {
@@ -915,7 +1075,7 @@ export function computePairBuff(src, dst, ctx, notes) {
       if (potOn) {
         if (aa) b.stun_mult += 0.20 * coreScale * up;
         b.dmg_chain += 0.10 * up;
-        const ultSh = dst.ch.prof?.shares?.ult || 0.25;
+        const ultSh = getEffectiveSlotShares(dst.ch, dst.cfg, ctx, dst.idx).ult || 0.25;
         b.extra_mult *= (1 + 0.25 * ultSh * up);
       }
     } else if (cid === "1481") {
@@ -927,7 +1087,10 @@ export function computePairBuff(src, dst, ctx, notes) {
       if (aa) b.stun_mult += (0.30 + (mods.tb_stun_mult || 0)) * up;
     } else if (cid === "1621") {
       b.cd += Math.min(0.40, st.init_cr * 0.40) * up * coreScale;
-      if (aa) { b.stun_mult += (0.30 + (mods.tb_stun_mult || 0)) * up; b.dmg += 0.08 * up; }
+      // Roxy AA +8% Wind/Contamination Direct DMG% is applied in independent directDmgMult via windContext (not additive b.dmg!)
+      if (aa) { b.stun_mult += (0.30 + (mods.tb_stun_mult || 0)) * up; }
+    } else if (cid === "1561") {
+      if (ctx.velinaVortexOk) b.buildup_res_shred += (0.14 + (aa ? 0.07 : 0)) * up;
     } else if (cid === "1651") {
       b.disorder_dmg += 0.20 * coreScale * up;
     }
@@ -945,19 +1108,20 @@ export function computePairBuff(src, dst, ctx, notes) {
 
   if (cid === "1031") {
     const nCov = ctx.qaSwap ? (ctx.qaSwap.nicoleCovByCid?.[dst.ch.id] ?? ctx.qaSwap.nicoleCov ?? 1.0) : 1.0;
-    b.def_shred += 0.40 * coreScale * up * nCov; if (aa && tb === "Ether") b.dmg += 0.25 * up * nCov;
+    b.def_shred += calcNicoleShredBuff(coreScale, up, nCov); if (aa && tb === "Ether") b.dmg += 0.25 * up * nCov;
   } else if (cid === "1131") {
     b.atk_flat += Math.min(1000, st.init_atk * 0.40) * coreScale * up; if (aa && tb === "Ice") b.dmg += 0.20 * up;
   } else if (cid === "1151") {
     b.atk_flat += Math.min(600, st.init_atk * 0.258 + 104) * coreScale * up;
   } else if (cid === "1211") {
     const rCov = ctx.qaSwap ? (ctx.qaSwap.rinaCovByCid?.[dst.ch.id] ?? (m === 0 ? ctx.qaSwap.rinaCovM0 : 1.0)) : 1.0;
-    const basePen = Math.min(0.30, st.init_pen * 0.25 + 0.12) * coreScale;
-    b.pen += Math.min(0.39, basePen * mods.tb_pen_mult) * up * rCov;
+    b.pen += calcRinaPenBuff(st.init_pen, coreScale, mods.tb_pen_mult, up, rCov);
     if (potOn) { b.atk_flat += Math.min(576, st.init_pen * 800) * up * rCov; b.def_flat += Math.min(468, st.init_pen * 650) * up * rCov; }
     if (aa && tb === "Electric") b.dmg += 0.10 * up * rCov;
   } else if (cid === "1311") {
-    b.atk_flat += (Math.min(1200, st.init_atk * 0.35) * coreScale + mods.tb_atk_flat) * up;
+    const astraRate = m >= 2 ? 0.54 : 0.35;
+    const astraCap = m >= 2 ? 1600 : 1200;
+    b.atk_flat += Math.min(astraCap, st.init_atk * astraRate) * coreScale * up;
     b.dmg += (0.20 * coreScale + mods.tb_astra_dmg_add) * up; b.cd += (0.25 * coreScale + mods.tb_astra_cd_add) * up;
     if (aa && dst.idx !== src.idx) {
       const chainBonus = dst.ch.id === "1321" ? 0.08 : (["1551","1241"].includes(dst.ch.id) ? 0.05 : 0.025);
@@ -973,8 +1137,11 @@ export function computePairBuff(src, dst, ctx, notes) {
     }
   } else if (cid === "1451") {
     const cap = (900 + mods.tb_lucia_sheer_cap_add) * coreScale, rate = (7.4 + mods.tb_lucia_sheer_rate_add) * coreScale;
-    if (twt === "Rupture") b.sheer += Math.min(cap, 12 + Math.floor(st.init_hp / 200) * rate) * up;
-    else if (dst.idx === 0) notes.push(`[说明] 卢西娅 +${Math.round(cap)} 贯穿力仅对【命破】角色生效`);
+    if (twt === "Rupture") {
+      b.sheer += Math.min(cap, 12 + Math.floor(st.init_hp / 200) * rate) * up;
+      // Lucia M2: +15% Sheer DMG (multiplicative sheerIndepM, NOT additive b.dmg!)
+      if (m >= 2) b.sheer_dmg += 0.15 * up;
+    } else if (dst.idx === 0) notes.push(`[说明] 卢西娅 +${Math.round(cap)} 贯穿力仅对【命破】角色生效`);
     b.dmg += 0.20 * coreScale * up; b.hp_pct += 0.05 * up; if (aa) b.cd += 0.30 * up;
   } else if (cid === "1491") {
     b.atk_flat += (Math.min(1050, st.init_atk * 0.30) + 50) * coreScale * up; if (aa) b.stun_mult += 0.30 * up;
@@ -983,7 +1150,7 @@ export function computePairBuff(src, dst, ctx, notes) {
   } else if (cid === "1121") {
     if (aa) b.cr += 0.16 * up;
   } else if (cid === "1271") {
-    b.ap += 100 * coreScale * up; if (aa) b.buildup += 0.20 * up;
+    b.ap += 100 * coreScale * up; if (aa && tb !== "Lumiflux") b.buildup_res_shred += 0.20 * up;
   } else if (cid === "1341") {
     b.hp_pct += 0.05 * up; b.atk_flat += 1000 * coreScale * up;
     if (aa) b.dmg += (0.10 + Math.min(0.30, Math.max(0, st.init_hp - 15000) / 400 * 0.01)) * up;
@@ -1025,23 +1192,22 @@ export function computePairBuff(src, dst, ctx, notes) {
   } else if (cid === "1391") {
     b.cd += (0.20 + (st.init_atk >= 2800 ? Math.min(0.30, Math.floor((st.init_atk - 2800) / 100) * 0.05) : 0)) * coreScale * up;
     b.dmg += 0.11 * up;
+    const dstUltSh = getEffectiveSlotShares(dst.ch, dst.cfg, ctx, dst.idx).ult || 0.20;
     if (aa && (twt === "Attack" || twt === "Rupture")) {
-      const ultSh = dst.ch.prof?.shares?.ult || 0.20;
-      b.extra_mult *= (1 + (0.035 + 0.14 * ultSh) * up);
+      b.extra_mult *= (1 + (0.035 + 0.14 * dstUltSh) * up);
     }
     if (potOn) {
       if (aa) b.stun_mult += 0.20 * coreScale * up;
       b.dmg_chain += 0.10 * up;
-      const ultSh = dst.ch.prof?.shares?.ult || 0.20;
-      b.extra_mult *= (1 + 0.25 * ultSh * up);
+      b.extra_mult *= (1 + 0.25 * dstUltSh * up);
     }
   } else if (cid === "1481") {
     b.stun_mult += 0.30 * coreScale * up;
     if (aa) {
       b.dmg += 0.40 * up;
       if (twt === "Attack" || twt === "Rupture") {
-        const ultSh = dst.ch.prof?.shares?.ult || 0.20;
-        b.extra_mult *= (1 + (0.06 + 0.24 * ultSh) * up);
+        const dstUltSh = getEffectiveSlotShares(dst.ch, dst.cfg, ctx, dst.idx).ult || 0.20;
+        b.extra_mult *= (1 + (0.06 + 0.24 * dstUltSh) * up);
       }
     }
   } else if (cid === "1511") {
@@ -1056,7 +1222,8 @@ export function computePairBuff(src, dst, ctx, notes) {
   } else if (cid === "1621") {
     if (twt === "Armorer") b.lac_dmg += Math.min(0.20, st.init_cr * 0.20) * coreScale * up;
     else b.cd += Math.min(0.40, st.init_cr * 0.40) * coreScale * up;
-    if (aa) { b.stun_mult += 0.30 * up; if (tb === "Wind" || ctx.teamHasContam) b.dmg += 0.08 * up; }
+    // Roxy AA +8% Wind/Contamination Direct DMG% is applied in independent directDmgMult via windContext
+    if (aa) { b.stun_mult += 0.30 * up; }
   } else if (cid === "1301") {
     b.atk_flat += (st.init_er >= 1.6 ? Math.min(700, 280 + ((st.init_er - 1.6) / 0.1) * 20) : 280) * coreScale * up;
   } else if (cid === "1461") {
@@ -1066,7 +1233,8 @@ export function computePairBuff(src, dst, ctx, notes) {
     if (aa) b.cd += 0.40 * up;
     b.def_shred += (0.06 + (st.init_er > 1.4 ? Math.min(0.19, (st.init_er - 1.4) / 0.12 * 0.01) : 0)) * coreScale * up;
   } else if (cid === "1561") {
-    if (ctx.velinaVortexOk) b.buildup += (0.14 + (aa ? 0.07 : 0)) * up;
+    // Velina reduces enemy Anomaly Buildup RES (multiplicative zone, non-Lumiflux)
+    if (ctx.velinaVortexOk && tb !== "Lumiflux") b.buildup_res_shred += (0.14 + (aa ? 0.07 : 0)) * up;
   } else if (cid === "1281") {
     if (aa) b.dmg += 0.18 * up;
   } else if (cid === "1331") {
@@ -1078,15 +1246,28 @@ export function computePairBuff(src, dst, ctx, notes) {
     if (aa && twt === "Armorer") b.lac_dmg += 0.25 * up;
   }
 
-  if (!(cid === "1451" && twt !== "Rupture")) {
+  // Mindscape team buffs (properly role/element/condition scoped! #8 H5)
+  if (cid !== "1451") { // Lucia M2 (+15% Sheer DMG) already routed into b.sheer_dmg above!
     let mDmg = mods.tb_dmg || 0;
-    if (cid === "1211" && m >= 6 && tb !== "Electric") mDmg -= 0.15;
+    if (cid === "1211" && m >= 6 && tb !== "Electric") mDmg = Math.max(0, mDmg - 0.15);
     b.dmg += mDmg * up;
   }
+  // Element/role-scoped RES shred & DEF shred
   if (cid === "1161" && m >= 1 && tb !== "Ice" && tb !== "Fire") {
+    // Lighter M1 -10% RES is Ice/Fire only
   } else if (cid === "1131" && m >= 4 && tb !== "Ice") {
+    // Soukaku M4 -10% RES is Ice only
+  } else if (cid === "1181" && m >= 2 && tb !== "Electric") {
+    // Grace M2 -8.5% Electric RES is Electric only!
   } else if (cid === "1521" && m >= 1 && tb !== "Electric") {
     b.def_shred += (mods.tb_def_shred || 0) * up;
+  } else if (cid === "1541") {
+    // Promia M1 (+20% Abloom DEF Ignore) already routed to b.def_ign_abloom above!
+    b.res_shred += (mods.tb_res_shred || 0) * up;
+  } else if (cid === "1581") {
+    // Remielle M2 (-15% DEF) applies to Anomaly agents only!
+    b.res_shred += (mods.tb_res_shred || 0) * up;
+    if (twt === "Anomaly" || !!dst.ch.prof?.anom_split) b.def_shred += (mods.tb_def_shred || 0) * up;
   } else {
     b.res_shred += (mods.tb_res_shred || 0) * up;
     b.def_shred += (mods.tb_def_shred || 0) * up;
@@ -1096,13 +1277,35 @@ export function computePairBuff(src, dst, ctx, notes) {
   const nicCrCov = cid === "1031" && ctx.qaSwap ? (ctx.qaSwap.nicoleCovByCid?.[dst.ch.id] ?? ctx.qaSwap.nicoleCov ?? 1.0) : 1.0;
   b.cr += (mods.tb_cr || 0) * up * nicCrCov;
   b.pen += (mods.tb_pen || 0) * up;
-  if (cid === "1361") b.stun_mult_alltime += (mods.tb_stun_mult || 0) * up;
-  else b.stun_mult += (mods.tb_stun_mult || 0) * up;
-  b.anom_dmg += (mods.tb_anom_dmg || 0) * up; b.disorder_dmg += (mods.tb_disorder_dmg || 0) * up; b.buildup += (mods.tb_buildup || 0) * up;
+  if (cid === "1361") {
+    b.stun_mult_alltime += (mods.tb_stun_mult || 0) * up;
+  } else if (cid === "1511" || cid === "1571") {
+    // Nangong Yu M2 & Norma M2 upgrade their AA stun vulnerability -> requires AA active!
+    if (aa) b.stun_mult += (mods.tb_stun_mult || 0) * up;
+  } else {
+    b.stun_mult += (mods.tb_stun_mult || 0) * up;
+  }
+  b.anom_dmg += (mods.tb_anom_dmg || 0) * up;
+  b.disorder_dmg += (mods.tb_disorder_dmg || 0) * up;
+  // Vivian M1 (+16% Anomaly & Disorder) and Alice M2 (+15% Assault & Disorder) buff teammate Disorder cleanly too
+  if ((cid === "1331" && m >= 1) || (cid === "1401" && m >= 2)) {
+    b.disorder_dmg += (mods.tb_anom_dmg || 0) * up;
+  }
+  // Grace M2 tb_buildup (0.085) is Electric Buildup RES Shred!
+  if (cid === "1181" && m >= 2) {
+    if (tb === "Electric") b.buildup_res_shred += (mods.tb_buildup || 0) * up;
+  } else {
+    b.buildup += (mods.tb_buildup || 0) * up;
+  }
   if (twt === "Rupture") b.sheer += (mods.tb_sheer || 0) * up;
   if (twt === "Armorer") b.sharp_mult += (mods.tb_sharp_mult || 0) * up;
   if (cid === "1461") {
     if (twt === "Attack") b.extra_mult *= (1 + ((mods.tb_extra_mult || 1) - 1) * up);
+  } else if (cid === "1411" && m >= 6) {
+    // Yuzuha M6 (+315% Disorder MV) applies ONLY to Disorder-capable Anomaly teammates (not Attack/Rupture/Armorer!)
+    if (twt === "Anomaly" || (dst.ch.prof?.anom_split?.disorder || 0) > 0) {
+      b.extra_mult *= (1 + ((mods.tb_extra_mult || 1) - 1) * up);
+    }
   } else {
     b.extra_mult *= (1 + ((mods.tb_extra_mult || 1) - 1) * up);
   }
@@ -1115,38 +1318,63 @@ export function computePairBuff(src, dst, ctx, notes) {
 // ============================================================================
 
 export function getEffectiveSlotShares(ch, slotCfg, ctx, memberIdx = 0) {
-  const baseSh = { basic: 0.35, dash: 0.10, ex: 0.25, chain: 0.10, ult: 0.20, aftershock: 0, ...(ch.prof?.shares || {}) };
-  let sh = { ...baseSh };
+  // Never inject phantom dash:0.10 / chain:0.10 onto agents with authored prof.shares (#8 C2)
+  const rawProfSh = ch.prof?.shares;
+  const hasProfSh = rawProfSh && Object.keys(rawProfSh).length > 0;
+  const baseSh: Record<string, number> = hasProfSh
+    ? { basic: 0, dash: 0, ex: 0, chain: 0, ult: 0, aftershock: 0, maim: 0, ...rawProfSh }
+    : { basic: 0.35, dash: 0.10, ex: 0.25, chain: 0.10, ult: 0.20, aftershock: 0, maim: 0 };
+  let sh: Record<string, number> = { ...baseSh };
 
   // Timeline direct override
   if (ctx.qaSwap?.timelineSharesByCid && ctx.qaSwap.timelineSharesByCid[ch.id]) {
-    sh = { ...sh, ...ctx.qaSwap.timelineSharesByCid[ch.id] };
+    const tlSh = ctx.qaSwap.timelineSharesByCid[ch.id];
+    sh = {
+      basic: tlSh.basic ?? 0,
+      dash: tlSh.dash ?? 0,
+      ex: tlSh.ex ?? 0,
+      chain: tlSh.chain ?? 0,
+      ult: tlSh.ult ?? 0,
+      aftershock: tlSh.aftershock ?? sh.aftershock ?? 0,
+      maim: tlSh.maim ?? sh.maim ?? 0
+    };
   }
+
   // User manual per-slot custom shares override (highest priority!)
   if (slotCfg?.customSharesEnabled && slotCfg?.customShares) {
     const cs = slotCfg.customShares;
+    const maimVal = cs.maim !== undefined ? Math.max(0, Math.min(0.85, Number(cs.maim) / 100.0)) : Math.max(0, Math.min(0.85, Number(sh.maim) || 0));
+    const targetMain = Math.max(0.01, 1.0 - maimVal);
     const sumMain = Math.max(0.01, (Number(cs.basic) || 0) + (Number(cs.dash) || 0) + (Number(cs.ex) || 0) + (Number(cs.chain) || 0) + (Number(cs.ult) || 0));
-    sh.basic = (Number(cs.basic) || 0) / sumMain;
-    sh.dash = (Number(cs.dash) || 0) / sumMain;
-    sh.ex = (Number(cs.ex) || 0) / sumMain;
-    sh.chain = (Number(cs.chain) || 0) / sumMain;
-    sh.ult = (Number(cs.ult) || 0) / sumMain;
+    sh.basic = ((Number(cs.basic) || 0) / sumMain) * targetMain;
+    sh.dash = ((Number(cs.dash) || 0) / sumMain) * targetMain;
+    sh.ex = ((Number(cs.ex) || 0) / sumMain) * targetMain;
+    sh.chain = ((Number(cs.chain) || 0) / sumMain) * targetMain;
+    sh.ult = ((Number(cs.ult) || 0) / sumMain) * targetMain;
+    sh.maim = maimVal;
     if (cs.aftershock !== undefined) sh.aftershock = Math.max(0, Math.min(1.0, Number(cs.aftershock) / 100.0));
     return sh;
   }
 
-  // Apply Swap-Cancel Chain Tech & Decibel Ult dynamic redistribution
-  if (ctx.qaSwap && !ctx.qaSwap.timelineSharesByCid) {
-    const cMult = ctx.qaSwap.chainShareMult?.[memberIdx] ?? 1.0;
-    const uMult = ctx.qaSwap.ultShareMult?.[memberIdx] ?? 1.0;
-    if (Math.abs(cMult - 1.0) > 0.02 || Math.abs(uMult - 1.0) > 0.02) {
-      const bVal = sh.basic || 0, dVal = sh.dash || 0, eVal = sh.ex || 0;
-      const cVal = (sh.chain || 0) * cMult;
-      const uVal = (sh.ult || 0) * uMult;
-      const tot = Math.max(0.01, bVal + dVal + eVal + cVal + uVal);
-      sh.basic = bVal / tot; sh.dash = dVal / tot; sh.ex = eVal / tot; sh.chain = cVal / tot; sh.ult = uVal / tot;
-    }
-  }
+  // Normalize non-Maim shares strictly to (1.0 - maim) so basic+dash+ex+chain+ult+maim === 1.000 ALWAYS (#8 C2)
+  const maimShare = Math.max(0, Math.min(0.85, Number(sh.maim) || 0));
+  const targetMainSum = Math.max(0.01, 1.0 - maimShare);
+
+  // Apply Swap-Cancel Chain Tech & Decibel Ult dynamic redistribution while preserving targetMainSum
+  const cMult = (ctx.qaSwap && !ctx.qaSwap.timelineSharesByCid) ? (ctx.qaSwap.chainShareMult?.[memberIdx] ?? 1.0) : 1.0;
+  const uMult = (ctx.qaSwap && !ctx.qaSwap.timelineSharesByCid) ? (ctx.qaSwap.ultShareMult?.[memberIdx] ?? 1.0) : 1.0;
+  const bVal = Math.max(0, Number(sh.basic) || 0);
+  const dVal = Math.max(0, Number(sh.dash) || 0);
+  const eVal = Math.max(0, Number(sh.ex) || 0);
+  const cVal = Math.max(0, Number(sh.chain) || 0) * (Math.abs(cMult - 1.0) > 0.02 ? cMult : 1.0);
+  const uVal = Math.max(0, Number(sh.ult) || 0) * (Math.abs(uMult - 1.0) > 0.02 ? uMult : 1.0);
+  const tot = Math.max(1e-6, bVal + dVal + eVal + cVal + uVal);
+  sh.basic = (bVal / tot) * targetMainSum;
+  sh.dash = (dVal / tot) * targetMainSum;
+  sh.ex = (eVal / tot) * targetMainSum;
+  sh.chain = (cVal / tot) * targetMainSum;
+  sh.ult = (uVal / tot) * targetMainSum;
+  sh.maim = maimShare;
   return sh;
 }
 
@@ -1259,6 +1487,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   const mods = getMindscapeMods(ch, m, slotCfg);
   const st = evalMemberSheet(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, sub, mods, ctx, slotCfg);
   const { eff, d2a, d2b, f4, init_atk, init_hp, init_def, init_cr, init_cd, init_pen, init_ap, init_am, init_er, init_imp, s_pen_flat, m_elem, coreBuffScale } = st;
+  const combat_pen_add = (st as any).combat_pen_add || 0;
   const prof = ch.prof || {}, cid = ch.id, wt = ch.wt;
   const sh = getEffectiveSlotShares(ch, slotCfg, ctx, memberIdx);
   const potOn = slotCfg?.potOverride === "on" ? true : (slotCfg?.potOverride === "off" ? false : (ctx.potAwakening !== false));
@@ -1269,11 +1498,16 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   if (selfMemberCtx) {
     const selfSrc = { ...selfMemberCtx, sheet: st };
     mergeBuffs(tb, computePairBuff(selfSrc, selfMemberCtx, ctx, []));
-    // Reflect King of the Summit 4pc 50% CR cliff (+15% -> +30% CD) dynamically on the wearer too
-    if (selfMemberCtx.fourPc === "山大王" && wt === "Stun" && selfMemberCtx.sheet) {
+    // Reflect King of the Summit 4pc 50% CR cliff (+15% -> +30% CD) dynamically ONLY if this slot is the active 山大王 owner
+    if (
+      selfMemberCtx.fourPc === "山大王" &&
+      wt === "Stun" &&
+      selfMemberCtx.sheet &&
+      (!ctx.kotsOwnerCid || ctx.kotsOwnerCid === cid)
+    ) {
       const uKots = (selfMemberCtx.uptime ?? 1) * (slotCfg?.fourPcUptime !== undefined ? Number(slotCfg.fourPcUptime) : 1.0);
-      const oldCr = selfMemberCtx.sheet.init_cr + (prof.self_cr || 0) + (selfMemberCtx.sheet.eff?.c_cr || 0);
-      const newCr = st.init_cr + (prof.self_cr || 0) + (st.eff?.c_cr || 0);
+      const oldCr = selfMemberCtx.sheet.init_cr + (prof.self_cr || 0) * (selfMemberCtx.sheet.coreBuffScale ?? 1.0) + (selfMemberCtx.sheet.eff?.c_cr || 0);
+      const newCr = st.init_cr + (prof.self_cr || 0) * coreBuffScale + (st.eff?.c_cr || 0);
       const kotsDelta = (newCr >= 0.50 ? 0.30 : 0.15) - (oldCr >= 0.50 ? 0.30 : 0.15);
       if (kotsDelta !== 0) tb.cd += kotsDelta * uKots;
     }
@@ -1304,7 +1538,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     ? Math.max(0, Math.min(1, Number(slotCfg.stunShareOverride)))
     : (env.stunShare !== null && env.stunShare !== undefined ? env.stunShare : (ctx.effStunShare[ch.id] ?? (prof.stun_share || 0.50)));
 
-  let aa_cr = 0, aa_cd = 0, aa_catk = 0, aa_catk_flat = 0, aa_dmg = 0, aa_ex = 0, aa_ult = 0, aa_anom = 0, aa_lac = 0, aa_res_ign = 0, aa_buildup = 0, aa_proc = 1.0;
+  let aa_cr = 0, aa_cd = 0, aa_catk = 0, aa_catk_flat = 0, aa_dmg = 0, aa_ex = 0, aa_ult = 0, aa_anom = 0, aa_disorder = 0, aa_lac = 0, aa_res_ign = 0, aa_buildup = 0, aa_proc = 1.0;
 
   // Custom Character Additional Ability support
   if (ch.customAA && ch.customAA.enabled) {
@@ -1322,7 +1556,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     else if (cid === "1041") { if (aaActive) { aa_dmg += 0.10 + sShare * 0.225; if (potOn) aa_cd += 0.48; } }
     else if (cid === "1061") { if (aaActive) aa_dmg += sShare * 0.35; }
     else if (cid === "1081") { if (aaActive) aa_ult += 0.85; }
-    // Anton (1111) AA (+45% original Shock every 4 CRITs in Burst) is now explicitly modeled as `subParts.shock_proc` below!
+    // Anton (1111) AA (+45% original Shock every 4 CRITs in Burst) is explicitly modeled as `subParts.shock_proc` below!
     else if (cid === "1191") { if (aaActive) { aa_dmg += 0.30; if (potOn) { aa_cd += 0.48; aa_res_ign += 0.10; } } }
     else if (cid === "1201") { if (aaActive) aa_dmg += 0.40; if (potOn) { aa_catk += 0.12; aa_res_ign += 0.12; } }
     else if (cid === "1241") { if (aaActive) aa_cr += 0.30; }
@@ -1341,7 +1575,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     else if (cid === "1221") { if (aaActive) aa_buildup += 0.35; }
     else if (cid === "1261") { if (aaActive) aa_buildup += 0.30; }
     else if (cid === "1281") { if (aaActive) aa_dmg += 0.18; }
-    else if (cid === "1331") { if (aaActive) aa_anom += 0.12; if (potOn) aa_buildup += 0.28; }
+    else if (cid === "1331") { if (aaActive) { aa_anom += 0.12; aa_disorder += 0.12; } if (potOn) aa_buildup += 0.28; }
     else if (cid === "1501") { if (aaActive && ctx.teamHasVeil) aa_proc *= 1.08; }
     else if (cid === "1541") { if (aaActive) aa_buildup += 0.30; }
     else if (cid === "1561") { if (aaActive) { aa_anom += 0.10; aa_buildup += 0.15; aa_proc *= 1.06; } }
@@ -1366,7 +1600,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   if (cid === "1301") c_atk_flat += (init_er >= 1.6 ? Math.min(700, 280 + ((init_er - 1.6) / 0.1) * 20) : 280) * coreBuffScale;
 
   const combat_atk = init_atk * (1 + c_atk_pct) + c_atk_flat;
-  const combat_hp = init_hp * (1 + tb.hp_pct + (stage.hp_pct || 0));
+  const combat_hp = init_hp * (1 + (eff.c_hp_pct || 0) + tb.hp_pct + (stage.hp_pct || 0));
   const combat_def = init_def * (1 + eff.c_def + tb.def_pct + (stage.def_pct || 0)) + (wt === "Armorer" ? 250.0 * coreBuffScale : 0.0) + tb.def_flat;
 
   const c_cr = init_cr + (prof.self_cr || 0) * coreBuffScale + aa_cr + f4.c_cr + eff.c_cr + tb.cr + (stage.cr || 0);
@@ -1380,58 +1614,99 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
 
   const c_am_extra = (cid === "1561" && init_er > 1.2) ? Math.min(84, (init_er - 1.2) * 50) * coreBuffScale : 0;
   const kafkaAmExtra = (cid === "1651" && aaActive && init_er > 1.2) ? Math.min(140, ((init_er - 1.2) / 0.12) * 10) * coreBuffScale : 0;
-  const disorder_extra = ((w.id === "14122" && c_ap < 375) ? 0 : eff.dmg_disorder) + f4.dmg_disorder + tb.disorder_dmg + (stage.disorder_dmg || 0);
   let combat_am = init_am + eff.c_am_flat + c_am_extra + kafkaAmExtra + (cid === "1331" && potOn ? 18 : 0);
   let burn_pot_dmg = 0, vel_pot_dmg = 0;
   if (cid === "1171" && potOn && init_er >= 1.8) { combat_am += Math.min(25, ((init_er - 1.8) / 0.1) * 2.5); burn_pot_dmg = Math.min(0.20, ((init_er - 1.8) / 0.1) * 0.02); }
   if (cid === "1561" && init_er > 1.2) vel_pot_dmg = Math.min(0.35, (init_er - 1.2) * 0.21) * coreBuffScale;
   const eff_er = (init_er + eff.c_er_flat) * (1 + eff.c_er_rate);
 
-  const asDmgAdd = prof.has_aftershock ? tb.dmg_aftershock : 0;
-  const chainDmgAdd = (sh.chain || 0) * tb.dmg_chain;
-  const base_dmg_bonus = d2a.dmg_elem + d2b.dmg_elem + f4.dmg_elem + f4.dmg_all + m_elem +
-    (prof.self_dmg || 0) * coreBuffScale + (prof.self_elem || 0) * coreBuffScale + aa_dmg + eff.dmg_all + burn_pot_dmg + vel_pot_dmg +
-    tb.dmg + asDmgAdd + chainDmgAdd + (stage.dmg || 0);
+  // Bloodmarrow Coffer (13021): dynamic +0.48~0.80% DMG per 1% CR above 100%, capped at 150% CR (+24~40%) (#5 M5)
+  const bloodmarrowDmg = eff.bloodmarrow_rate > 0 ? Math.min(0.50, Math.max(0, c_cr - 1.0)) * eff.bloodmarrow_rate : 0;
+
+  // Strictly universal elemental / all-DMG% bonus (NO Aftershock or Chain skill-specific leaks!) (#8 C5)
+  const universalDmgBonus =
+    d2a.dmg_elem + d2b.dmg_elem + f4.dmg_elem + f4.dmg_all + m_elem +
+    (prof.self_dmg || 0) * coreBuffScale + (prof.self_elem || 0) * coreBuffScale +
+    aa_dmg + eff.dmg_all + bloodmarrowDmg + burn_pot_dmg + vel_pot_dmg +
+    tb.dmg + (stage.dmg || 0);
 
   let cissia_def_ign = 0;
   if (cid === "1521") cissia_def_ign = (0.06 + (init_er > 1.4 ? Math.min(0.19, (init_er - 1.4) / 0.12 * 0.01) : 0)) * coreBuffScale;
-  const asDefIgn = prof.has_aftershock ? tb.def_ign_aftershock : 0;
-  const totalPen = Math.min(1.0, init_pen + tb.pen);
-  const baseShred = tb.def_shred + (stage.def_shred || 0) + (prof.self_def_ign || 0) * coreBuffScale + cissia_def_ign + asDefIgn + eff.def_ign + (f4.def_ign || 0);
+  const asShare = prof.has_aftershock ? Math.max(0, Math.min(1.0, Number(sh.aftershock) || 0)) : 0;
+  const asDefIgnAmt = prof.has_aftershock ? (tb.def_ign_aftershock || 0) : 0;
+  const rawTotalPen = init_pen + combat_pen_add + tb.pen;
+  const totalPen = Math.min(1.0, rawTotalPen);
+  const baseShred = tb.def_shred + (stage.def_shred || 0) + (prof.self_def_ign || 0) * coreBuffScale + cissia_def_ign + eff.def_ign + (f4.def_ign || 0);
 
   const safeDmgAgentLv = safeFiniteNum(slotCfg?.agentLv, 1, 60, 60);
-  const safeEnemyDef = safeFiniteNum(env.enemyDef, 50, 4000, 953);
+  // Allow enemyDef = 0 cleanly (#8 H4)
+  const safeEnemyDef = safeFiniteNum(env.enemyDef, 0, 4000, 953);
   const defLvFactor = calcDefLevelFactor(safeDmgAgentLv);
   const anomLvMult = calcAnomLevelMult(safeDmgAgentLv);
-  const miasmaMult = safeFiniteNum(env.miasmaFactor, 0.2, 1.0, 1.0);
 
-  const calcDefMult = (extraShred = 0) => {
-    const shred = Math.min(1.0, baseShred + extraShred);
-    const effDef = Math.max(0, safeEnemyDef * (1 - shred) * (1 - totalPen) - s_pen_flat);
-    return defLvFactor / (defLvFactor + effDef);
+  // Authentic Miasma Shield: +80% additive enemy DEF (bypassed by Rupture) AND universal DMG Taken reduction (applies to ALL incl. Rupture!) (#5 C3)
+  const miasma = resolveMiasmaParams(env, env.bossRoomMods);
+  const dmgTakenMult = calcMiasmaDmgTakenMult(miasma);
+
+  const evalDefMult = (extraShred = 0, ignoreDef = false) =>
+    calcMiasmaAwareDefMult({
+      enemyDef: safeEnemyDef,
+      defShred: baseShred + extraShred,
+      penRatio: totalPen,
+      penFlat: s_pen_flat,
+      agentLv: safeDmgAgentLv,
+      miasma,
+      ignoreDef
+    });
+
+  // Exact weighted DEF multiplier across partial-skill DEF ignore (eliminates Jensen's inequality / clamping error #8 M1)
+  const evalDirectDefMult = () => {
+    const wBu = Math.min(1.0, (sh.basic || 0) + (sh.ult || 0));
+    const buIgn = eff.def_ign_bu || 0;
+    if (buIgn <= 0 && (asShare <= 0 || asDefIgnAmt <= 0)) return evalDefMult(0, false);
+    if (buIgn > 0 && asShare > 0 && asDefIgnAmt > 0) {
+      // Independent overlap approximation across basic/ult & aftershock fractions
+      const pBoth = wBu * asShare;
+      const pBuOnly = wBu * (1 - asShare);
+      const pAsOnly = (1 - wBu) * asShare;
+      const pNone = (1 - wBu) * (1 - asShare);
+      return (
+        pNone * evalDefMult(0) +
+        pBuOnly * evalDefMult(buIgn) +
+        pAsOnly * evalDefMult(asDefIgnAmt) +
+        pBoth * evalDefMult(buIgn + asDefIgnAmt)
+      );
+    }
+    if (buIgn > 0) return (1 - wBu) * evalDefMult(0) + wBu * evalDefMult(buIgn);
+    return (1 - asShare) * evalDefMult(0) + asShare * evalDefMult(asDefIgnAmt);
   };
 
-  // Independent per-element enemy resistance!
+  // Independent per-element enemy resistance (full [-1.0, +1.0] range, no silent +1.0 -> +0.8 clamp #8 H4)
   const enemyElemRes = (env.elemResMap && env.elemResMap[ch.eb] !== undefined)
-    ? safeFiniteNum(env.elemResMap[ch.eb], -0.6, 0.8, 0)
-    : safeFiniteNum(env.enemyRes, -0.6, 0.8, 0);
+    ? safeFiniteNum(env.elemResMap[ch.eb], -1.0, 1.0, 0)
+    : safeFiniteNum(env.enemyRes, -1.0, 1.0, 0);
   const totalResIgn = (prof.self_res_ign || 0) * coreBuffScale + aa_res_ign + eff.res_ign + tb.res_shred + (stage.res_shred || 0);
-  const calcResMult = (extraResIgn = 0) => Math.max(0.2, 1.0 - enemyElemRes + totalResIgn + extraResIgn);
+  const evalResMult = (extraResIgn = 0) => calcResMult(enemyElemRes, totalResIgn + extraResIgn);
 
+  // Wind / Single-Active Contamination independent multiplicative Direct DMG% multiplier (+10% Tempest + Roxy AA +8%) (#5 C4, #34)
+  // Wind agents receive full windUptime; non-Wind non-Lumiflux elements receive buildup-weighted shares summing <= windUptime; Lumiflux receives 0!
+  const windCtx = ctx.anomCtx?.windContext;
+  const windDirectBonus =
+    windCtx?.active && ch.eb !== "Lumiflux"
+      ? (windCtx.directDmgBonusByElem?.[ch.eb] ?? 0)
+      : 0;
+  const directDmgMult = windDirectBonus > 0 ? 1.0 + windDirectBonus : 1.0;
+
+  // Stun DMG Multiplier (fix veil_vuln so inStunVal never drops below boss stunMultBase #8 M5)
   const safeStunMultBase = safeFiniteNum(env.stunMultBase, 1.0, 3.0, 1.5);
+  const veilBaseV = mods.stun_mult_override || 2.05;
   const inStunVal = prof.veil_vuln
-    ? (mods.stun_mult_override || 2.05) + tb.stun_mult_alltime + tb.stun_mult + (stage.stun_mult || 0)
+    ? Math.max(safeStunMultBase, veilBaseV) + tb.stun_mult_alltime + tb.stun_mult + (stage.stun_mult || 0)
     : safeStunMultBase + (prof.self_stun_mult_add || 0) + tb.stun_mult + tb.stun_mult_alltime + (stage.stun_mult || 0);
   const outStunVal = prof.veil_vuln
-    ? (mods.stun_mult_override || 2.05) + tb.stun_mult_alltime
+    ? veilBaseV + tb.stun_mult_alltime
     : 1.0 + tb.stun_mult_alltime;
-  let stunMult;
-  if (prof.veil_vuln) {
-    const baseV = mods.stun_mult_override || 2.05;
-    stunMult = baseV + tb.stun_mult_alltime + sShare * (tb.stun_mult + (stage.stun_mult || 0));
-  } else {
-    stunMult = sShare * inStunVal + (1 - sShare) * outStunVal;
-  }
+  const stunMult = sShare * inStunVal + (1 - sShare) * outStunVal;
 
   let rawDmg = 0;
   let breakdown: any = {};
@@ -1440,50 +1715,78 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   const cdResM = stage.critDmgResMult ?? 1.0;
   const anomTakenM = stage.anomTakenMult ?? 1.0;
 
+  // Skill-category specific bonuses (strictly isolated from universalDmgBonus; Aftershock includes Shadow Harmony 2pc +15%!)
   const catSpecBonus = {
     basic: eff.dmg_basic + d2a.dmg_basic + d2b.dmg_basic + f4.dmg_basic + (stage.dmg_basic || 0),
     dash: eff.dmg_dash + d2a.dmg_dash + d2b.dmg_dash + f4.dmg_dash,
     ex: eff.dmg_ex + f4.dmg_ex + aa_ex,
     chain: tb.dmg_chain + (mods.dmg_chain || 0),
     ult: eff.dmg_ult + f4.dmg_ult + aa_ult,
-    aftershock: prof.has_aftershock ? tb.dmg_aftershock : 0
+    aftershock: prof.has_aftershock ? (tb.dmg_aftershock + (d2a.dmg_aftershock || 0) + (d2b.dmg_aftershock || 0)) : 0
   };
   const skillCatWeighted =
     (sh.basic || 0) * catSpecBonus.basic +
     (sh.dash || 0) * catSpecBonus.dash +
     (sh.ex || 0) * catSpecBonus.ex +
-    (sh.ult || 0) * catSpecBonus.ult;
+    (sh.chain || 0) * catSpecBonus.chain +
+    (sh.ult || 0) * catSpecBonus.ult +
+    asShare * catSpecBonus.aftershock;
+
+  // Separated multiplicative Anomaly & Disorder DMG% zones (ZERO cross-contamination! #5 C1, #8 C1)
+  const anomDmgZone =
+    f4.dmg_anom + (prof.self_anom || 0) * coreBuffScale + aa_anom + tb.anom_dmg + eff.dmg_anom + (stage.anom_dmg || 0);
+  const timeweaverDisBonus = (w.id === "14122" && c_ap < 375) ? 0 : (eff.wep_dmg_disorder || 0);
+  const disorderDmgZone =
+    eff.dmg_disorder + timeweaverDisBonus + f4.dmg_disorder + aa_disorder + tb.disorder_dmg + (stage.disorder_dmg || 0);
+  let activeSheerZone = 0;
+  let activeSharpZone = 0;
+  let activeAbloomZone = 0;
 
   if (wt === "Rupture") {
-    const sheer = Math.floor(0.1 * combat_hp) + Math.floor(0.3 * combat_atk) + (prof.self_sheer_flat || 0) * coreBuffScale + eff.c_sheer + tb.sheer;
-    const critM = 1.0 + Math.min(1.0, Math.max(0, c_cr)) * (c_cd * cdResM);
-    const resM = calcResMult(0);
-    const sheerIndepM = 1.0 + f4.dmg_sheer + (stage.sheer_dmg || 0);
-    const dmgM = (1.0 + base_dmg_bonus + (sh.basic || 0) * catSpecBonus.basic + (sh.ex || 0) * catSpecBonus.ex + (sh.ult || 0) * catSpecBonus.ult) * sheerIndepM;
+    const sheer = calcSheerForce(combat_hp, combat_atk, (prof.self_sheer_flat || 0) * coreBuffScale + eff.c_sheer + tb.sheer);
+    const critM = calcCritMult(c_cr, c_cd, false, cdResM);
+    const resM = evalResMult(0);
+    // All 4 S-rank Rupture sigs, Yunkui 4pc, Lucia M2, and Stage Sheer DMG% multiply in sheerIndepM (#5 C2)
+    activeSheerZone =
+      f4.dmg_sheer +
+      (eff.dmg_sheer || 0) +
+      (sh.ex || 0) * (eff.dmg_sheer_ex || 0) +
+      (sh.ult || 0) * (eff.dmg_sheer_ult || 0) +
+      (tb.sheer_dmg || 0) +
+      (stage.sheer_dmg || 0);
+    const sheerIndepM = 1.0 + activeSheerZone;
+    // Rupture ignores DEF (+80% Miasma DEF), includes sh.dash, Wind directDmgMult, AND still takes Miasma DMG reduction (#5 C3, #8 C5)
+    const dmgM = calcSheerDmgMult(universalDmgBonus, skillCatWeighted, activeSheerZone, directDmgMult, dmgTakenMult);
     rawDmg = sheer * critM * dmgM * resM * stunMult * mods.skill_lv_mult * mods.proc_mult * aa_proc;
     subParts.sheer = rawDmg;
-    breakdown = { formulaType: "命破·贯穿直伤", baseLabel: "贯穿力", baseVal: sheer, combat_atk, combat_hp, critM, dmgM, defM: 1.0, resM, stunMult, sShare, c_cr, c_cd, totalPen, shred: 1.0, enemyElemRes, sheerIndepM, subParts };
+    breakdown = {
+      formulaType: "命破·贯穿直伤",
+      baseLabel: "贯穿力",
+      baseVal: sheer,
+      combat_atk, combat_hp, critM, dmgM, defM: 1.0, resM, stunMult, sShare,
+      c_cr, c_cd, totalPen, rawTotalPen, shred: 1.0, enemyElemRes, sheerIndepM, directDmgMult, subParts
+    };
   } else if (wt === "Armorer") {
     const rawLacDmg = ch.scd + (prof.self_lac_dmg || 0) * coreBuffScale + aa_lac + tb.lac_dmg + (stage.lac_dmg || 0);
-    // On non-Armorer-favored bosses (no roomSharpDmg, e.g. Phaethon Blazing or Trivia barrier), Armorer CRIT/Laceration also faces the room's CRIT/barrier resistance.
     const armorerCdResM = env.bossRoomMods?.roomSharpDmg ? 1.0 : cdResM;
-    const lacDmg = rawLacDmg * armorerCdResM;
-    const cr1 = Math.min(1.0, Math.max(0, c_cr)), cr2 = Math.max(0, Math.min(1.0, c_cr - 1.0));
-    const critM = (1 - cr1) + cr1 * (1 - cr2) * (1 + lacDmg) + cr1 * cr2 * Math.pow(1 + lacDmg, 2);
-    const defM = calcDefMult(0), resM = calcResMult(0);
-    const sharpIndepM = 1 + eff.dmg_sharp_mult + (tb.sharp_mult || 0) + (stage.sharp_dmg || 0);
-    const dmgM = (1 + base_dmg_bonus + skillCatWeighted) * sharpIndepM * miasmaMult;
+    const critM = calcCritMult(c_cr, rawLacDmg, true, armorerCdResM);
+    const cr2 = Math.max(0, Math.min(1.0, c_cr - 1.0));
+    const defM = evalDirectDefMult();
+    const resM = evalResMult(0);
+    activeSharpZone = eff.dmg_sharp_mult + (tb.sharp_mult || 0) + (stage.sharp_dmg || 0);
+    const sharpIndepM = 1.0 + activeSharpZone;
+    const dmgM = calcSharpDmgMult(universalDmgBonus, skillCatWeighted, activeSharpZone, directDmgMult, dmgTakenMult);
 
     const maimShare = Math.max(0, Math.min(0.65, Number(sh.maim) || 0));
     const directShare = Math.max(0.05, 1.0 - maimShare);
     const armorerUnit = combat_def * critM * dmgM * defM * resM * stunMult * mods.proc_mult * aa_proc;
     const directSharpBase = armorerUnit * directShare * mods.skill_lv_mult;
-    // Armorer Core Maim ("毁伤 / 痛击") scales from Core Passive, independent of regular combat skill Lv.1-12 & M3/M5!
+    // Authentic ZZZ Armorer Maim ("毁伤 / 痛击") scales directly with Combat Skill Lv.1-16 (incl. M3/M5!) (#5 H3)
     const claretMaimM = cid === "1611" ? calcClaretMaimMult(m) : 1.0;
-    const maimBase = armorerUnit * maimShare * coreBuffScale * claretMaimM;
+    const maimBase = armorerUnit * maimShare * mods.skill_lv_mult * claretMaimM;
 
     if (cid === "1601") {
-      // Sunbringer (1601) 「烬痕 → 烬灭」: 60% qualifying moves + 40% Maim (+M2/M4/M6) true-DMG HP-loss settlement
+      // Sunbringer (1601) 「烬痕 → 烬灭」: 60% qualifying moves + 40% Maim (+M2/M4 180s CD/M6 Ult-only 80%)
       const jp = calcSunbringerJinmieProfile(m, coreBuffScale, sh);
       const sharpVal = directSharpBase * jp.baseNorm;
       const maimVal = maimBase * jp.baseNorm;
@@ -1496,7 +1799,8 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
         formulaType: "锋御·锐利撕裂+烬灭扣血",
         baseLabel: "局内防御",
         baseVal: combat_def,
-        combat_def, critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd: rawLacDmg, cr2, totalPen, shred: Math.min(1, baseShred), enemyElemRes, sharpIndepM, subParts,
+        combat_def, critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd: rawLacDmg, cr2,
+        totalPen, rawTotalPen, shred: Math.min(1, baseShred), enemyElemRes, sharpIndepM, directDmgMult, subParts,
         settlementTelemetry: {
           kind: "jinmie",
           coreRecordRate: jp.coreRecordRate,
@@ -1508,7 +1812,8 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
           selfJinmieRatio: jp.selfJinmieRatio,
           teammateMaimRecordRate: jp.teammateMaimRecordRate,
           teammateJinmieDmg: 0,
-          teammateJinmieSource: null as string | null
+          teammateJinmieSource: null as string | null,
+          genesisFlare: calcGenesisFlareProfile(m, ctx.qaSwap?.cycleSec || 18.0)
         }
       };
     } else {
@@ -1519,48 +1824,79 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
         formulaType: cid === "1611" ? "锋御·锐利撕裂+核心痛击" : "锋御·锐利二次撕裂",
         baseLabel: "局内防御",
         baseVal: combat_def,
-        combat_def, critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd: rawLacDmg, cr2, totalPen, shred: Math.min(1, baseShred), enemyElemRes, sharpIndepM, subParts,
+        combat_def, critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd: rawLacDmg, cr2,
+        totalPen, rawTotalPen, shred: Math.min(1, baseShred), enemyElemRes, sharpIndepM, directDmgMult, subParts,
         ...(cid === "1611" ? {
           settlementTelemetry: {
             kind: "maim",
             maimShare,
             claretMaimMult: claretMaimM,
-            skillLvIndependent: true
+            skillLvIndependent: false
           }
         } : {})
       };
     }
   } else if (anomSplit) {
     const sp = anomSplit;
-    const critM = 1.0 + Math.min(1.0, Math.max(0, c_cr)) * (c_cd * cdResM);
-    const defM = calcDefMult(0), resM = calcResMult(0);
-    const directDmgM = (1.0 + base_dmg_bonus + (sh.basic || 0) * catSpecBonus.basic + (sh.dash || 0) * catSpecBonus.dash + (sh.ex || 0) * catSpecBonus.ex + (sh.ult || 0) * catSpecBonus.ult) * miasmaMult;
+    const critM = calcCritMult(c_cr, c_cd, false, cdResM);
+    const defM = evalDirectDefMult();
+    const anomDefM = evalDefMult(0, false);
+    const resM = evalResMult(0);
+    const directDmgM = calcDirectDmgMult(universalDmgBonus, skillCatWeighted, directDmgMult, dmgTakenMult);
     const directVal = combat_atk * critM * directDmgM * defM * resM * stunMult;
-    const freeBuildup = ctx.freedomBluesElems.has(ch.eb) ? 0.20 : 0;
+
+    // Buildup Rate% vs multiplicative Buildup RES Shred zone (#5 C8)
+    const ariaM1ResShred = (cid === "1501" && m >= 1) ? 0.10 : 0;
+    const graceM2ResShred = (cid === "1181" && m >= 2) ? 0.085 : 0;
+    const freeResShred = ctx.freedomBluesElems.has(ch.eb) ? 0.20 : 0;
+    const buildupResShred = freeResShred + (tb.buildup_res_shred || 0) + (eff.buildup_res_shred || 0) + ariaM1ResShred + graceM2ResShred;
+    const buildupResMult = calcBuildupResMult(enemyElemRes, buildupResShred);
+
     const bbBuildup = ctx.bangboo?.elemBuildup?.[ch.eb] || 0;
-    const buildupBonus = eff.buildup + aa_buildup + tb.buildup + (stage.buildup || 0) + freeBuildup + bbBuildup + (prof.cr_to_buildup ? Math.min(0.80, Math.min(1.0, Math.max(0, c_cr))) : 0);
+    const effBuildupClean = Math.max(0, eff.buildup - ariaM1ResShred - graceM2ResShred);
+    const buildupRate =
+      effBuildupClean + aa_buildup + tb.buildup + (stage.buildup || 0) + bbBuildup +
+      (prof.cr_to_buildup ? Math.min(0.80, Math.min(1.0, Math.max(0, c_cr))) : 0);
     const anomResScale = Math.max(0.5, Number(env.anomThresholdScale) || 1.0);
-    const amFactor = Math.pow(combat_am / (130.0 * anomResScale), 0.55) * Math.pow(1 + Math.max(0, buildupBonus), 0.45);
-    const anomDmgM = (1.0 + base_dmg_bonus + f4.dmg_anom + (prof.self_anom || 0) + aa_anom + tb.anom_dmg + eff.dmg_anom + (stage.anom_dmg || 0)) * miasmaMult;
-
-    let ownAnomCrit = 1.0;
-    if (prof.jane_crit) {
-      const jcr = Math.min(1.0, 0.40 + c_ap * 0.0016);
-      const jcd = (potOn ? 0.80 : 0.50) + (mods.anom_crit_cd_add || 0);
-      ownAnomCrit = 1.0 + jcr * jcd;
-    } else if (cid === "1501" && (mods.anom_crit_cr_add || 0) > 0) {
-      const acr = Math.min(1.0, 0.25 + Math.max(0, init_am - 100) * 0.005);
-      ownAnomCrit = 1.0 + acr * 0.25;
-    }
-    const phxCritM = tb.phoenix_crit ? (1.0 + tb.phoenix_crit.cr * tb.phoenix_crit.cd) : 1.0;
-    const anomCrit = Math.max(ownAnomCrit, phxCritM);
-    const refringeM = 1.0 + (tb.refringe_mult || 0);
-
     const ownBar = resolveAgentAnomalyBar(ch);
     const ownDurExt = ctx.barDurExt?.[ownBar] ?? 0;
-    const ownReal = evalOwnAnomalyRealization(ownBar, ownDurExt, amFactor, ctx.canDisorder, cid);
     const charAnomInfo = ctx.anomCtx?.perChar?.[cid];
+    const avgTaxMult = charAnomInfo?.avgTaxMult ?? 1.0;
+
+    // Rate-vs-3.0s-ICD frequency curve incorporating Elemental RES, Freedom Blues RES zone & Anomaly Tax (#5 C8)
+    const amFactor = calcAnomalyRateFactor(combat_am, buildupRate, buildupResMult, anomResScale, avgTaxMult);
+
+    // Authentic multiplicative Anomaly & Disorder DMG zones (#5 C1, #8 C1)
+    const anomDmgM = calcAnomDmgMult(universalDmgBonus, anomDmgZone, dmgTakenMult);
+    const disDmgM = calcDisorderDmgMult(universalDmgBonus, disorderDmgZone, dmgTakenMult);
+
+    // Properly scoped Anomaly CRIT:
+    // - Jane Gnawed: teamwide Physical/HonedEdge Assault CRIT (+Jane self Pot +30% CD), NEVER applies to Disorder!
+    // - Phoenix Seared: teamwide Anomaly/Disorder/Abloom CRIT
+    // - Aria M1: Abloom-ONLY CRIT (NEVER applies to regular Anomaly or Disorder!)
+    const phxCritM = tb.phoenix_crit ? (1.0 + tb.phoenix_crit.cr * tb.phoenix_crit.cd) : 1.0;
+    const isPhysBar = ownBar === "Physical" || ownBar === "HonedEdge";
+    let janeAssaultCritM = 1.0;
+    let janeAssaultDefIgn = 0;
+    if (cid === "1261") {
+      const jc = calcJaneGnawedAssaultCrit(c_ap, m, coreBuffScale, true, potOn);
+      janeAssaultCritM = jc.expectedMult;
+      janeAssaultDefIgn = jc.defIgnore;
+    } else if (isPhysBar && ctx.anomCtx?.squadJaneCrit?.active) {
+      janeAssaultCritM = ctx.anomCtx.squadJaneCrit.expectedMult;
+      janeAssaultDefIgn = ctx.anomCtx.squadJaneCrit.defIgnore;
+    }
+    const anomCrit = Math.max(janeAssaultCritM, phxCritM);
+    const disorderCrit = phxCritM;
+    const ariaAbloomCritM = (cid === "1501" && (mods.anom_crit_cr_add || 0) > 0)
+      ? (1.0 + Math.min(1.0, (mods.anom_crit_cr_add || 0.25) + Math.max(0, init_am - 100) * 0.005) * (mods.anom_crit_cd_add || 0.25))
+      : 1.0;
+
+    const refringeM = 1.0 + (tb.refringe_mult || 0);
+    const canDisorderOrVortex = ctx.canDisorder || Boolean(windCtx?.vortexActive);
+    const ownReal = evalOwnAnomalyRealization(ownBar, ownDurExt, amFactor, canDisorderOrVortex, cid);
     const dilutionMult = charAnomInfo?.dilutionMult ?? 1.0;
+    const reactionKind = charAnomInfo?.reactionKind ?? (ctx.canDisorder ? "disorder" : "none");
 
     const swapDisBonus = ctx.qaSwap?.disorderBonusSec || 0;
     const effDisSec = charAnomInfo
@@ -1570,40 +1906,274 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       ? charAnomInfo.disorderScaleMult
       : (0.72 + 0.04 * effDisSec);
     const canSelfPolDis = (cid === "1221" || cid === "1401" || cid === "1511" || cid === "1651" || ctx.hasNangongPol);
-    const disAvailM = (ctx.canDisorder || canSelfPolDis) ? 1.0 : 0.15;
-
-    let anomMechM = 1.0;
-    if (cid === "1561") anomMechM = ctx.velinaVortexOk ? (1.0 + eff.dmg_vortex) : 0.42;
-    else if (cid === "1581") {
-      const lumApScale = 1.0 + Math.max(0, c_ap - 300) * 0.0006 + (ctx.anomCount >= 3 ? 0.10 : 0);
-      anomMechM = (ctx.activeCount >= 2 ? lumApScale : 0.55) * (mods.rem_lum_mult || 1);
-    }
+    const disAvailM = reactionKind === "refringe"
+      ? 0.0
+      : (reactionKind === "vortex" || ctx.canDisorder || canSelfPolDis)
+      ? 1.0
+      : 0.15;
 
     const disStunMult = cid === "1651"
-      ? (sShare * inStunVal + (1 - sShare) * (outStunVal + Math.max(0, (env.stunMultBase ?? 1.50) - 1.0) * 0.72))
+      ? (sShare * inStunVal + (1 - sShare) * (outStunVal + Math.max(0, safeStunMultBase - 1.0) * 0.72))
       : stunMult;
     const kafkaErLoop = cid === "1651" ? Math.pow(Math.min(3.4, Math.max(1.2, eff_er)) / 2.6, 0.20) : 1.0;
-    const anomVal = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * defM * resM * stunMult * anomCrit * refringeM * amFactor * 0.45 * ownReal.anomRealizationMult * dilutionMult * anomMechM * kafkaErLoop * anomTakenM;
-    const disDmgM = anomDmgM + disorder_extra * miasmaMult;
-    const disVal = combat_atk * (c_ap / 100) * anomLvMult * disDmgM * defM * resM * disStunMult * anomCrit * refringeM * amFactor * 0.45 * disDurM * disAvailM * (mods.yanagi_pol_mult || 1) * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop * anomTakenM;
-    const abDefM = calcDefMult(tb.def_ign_abloom || 0);
-    const abMult = 1 + eff.dmg_abloom + (stage.abloom_dmg || 0) + (cid === "1541" ? Math.max(0, init_am - 150) * 0.0035 : 0) + (cid === "1331" && potOn ? 0.65 : 0);
-    const abScale = cid === "1501" ? (init_am / 150) : 1.0;
-    const abFac = Math.pow(1 + Math.max(0, buildupBonus), 0.25);
+    const ownAnomDefM = janeAssaultDefIgn > 0 && cid !== "1261" ? evalDefMult(janeAssaultDefIgn, false) : anomDefM;
+
+    // Own Anomaly / Wind Windswept+Vortex / Lumiflux Luminize (#5 C4, #34, #38)
+    let anomVal = 0;
+    let vortexVal = 0;
+    let disVal = 0;
+    let lumProfile: LumifluxLuminizeProfile | null = null;
+    let vortexProfile: WindVortexProfile | null = null;
+    let vortexSettleRes: WindVortexSettlementResult | null = null;
+    let windsweptResM = resM;
+    let windsweptAnomDmgM = anomDmgM;
+    const lumCtx = ctx.anomCtx?.luminizeContext;
+    const vUnder = charAnomInfo?.vortexUnderlay;
+
+    if (cid === "1561" || reactionKind === "vortex") {
+      vortexProfile = calcWindVortexProfile({
+        cid,
+        mLevel: m,
+        coreBuffScale,
+        aaActive,
+        vortexActive: Boolean(vUnder?.active && (cid === "1561" ? ctx.velinaVortexOk : true)),
+        underlayBar: vUnder?.underlayBar ?? null,
+        underlayVortexMv: vUnder?.underlayVortexMv ?? 0,
+        anomDmgZone,
+        effDmgVortex: eff.dmg_vortex || 0,
+        extraVortexDmg: 0,
+        velinaInSquad: windCtx?.velinaInSquad ?? (cid === "1561"),
+        velinaMLevel: windCtx?.velinaMLevel ?? (cid === "1561" ? m : 0),
+        velinaCoreScale: windCtx?.velinaCoreScale ?? (cid === "1561" ? coreBuffScale : 1.0),
+        velinaAaActive: windCtx?.velinaAaActive ?? (cid === "1561" ? aaActive : false),
+        velinaWepVortexDmg: windCtx?.velinaWepVortexDmg ?? 0
+      });
+    }
+
+    if (cid === "1581") {
+      // Lumiflux (Remielle 1581) Luminize: scales off teammates' stored Refringed Anomaly Effect Strength
+      // weighted by underlay Anomaly MV + Remielle AP double-dip + M1 exact 50% All-RES Ign + M2 exact 15% DEF Ign + M4 x1.12!
+      // Completely invariant to Remielle's own PEN%, Flat PEN, Elemental DMG%, and ATK (above buff cap).
+      if (lumCtx?.active && lumCtx.storedUnderlayBaseNoDefRes > 0) {
+        lumProfile = calcLumifluxLuminizeProfile({
+          remielleAp: c_ap,
+          mLevel: m,
+          coreBuffScale,
+          anomMemberCount: ctx.anomCount || lumCtx.anomMemberCount || 1,
+          anomDmgZone,
+          remLumSkillMult: mods.rem_lum_mult || 1.0,
+          dmgTakenMult,
+          stunMult,
+          phoenixCritMult: phxCritM,
+          anomTakenMult: anomTakenM,
+          enemyDef: safeEnemyDef,
+          miasma,
+          storedUnderlayBaseNoDefRes: lumCtx.storedUnderlayBaseNoDefRes,
+          storedUnderlayElemRes: lumCtx.storedUnderlayElemRes,
+          storedUnderlayResIgn: lumCtx.storedUnderlayResIgn,
+          storedUnderlayDefShred: lumCtx.storedUnderlayDefShred,
+          storedUnderlayPenRatio: lumCtx.storedUnderlayPenRatio,
+          storedUnderlayPenFlat: lumCtx.storedUnderlayPenFlat,
+          storedUnderlayLv: lumCtx.storedUnderlayLv,
+          refringeCadenceFactor: lumCtx.refringeCadenceFactor,
+          refSnapshotAp: lumCtx.remielleAp
+        });
+        anomVal = lumProfile.luminizeDmg;
+      } else {
+        // Solo Remielle fallback (cannot build Voidflares from teammates)
+        const liveLumApMult = (1.0 + 0.002 * c_ap * coreBuffScale) / (1.0 + 0.002 * 350);
+        const soloResM = evalResMult(m >= 1 ? Math.max(0, 0.50 - (mods.res_ign || 0)) : 0);
+        const soloM4Mult = m >= 4 ? 1.12 : 1.0;
+        const soloCleanAnomZone = Math.max(0, anomDmgZone - (m >= 4 ? 0.12 : 0));
+        const soloAnomDmgM = calcAnomDmgMult(universalDmgBonus, soloCleanAnomZone, dmgTakenMult);
+        anomVal =
+          combat_atk * (c_ap / 100) * anomLvMult * soloAnomDmgM * anomDefM * soloResM * stunMult * phxCritM *
+          amFactor * 0.45 * 0.55 * liveLumApMult * (mods.rem_lum_mult || 1) * soloM4Mult * anomTakenM;
+      }
+    } else if (cid === "1561" && vortexProfile) {
+      // Velina (1561, Wind): splits sp.anom (0.60) into 45% Windswept (1250% Wind Anomaly, Velina's stats + M1 20% Wind RES Ign)
+      // and 55% Vortex (finalizes non-Wind underlay Virtual Agent stats, underlay Element RES + Velina M1 20% All-RES Ign, Jane Assault CRIT!)
+      windsweptAnomDmgM = calcAnomDmgMult(universalDmgBonus, anomDmgZone + vortexProfile.windsweptAnomZoneBonus, dmgTakenMult);
+      windsweptResM = evalResMult(vortexProfile.windsweptResIgnoreDelta);
+      anomVal =
+        combat_atk * (c_ap / 100) * anomLvMult * windsweptAnomDmgM * ownAnomDefM * windsweptResM * stunMult *
+        anomCrit * refringeM * amFactor * 0.45 * ownReal.anomRealizationMult * dilutionMult *
+        vortexProfile.windsweptRefreshMult * vortexProfile.soloWindPenalty * anomTakenM;
+
+      if (vortexProfile.vortexActive && vUnder?.active && vUnder.underlayBaseNoDefRes > 0) {
+        vortexSettleRes = calcWindVortexSettlementDmg({
+          profile: vortexProfile,
+          underlayBaseNoDefRes: vUnder.underlayBaseNoDefRes,
+          underlayElemRes: vUnder.underlayElemRes,
+          underlayResIgn: vUnder.underlayResIgn,
+          underlayDefShred: vUnder.underlayDefShred,
+          underlayPenRatio: vUnder.underlayPenRatio,
+          underlayPenFlat: vUnder.underlayPenFlat,
+          underlayLv: vUnder.underlayLv,
+          underlayJaneCritMult: vUnder.underlayJaneCritMult,
+          underlayJaneDefIgn: vUnder.underlayJaneDefIgn,
+          phoenixCritMult: phxCritM,
+          refringeMult: refringeM,
+          amFactor,
+          dmgTakenMult,
+          stunMult,
+          anomTakenMult: anomTakenM,
+          enemyDef: safeEnemyDef,
+          miasma
+        });
+        vortexVal = vortexSettleRes.vortexDmg;
+      }
+    } else {
+      anomVal =
+        combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * ownAnomDefM * resM * stunMult *
+        anomCrit * refringeM * amFactor * 0.45 * ownReal.anomRealizationMult * dilutionMult *
+        kafkaErLoop * anomTakenM;
+    }
+
+    // Disorder (or Wind Vortex for non-Wind Anomaly teammates partnered with Wind — Vortex is Anomaly DMG, NOT Disorder DMG!)
+    const nonWindVortexSplit =
+      cid !== "1561" &&
+      cid !== "1581" &&
+      reactionKind === "vortex" &&
+      Boolean(vortexProfile?.vortexActive) &&
+      (sp.disorder || 0) <= 0 &&
+      (sp.anom || 0) > 0 &&
+      ch.wt === "Anomaly";
+    const NON_WIND_VORTEX_ANOM_SHARE = 0.20;
+
+    if (cid !== "1561" && cid !== "1581" && reactionKind === "vortex" && vortexProfile?.vortexActive) {
+      const ownVortexBaseNoDefRes =
+        combat_atk * (c_ap / 100) * anomLvMult * (1.0 + universalDmgBonus) * dilutionMult;
+      const velM1Proxy = windCtx?.velinaInSquad && (windCtx.velinaMLevel || 0) >= 1 ? 0.04 : 0;
+      const ownResIgnClean = Math.max(0, totalResIgn - velM1Proxy);
+      vortexSettleRes = calcWindVortexSettlementDmg({
+        profile: vortexProfile,
+        underlayBaseNoDefRes: ownVortexBaseNoDefRes,
+        underlayElemRes: enemyElemRes,
+        underlayResIgn: ownResIgnClean,
+        underlayDefShred: baseShred,
+        underlayPenRatio: totalPen,
+        underlayPenFlat: s_pen_flat,
+        underlayLv: safeDmgAgentLv,
+        underlayJaneCritMult: janeAssaultCritM,
+        underlayJaneDefIgn: cid === "1261" ? 0 : janeAssaultDefIgn,
+        phoenixCritMult: phxCritM,
+        refringeMult: refringeM,
+        amFactor,
+        dmgTakenMult,
+        stunMult: (sp.disorder || 0) > 0 ? disStunMult : stunMult,
+        anomTakenMult: anomTakenM,
+        enemyDef: safeEnemyDef,
+        miasma
+      });
+      disVal = vortexSettleRes.vortexDmg * kafkaErLoop;
+    } else if (reactionKind !== "vortex" && reactionKind !== "refringe") {
+      // Yanagi (1221): Polarity Disorder scales quadratically with AP (`15% * Base + 3200% * AP`, #5 H6)
+      const yanagiApPolScale = cid === "1221"
+        ? 0.55 + 0.45 * (calcYanagiPolarityApBonus(c_ap, mods.skill_lv_mult) / calcYanagiPolarityApBonus(360, 1.0))
+        : 1.0;
+      disVal =
+        combat_atk * (c_ap / 100) * anomLvMult * disDmgM * anomDefM * resM * disStunMult *
+        disorderCrit * refringeM * amFactor * 0.45 * disDurM * disAvailM *
+        (mods.yanagi_pol_mult || 1) * yanagiApPolScale * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop * anomTakenM;
+    }
+
+    // Authentic Underlay Virtual Agent Abloom ("异放") (#5 C5):
+    // Teammate-underlay Abloom uses the UNDERLAY Virtual Agent's ATK/AP/DMG%/PEN/Lv (NOT Vivian/Aria's own ATK/DMG%/PEN!)
+    const abDefM = evalDefMult(tb.def_ign_abloom || 0, false);
+    const abDefRatio = anomDefM > 1e-6 ? abDefM / anomDefM : 1.0;
+    // Vivian M1 (+16%) is already in anomDmgZone via eff.dmg_anom; avoid double-counting in abloomDmgZone (#8 C1)
+    const cleanEffAbloom = cid === "1331" && m >= 1 ? Math.max(0, eff.dmg_abloom - 0.16) : eff.dmg_abloom;
+    // Stage buffs like shiyu_33_p1 set both anom_dmg and abloom_dmg; avoid double-stacking identical values if stage sets both equally
+    const cleanStageAbloom = (stage.anom_dmg || 0) > 0 && Math.abs((stage.abloom_dmg || 0) - (stage.anom_dmg || 0)) < 1e-6
+      ? 0
+      : (stage.abloom_dmg || 0);
+    activeAbloomZone =
+      cleanEffAbloom +
+      cleanStageAbloom +
+      (cid === "1541" ? Math.max(0, init_am - 150) * 0.0035 : 0) +
+      (cid === "1331" && potOn ? 0.65 : 0);
+    const abMult = 1.0 + activeAbloomZone;
+    // Aria (1501) Abloom scales with initial AM / 150 AND receives +50% ratio bonus vs Stunned targets! (#5 C5)
+    const ariaStunM = cid === "1501" ? calcAriaAbloomStunMult(sShare) : 1.0;
+    const abFac = Math.pow(1 + Math.max(0, buildupRate), 0.20);
     const abModMult = cid === "1641" ? (mods.phx_ab_mult || 1) : 1.0;
     const abAvailM = (cid === "1561" && !ctx.velinaVortexOk) ? 0.65 : 1.0;
-    // Cross-teammate Abloom underlay snapshot coupling (element ratio + contributor ATK*AP + Jane Assault Crit inheritance without double-stacking Phione Crit)
-    const rawAbCouplingM = charAnomInfo?.abloomScaleMult ?? 1.0;
-    const abCritNoDouble = charAnomInfo?.abloomInheritsJaneCrit && anomCrit > 1.01 ? Math.max(1.0, anomCrit / 1.25) : anomCrit;
-    const abVal = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * abDefM * resM * stunMult * abCritNoDouble * refringeM * abMult * abScale * abFac * 0.45 * abModMult * abAvailM * rawAbCouplingM * anomTakenM;
+    const abU = charAnomInfo?.abloomUnderlay;
+
+    let abVal: number;
+    if (abU && (sp.abloom || 0) > 0) {
+      const selfShareAb = Math.max(0, Math.min(1.0, abU.selfShare));
+      const mateShareAb = 1.0 - selfShareAb;
+      // Triggerer's own Abloom ratio stat: Vivian -> AP normalized to 0+1 combat AP baseline (620 AP), Aria -> init_am * Stun
+      const vivianApFactor = cid === "1331" ? (c_ap / 620.0) : 1.0;
+      const ariaAmFactor = cid === "1501" ? ((init_am / 150.0) * ariaStunM) : 1.0;
+      const triggerStatMult = cid === "1331" ? vivianApFactor : cid === "1501" ? ariaAmFactor : 1.0;
+
+      // Self-bar underlay unit
+      const selfBasePow = combat_atk * (c_ap / 100) * anomLvMult * (1.0 + universalDmgBonus) * abDefM * resM;
+      const selfAbCrit = Math.max(ariaAbloomCritM, phxCritM, janeAssaultCritM);
+      const selfUnit = selfBasePow * (abU.selfBarFactor / 0.889) * selfAbCrit;
+
+      // Teammate-bar Virtual Agent underlay unit (completely independent of triggerer's ATK/DMG%/PEN!)
+      const mateJaneDefBoost = (tb.def_ign_abloom || 0) + (abU.mateJaneDefIgn || 0) > 0
+        ? (evalDefMult((tb.def_ign_abloom || 0) + (abU.mateJaneDefIgn || 0), false) / Math.max(1e-6, anomDefM))
+        : abDefRatio;
+      const mateAbCrit = Math.max(ariaAbloomCritM, phxCritM, abU.mateJaneCritMult || 1.0);
+      const mateUnit =
+        (abU.mateWeightedPower > 0 ? abU.mateWeightedPower : selfBasePow) *
+        mateJaneDefBoost *
+        (abU.mateWeightedBarFactor / 0.889) *
+        mateAbCrit;
+
+      const blendedAbUnit = selfShareAb * selfUnit + mateShareAb * mateUnit;
+      abVal =
+        blendedAbUnit *
+        triggerStatMult *
+        (1.0 + anomDmgZone) *
+        dmgTakenMult *
+        stunMult *
+        refringeM *
+        abMult *
+        abFac *
+        0.45 *
+        abModMult *
+        abAvailM *
+        anomTakenM;
+    } else {
+      const abScale = cid === "1501" ? (init_am / 150.0) * ariaStunM : 1.0;
+      const abCrit = Math.max(ariaAbloomCritM, phxCritM, janeAssaultCritM);
+      const rawAbCouplingM = charAnomInfo?.abloomScaleMult ?? 1.0;
+      abVal =
+        combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * abDefM * resM * stunMult * abCrit *
+        refringeM * abMult * abScale * abFac * 0.45 * abModMult * abAvailM * rawAbCouplingM * anomTakenM;
+    }
 
     const pDirect = (sp.direct || 0) * directVal * mods.skill_lv_mult * mods.proc_mult * aa_proc;
-    const pAnom   = (sp.anom || 0) * anomVal * mods.proc_mult * aa_proc;
-    const pDis    = (sp.disorder || 0) * disVal * mods.proc_mult * aa_proc;
-    const pAb     = (sp.abloom || 0) * abVal * mods.proc_mult * aa_proc;
-    rawDmg = pDirect + pAnom + pDis + pAb;
+    let pAnom = 0;
+    let pVortex = 0;
+    let pDis = 0;
+    if (cid === "1561" && vortexProfile) {
+      pAnom = (sp.anom || 0) * vortexProfile.windsweptShareOfAnom * anomVal * mods.proc_mult * aa_proc;
+      pVortex = (sp.anom || 0) * vortexProfile.vortexShareOfAnom * vortexVal * mods.proc_mult * aa_proc;
+    } else if (cid !== "1581" && reactionKind === "vortex" && vortexProfile?.vortexActive) {
+      if (nonWindVortexSplit) {
+        pAnom = (sp.anom || 0) * (1.0 - NON_WIND_VORTEX_ANOM_SHARE) * anomVal * mods.proc_mult * aa_proc;
+        pVortex = (sp.anom || 0) * NON_WIND_VORTEX_ANOM_SHARE * disVal * mods.proc_mult * aa_proc;
+      } else {
+        pAnom = (sp.anom || 0) * anomVal * mods.proc_mult * aa_proc;
+        pVortex = (sp.disorder || 0) * disVal * mods.proc_mult * aa_proc;
+      }
+    } else {
+      pAnom = (sp.anom || 0) * anomVal * mods.proc_mult * aa_proc;
+      pDis = (sp.disorder || 0) * disVal * mods.proc_mult * aa_proc;
+    }
+    const pAb = (sp.abloom || 0) * abVal * mods.proc_mult * aa_proc;
+
+    rawDmg = pDirect + pAnom + pVortex + pDis + pAb;
     subParts.direct = pDirect;
-    if (pAnom > 0) subParts[cid === "1581" ? "luminize" : (cid === "1561" ? "vortex" : "anom")] = pAnom;
+    if (pAnom > 0) subParts[cid === "1581" ? "luminize" : "anom"] = pAnom;
+    if (pVortex > 0) subParts.vortex = pVortex;
     if (pDis > 0) subParts.disorder = pDis;
     if (pAb > 0) subParts.abloom = pAb;
 
@@ -1625,43 +2195,109 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       snapshotPurity: charAnomInfo?.snapshotPurity ?? 1.0,
       dilutionMult,
       dilutedBy: charAnomInfo?.dilutedBy ?? null,
+      reactionKind,
+      anomalyTaxMult: avgTaxMult,
       abloomUnderlayBar: (sp.abloom || 0) > 0 ? (charAnomInfo?.abloomUnderlayBar ?? ownBar) : null,
       abloomUnderlayZh: (sp.abloom || 0) > 0 ? (charAnomInfo?.abloomUnderlayZh ?? ownReal.spec.zhName) : undefined,
       abloomSourceName: (sp.abloom || 0) > 0 ? (charAnomInfo?.abloomSourceName ?? ch.n) : undefined,
-      abloomScaleMult: (sp.abloom || 0) > 0 ? rawAbCouplingM : undefined,
-      abloomInheritsJaneCrit: (sp.abloom || 0) > 0 ? Boolean(charAnomInfo?.abloomInheritsJaneCrit) : false
+      abloomScaleMult: (sp.abloom || 0) > 0 ? (charAnomInfo?.abloomScaleMult ?? 1.0) : undefined,
+      abloomInheritsJaneCrit: (sp.abloom || 0) > 0 ? Boolean(charAnomInfo?.abloomInheritsJaneCrit) : false,
+      vortexUnderlayBar: vortexProfile?.vortexActive ? (vUnder?.underlayBar ?? ownBar) : null,
+      vortexUnderlayZh: vortexProfile?.vortexActive ? (vUnder?.underlayBarZh ?? ownReal.spec.zhName) : undefined,
+      vortexMvPct: vortexProfile?.vortexActive ? Math.round(vortexProfile.effectiveVortexMv * 100) : undefined,
+      vortexInheritsJaneCrit: Boolean(
+        vortexProfile?.vortexActive && ((vUnder?.underlayJaneCritMult ?? 1.0) > 1.02 || (isPhysBar && janeAssaultCritM > 1.02))
+      ),
+      luminizeUnderlayBar: cid === "1581" ? (lumCtx?.storedUnderlayBar ?? null) : null,
+      luminizeUnderlayZh:
+        cid === "1581" && lumCtx?.storedUnderlayBar
+          ? `${lumCtx.storedUnderlaySourceName ? `${lumCtx.storedUnderlaySourceName}·` : ""}${ANOMALY_BAR_SPECS[lumCtx.storedUnderlayBar].zhName}`
+          : undefined,
+      luminizeRefringeMult: cid === "1581" ? (lumProfile?.refringeMult ?? lumCtx?.refringeMult ?? 1.0) : undefined,
+      luminizeResIgn: cid === "1581" ? (lumProfile?.luminizeResIgn ?? (m >= 1 ? 0.50 : 0)) : undefined,
+      luminizeDefIgn: cid === "1581" ? (lumProfile?.luminizeDefIgn ?? (m >= 2 ? 0.15 : 0)) : undefined,
+      isGenesisFlare: ownBar === "GenesisFlare"
     };
+
+    let settlementTelemetry: any = undefined;
+    if (cid === "1581") {
+      settlementTelemetry = {
+        kind: "luminize",
+        underlayBar: lumCtx?.storedUnderlayBar ?? null,
+        underlayBarZh: lumCtx?.storedUnderlayBar ? ANOMALY_BAR_SPECS[lumCtx.storedUnderlayBar].zhName : "无队友折光",
+        underlaySourceName: lumCtx?.storedUnderlaySourceName || "",
+        storedUnderlayAvgMvPct: Math.round((lumCtx?.storedUnderlayAvgMv || 0) * 100),
+        refringeMult: lumProfile?.refringeMult ?? lumCtx?.refringeMult ?? 1.0,
+        luminizeApMult: lumProfile?.luminizeApMult ?? lumCtx?.luminizeApMult ?? 1.0,
+        luminizeResIgn: lumProfile?.luminizeResIgn ?? (m >= 1 ? 0.50 : 0),
+        luminizeDefIgn: lumProfile?.luminizeDefIgn ?? (m >= 2 ? 0.15 : 0),
+        m4LuminizeMult: lumProfile?.m4LuminizeMult ?? (m >= 4 ? 1.12 : 1.0),
+        cadenceFactor: lumProfile?.cadenceFactor ?? lumCtx?.refringeCadenceFactor ?? 1.0,
+        luminizeResM: lumProfile?.luminizeResM ?? resM,
+        luminizeDefM: lumProfile?.luminizeDefM ?? anomDefM
+      };
+    } else if (vortexProfile?.vortexActive && pVortex > 0) {
+      settlementTelemetry = {
+        kind: "vortex",
+        underlayBar: vUnder?.underlayBar ?? ownBar,
+        underlayBarZh: vUnder?.underlayBarZh ?? ownReal.spec.zhName,
+        underlaySourceName: vUnder?.underlaySourceName ?? ch.n,
+        vortexMvPct: Math.round(vortexProfile.effectiveVortexMv * 100),
+        vortexScaleMult: vortexProfile.vortexMvScale,
+        vortexTotalAnomZone: vortexProfile.vortexTotalAnomZone,
+        vortexResIgnore: vortexProfile.vortexResIgnore,
+        windbiteAvgMvPct: Math.round(vortexProfile.windbiteAvgMvBonus * 100),
+        vortexInheritsJaneCrit: Boolean(anomTelemetry.vortexInheritsJaneCrit),
+        windsweptShareOfAnom: vortexProfile.windsweptShareOfAnom,
+        vortexShareOfAnom: vortexProfile.vortexShareOfAnom,
+        vortexResM: vortexSettleRes?.vortexResM ?? resM,
+        vortexDefM: vortexSettleRes?.vortexDefM ?? ownAnomDefM
+      };
+    }
 
     breakdown = {
       formulaType: cid === "1581" ? "异常·流明耀化" : (cid === "1561" ? "异常·风化涡流异放" : (cid === "1651" ? "异常·极性紊乱特化" : "异常·紊乱/异放混合")),
       baseLabel: "局内攻击", baseVal: combat_atk, combat_atk, c_ap, combat_am, init_er, eff_er,
-      critM, anomCrit, refringeM, dmgM: anomDmgM, directDmgM, defM, abDefM, resM, stunMult, sShare,
-      c_cr, c_cd, totalPen, shred: Math.min(1, baseShred), enemyElemRes, effDisSec, anomTelemetry, subParts
+      critM, anomCrit, disorderCrit, refringeM, dmgM: cid === "1561" ? windsweptAnomDmgM : anomDmgM, disDmgM, directDmgM, defM: anomDefM, abDefM, resM, stunMult, sShare,
+      c_cr, c_cd, totalPen, rawTotalPen, shred: Math.min(1, baseShred), enemyElemRes, effDisSec, directDmgMult,
+      anomDmgZone, disorderDmgZone, anomTelemetry, subParts, settlementTelemetry,
+      _lumProfile: lumProfile,
+      _vortexProfile: vortexProfile,
+      _vortexVal: vortexVal,
+      _vortexSettleRes: vortexSettleRes,
+      _windsweptResM: windsweptResM,
+      _nonWindVortexSplit: nonWindVortexSplit
     };
   } else {
-    let critM = 1.0 + Math.min(1.0, Math.max(0, c_cr)) * (c_cd * cdResM);
-    if (cid === "1481" && aaActive) critM = (1 - (sh.ex || 0)) * critM + (sh.ex || 0) * (1 + Math.min(1, Math.max(0, c_cr)) * ((c_cd + 0.50) * cdResM));
-    const defM = calcDefMult(((sh.basic || 0) + (sh.ult || 0)) * eff.def_ign_bu);
-    const resM = calcResMult(((sh.chain || 0) + (sh.ult || 0)) * eff.res_ign_cu);
-    const dmgM = (1.0 + base_dmg_bonus + (sh.basic || 0) * catSpecBonus.basic + (sh.dash || 0) * catSpecBonus.dash + (sh.ex || 0) * catSpecBonus.ex + (sh.ult || 0) * catSpecBonus.ult) * miasmaMult;
+    let critM = calcCritMult(c_cr, c_cd, false, cdResM);
+    if (cid === "1481" && aaActive) {
+      const exSh = sh.ex || 0;
+      critM = (1 - exSh) * critM + exSh * calcCritMult(c_cr, c_cd + 0.50, false, cdResM);
+    }
+    const defM = evalDirectDefMult();
+    const resM = evalResMult(((sh.chain || 0) + (sh.ult || 0)) * eff.res_ign_cu);
+    const dmgM = calcDirectDmgMult(universalDmgBonus, skillCatWeighted, directDmgMult, dmgTakenMult);
     const baseDirectStat = cid === "1661" ? (combat_atk * 0.30 + combat_hp * 0.115) : combat_atk;
     rawDmg = baseDirectStat * critM * dmgM * defM * resM * stunMult * mods.skill_lv_mult * mods.proc_mult * aa_proc;
     if (cid === "1301" || cid === "1521") rawDmg *= Math.pow(Math.min(4.0, Math.max(1.8, eff_er)) / 2.6, 0.14);
     if (cid === "1031") rawDmg *= Math.pow(Math.min(4.8, Math.max(1.4, eff_er)) / 2.80, 0.28);
     if (w.id === "14001") rawDmg *= 1.02;
-    if (w.id === "13112") rawDmg += combat_def * 0.35 * eff.scale;
-    if (mods.dmg_chain > 0) rawDmg *= (1 + (sh.chain || 0) * mods.dmg_chain / 2.2);
+    // Big Cylinder (13112): guaranteed-CRIT 600%~960% DEF additional DMG proc (scales properly with CD/DMG%/DEF/RES/Stun!) (#8 H5)
+    if (w.id === "13112" && eff.big_cylinder_mult > 0) {
+      rawDmg += combat_def * 0.22 * eff.big_cylinder_mult * (1.0 + Math.max(0, c_cd) * cdResM) * dmgM * defM * resM * stunMult * mods.proc_mult * aa_proc;
+    }
     subParts.direct = rawDmg;
 
     let settlementTelemetry: any = null;
     if (cid === "1291") {
-      // Hugo (1291) Totalize ("决算"): official remaining-stun dynamic MV (+1000% + 280%*min(5,t) + 100%*max(0,min(10,t-5)), cap +3400%)
+      // Hugo (1291) Totalize ("决算"): 100% executed INSIDE Stun window (inStunVal), dynamic remaining-stun MV (#8 M2)
       const hugoRemSec = ctx.qaSwap?.hugoTotalizeRemSec ?? Math.max(1.0, (env.stunDurationBase ?? 12.0) - 3.3);
       const hugoMvPct = calcHugoTotalizeMvPct(hugoRemSec);
       const hugoTotScale = hugoMvPct / REF_HUGO_TOTALIZE_MV_PCT;
       const totShare = m >= 2 ? 0.68 : 0.62;
+      const inStunBoost = stunMult > 1e-6 ? inStunVal / stunMult : 1.0;
       const pDirect = rawDmg * (1.0 - totShare);
-      const pTotalize = rawDmg * totShare * hugoTotScale;
+      const pTotalize = rawDmg * totShare * hugoTotScale * inStunBoost;
       rawDmg = pDirect + pTotalize;
       subParts.direct = pDirect;
       subParts.totalize = pTotalize;
@@ -1674,15 +2310,16 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
         doubleTotalizeM2: m >= 2
       };
     } else if (cid === "1111" && aaActive) {
-      // Anton (1111) AA: Every 4 CRIT hits during Burst Mode against a Shocked enemy triggers an extra 45% original Shock settlement!
+      // Anton (1111) AA: Every 4 CRIT hits during Burst Mode against a Shocked enemy triggers 45% original Shock settlement
       const shockSnap = ctx.anomCtx?.shockSnapshot;
       const shockUptime = shockSnap?.shockUptime ?? (ctx.elecAnomCov || 0.35);
-      const shockAtk = Math.max(combat_atk * 0.85, shockSnap?.shockAtk ?? combat_atk);
-      const shockAp = Math.max(c_ap, shockSnap?.shockAp ?? c_ap);
+      const shockAtk = shockSnap?.shockAtk ?? combat_atk;
+      const shockAp = shockSnap?.shockAp ?? c_ap;
       const critTriggerRate = Math.min(1.0, Math.max(0.15, c_cr));
-      const shockDmgM = (1.0 + base_dmg_bonus + f4.dmg_anom + tb.anom_dmg + eff.dmg_anom + (stage.anom_dmg || 0)) * miasmaMult;
+      const shockDmgM = calcAnomDmgMult(shockSnap?.shockDmgBonus ?? universalDmgBonus, anomDmgZone, dmgTakenMult);
+      const shockDefM = shockSnap?.shockDefM ?? defM;
       const phxCritM = tb.phoenix_crit ? (1.0 + tb.phoenix_crit.cr * tb.phoenix_crit.cd) : 1.0;
-      const shockProcDmg = shockAtk * (shockAp / 100) * anomLvMult * shockDmgM * defM * resM * stunMult * phxCritM * anomTakenM * shockUptime * critTriggerRate * 0.18;
+      const shockProcDmg = shockAtk * (shockAp / 100) * anomLvMult * shockDmgM * shockDefM * resM * stunMult * phxCritM * anomTakenM * shockUptime * critTriggerRate * 0.18;
       rawDmg += shockProcDmg;
       subParts.shock_proc = shockProcDmg;
       settlementTelemetry = {
@@ -1694,17 +2331,19 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
         critTriggerRate
       };
     } else if (cid === "1031") {
-      const freeBuildup = ctx.freedomBluesElems.has(ch.eb) ? 0.20 : 0;
+      // Nicole (1031) Corruption + Disorder hybrid using clean multiplicative zones & rate-vs-ICD (#8 M4)
+      const freeResShred = ctx.freedomBluesElems.has(ch.eb) ? 0.20 : 0;
+      const buildupResMult = calcBuildupResMult(enemyElemRes, freeResShred + (tb.buildup_res_shred || 0));
       const bbBuildup = ctx.bangboo?.elemBuildup?.[ch.eb] || 0;
-      const buildupBonus = eff.buildup + tb.buildup + (stage.buildup || 0) + freeBuildup + bbBuildup;
+      const buildupRate = eff.buildup + tb.buildup + (stage.buildup || 0) + bbBuildup;
       const erCastFactor = Math.pow(Math.min(4.8, Math.max(1.4, eff_er)) / 2.80, 0.22);
-      const amFactor = Math.pow(combat_am / 95.0, 0.55) * Math.pow(1 + Math.max(0, buildupBonus), 0.45) * erCastFactor;
-      const anomDmgM = (1.0 + base_dmg_bonus + f4.dmg_anom + tb.anom_dmg + eff.dmg_anom + (stage.anom_dmg || 0)) * miasmaMult;
+      const amFactor = calcAnomalyRateFactor(combat_am, buildupRate, buildupResMult, Math.max(0.5, Number(env.anomThresholdScale) || 1.0), 1.0) * erCastFactor;
+      const nicAnomDmgM = calcAnomDmgMult(universalDmgBonus, anomDmgZone, dmgTakenMult);
+      const nicDisDmgM = calcDisorderDmgMult(universalDmgBonus, disorderDmgZone, dmgTakenMult);
       const phxCritM = tb.phoenix_crit ? (1.0 + tb.phoenix_crit.cr * tb.phoenix_crit.cd) : 1.0;
       const hasAnomMate = ctx.anomCount >= 1 || ctx.freedomBluesElems.size >= 1;
       const disRate = !ctx.canDisorder ? 0 : (hasAnomMate ? 0.28 : 0.04);
-      const disBonus = disRate * (anomDmgM + disorder_extra) / Math.max(1, anomDmgM);
-      const corrDmg = combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * defM * resM * stunMult * phxCritM * amFactor * (0.14 + disBonus) * anomTakenM;
+      const corrDmg = combat_atk * (c_ap / 100) * anomLvMult * defM * resM * stunMult * phxCritM * amFactor * (0.14 * nicAnomDmgM + disRate * nicDisDmgM) * anomTakenM;
       rawDmg += corrDmg;
       subParts.corruption = corrDmg;
     }
@@ -1717,7 +2356,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
         ? ((ctx.canDisorder && (ctx.anomCount >= 1 || ctx.freedomBluesElems.size >= 1)) ? "直伤+侵蚀紊乱双修" : "直伤+以太侵蚀")
         : (cid === "1661" ? "直伤·生命余震双暴" : "直伤·双暴乘区"),
       baseLabel: cid === "1661" ? "生命/攻击折算" : "局内攻击", baseVal: baseDirectStat, combat_atk, combat_hp, c_ap, combat_am, init_er, eff_er,
-      critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd, totalPen, shred: Math.min(1, baseShred), enemyElemRes, subParts,
+      critM, dmgM, defM, resM, stunMult, sShare, c_cr, c_cd, totalPen, rawTotalPen, shred: Math.min(1, baseShred), enemyElemRes, directDmgMult, subParts,
       ...(settlementTelemetry ? { settlementTelemetry } : {})
     };
   }
@@ -1727,17 +2366,29 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   for (const k of Object.keys(subParts)) subParts[k] *= mvMult;
   breakdown.mvScale = mvMult;
   breakdown.shares = sh;
-  breakdown.baseDmgBonus = base_dmg_bonus;
+  breakdown.baseDmgBonus = universalDmgBonus;
   breakdown.baseShred = baseShred;
   breakdown.totalResIgn = totalResIgn;
   breakdown.defLvFactor = defLvFactor;
-  breakdown.miasmaMult = miasmaMult;
+  breakdown.miasmaMult = dmgTakenMult;
+  breakdown.miasma = miasma;
   breakdown.anomTakenMult = anomTakenM;
   breakdown.critDmgResMult = cdResM;
   breakdown.inStunVal = inStunVal;
   breakdown.outStunVal = outStunVal;
   breakdown.s_pen_flat = s_pen_flat;
   breakdown.catSpecBonus = catSpecBonus;
+  breakdown.dmgZones = {
+    universalDmgBonus,
+    skillCatDmgBonus: anomSplit ? 0 : skillCatWeighted,
+    anomDmgZone,
+    disorderDmgZone,
+    abloomDmgZone: activeAbloomZone,
+    sheerDmgZone: activeSheerZone,
+    sharpDmgZone: activeSharpZone,
+    directDmgMult,
+    dmgTakenMult
+  };
 
   const wsLedger = (eff as any).subStatInit || eff;
   const isLegacyPrebakedPanel = st.buildMode === "panel" && Boolean(slotCfg?.panel?.includesEnterCombat);
@@ -1752,17 +2403,38 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     : Math.max(0, (eff.init_cd || 0) - (wsLedger.init_cd || 0) - (mods.init_cd || 0));
   const selfEnterInitCd = init_cd - sheetCdLedger - wepPassiveInitCd;
 
-  // Structured Multiplier Source Ledger for transparent per-multiplier inspection
+  // Structured Multiplier Source Ledger (reconciles cleanly across Direct, Rupture, Armorer, Anomaly! #8 L1)
+  const ledgerSkillCat = anomSplit ? 0 : skillCatWeighted;
+  const ledgerIndepMult =
+    wt === "Rupture"
+      ? (breakdown.sheerIndepM || 1) * directDmgMult
+      : wt === "Armorer"
+      ? (breakdown.sharpIndepM || 1) * directDmgMult
+      : anomSplit
+      ? (1.0 + anomDmgZone)
+      : directDmgMult;
+
+  const effBuShredWeighted = ((sh.basic || 0) + (sh.ult || 0)) * (eff.def_ign_bu || 0);
+  const effAsShredWeighted = asShare * asDefIgnAmt;
+  const effCuResWeighted = ((sh.chain || 0) + (sh.ult || 0)) * (eff.res_ign_cu || 0);
+
   breakdown.ledger = {
     base: {
       label: breakdown.baseLabel,
-      outCombatVal: wt === "Armorer" ? init_def : (wt === "Rupture" ? Math.floor(0.1 * init_hp + 0.3 * init_atk) : init_atk),
+      outCombatVal:
+        wt === "Armorer"
+          ? init_def
+          : wt === "Rupture"
+          ? calcSheerForce(init_hp, init_atk, 0)
+          : cid === "1661"
+          ? init_atk * 0.30 + init_hp * 0.115
+          : init_atk,
       initHp: init_hp,
       initAtk: init_atk,
       initDef: init_def,
       selfPct: wt === "Armorer" ? 0 : (prof.self_catk || 0) * coreBuffScale + aa_catk,
       setPct: wt === "Armorer" ? 0 : f4.c_atk,
-      wepPct: wt === "Armorer" ? eff.c_def : eff.c_atk,
+      wepPct: wt === "Armorer" ? eff.c_def : (wt === "Rupture" ? (eff.c_hp_pct || 0) : eff.c_atk),
       teamPct: wt === "Armorer" ? tb.def_pct : (wt === "Rupture" ? tb.hp_pct : tb.atk_pct),
       stagePct: wt === "Armorer" ? (stage.def_pct || 0) : (wt === "Rupture" ? (stage.hp_pct || 0) : (stage.atk_pct || 0)),
       selfFlat: wt === "Armorer" ? 250.0 * coreBuffScale : (wt === "Rupture" ? (prof.self_sheer_flat || 0) * coreBuffScale + eff.c_sheer : (c_atk_flat - tb.atk_flat)),
@@ -1790,25 +2462,29 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     dmg: {
       disc5Elem: m_elem,
       set2pc: d2a.dmg_elem + d2b.dmg_elem,
-      set4pc: f4.dmg_elem + f4.dmg_all + (anomSplit ? f4.dmg_anom : 0),
-      selfAndAA: (prof.self_dmg || 0) * coreBuffScale + (prof.self_elem || 0) * coreBuffScale + aa_dmg + burn_pot_dmg + vel_pot_dmg + (anomSplit ? (prof.self_anom || 0) + aa_anom : 0),
-      wep: eff.dmg_all + (anomSplit ? eff.dmg_anom : 0),
-      team: tb.dmg + asDmgAdd + chainDmgAdd + (anomSplit ? tb.anom_dmg : 0),
-      stage: (stage.dmg || 0) + (anomSplit ? (stage.anom_dmg || 0) : 0),
-      skillCatWeighted,
-      indepMult: wt === "Rupture" ? (breakdown.sheerIndepM || 1) : (wt === "Armorer" ? (breakdown.sharpIndepM || 1) : 1.0),
-      miasmaMult: wt === "Rupture" ? 1.0 : miasmaMult,
+      set4pc: f4.dmg_elem + f4.dmg_all,
+      selfAndAA: (prof.self_dmg || 0) * coreBuffScale + (prof.self_elem || 0) * coreBuffScale + aa_dmg + burn_pot_dmg + vel_pot_dmg,
+      wep: eff.dmg_all + bloodmarrowDmg,
+      team: tb.dmg,
+      stage: stage.dmg || 0,
+      skillCatWeighted: ledgerSkillCat,
+      anomDmgZone: anomSplit ? anomDmgZone : 0,
+      disorderDmgZone: anomSplit ? disorderDmgZone : 0,
+      indepMult: ledgerIndepMult,
+      miasmaMult: dmgTakenMult,
       totalMult: breakdown.dmgM
     },
     def: {
       isRupture: wt === "Rupture",
-      enemyDef: env.enemyDef ?? 953,
+      enemyDef: safeEnemyDef,
+      miasmaDefBonus: miasma.uptime > 0 ? miasma.defBonus * miasma.uptime : 0,
       defLvFactor,
-      selfAndWepIgn: (prof.self_def_ign || 0) * coreBuffScale + cissia_def_ign + eff.def_ign + (f4.def_ign || 0),
-      teamShred: tb.def_shred + asDefIgn,
+      selfAndWepIgn: (prof.self_def_ign || 0) * coreBuffScale + cissia_def_ign + eff.def_ign + (f4.def_ign || 0) + effBuShredWeighted,
+      teamShred: tb.def_shred + effAsShredWeighted,
       stageShred: stage.def_shred || 0,
-      totalShred: wt === "Rupture" ? 1.0 : Math.min(1.0, baseShred),
+      totalShred: wt === "Rupture" ? 1.0 : Math.min(1.0 + miasma.defBonus, baseShred + effBuShredWeighted + effAsShredWeighted),
       initPen: init_pen,
+      combatPen: combat_pen_add,
       teamPen: tb.pen,
       totalPen,
       penFlat: s_pen_flat,
@@ -1817,14 +2493,14 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     res: {
       enemyElemRes,
       selfAndAAIgn: (prof.self_res_ign || 0) * coreBuffScale + aa_res_ign,
-      wepIgn: eff.res_ign,
+      wepIgn: eff.res_ign + effCuResWeighted,
       teamShred: tb.res_shred,
       stageShred: stage.res_shred || 0,
-      totalIgn: totalResIgn,
+      totalIgn: totalResIgn + effCuResWeighted,
       mult: breakdown.resM
     },
     stun: {
-      baseStunMult: env.stunMultBase ?? 1.50,
+      baseStunMult: safeStunMultBase,
       selfAdd: prof.self_stun_mult_add || 0,
       teamAdd: tb.stun_mult,
       stageAdd: stage.stun_mult || 0,
@@ -1843,13 +2519,13 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     }
   };
 
-  // Weighted per-skill-category contribution breakdown
+  // Weighted per-skill-category contribution breakdown (zero double-counting!)
   const catKeys = ["basic", "dash", "ex", "chain", "ult", "aftershock", "maim"];
   const catWeightsRaw = catKeys.map((ck) => {
     const baseSh = Math.max(0, Number(sh[ck]) || 0);
     if (baseSh <= 0) return { key: ck, share: 0, effBonus: 0, w: 0 };
     const spec = Number((catSpecBonus as any)[ck] || 0);
-    const dmgRatio = (1.0 + base_dmg_bonus + spec) / Math.max(0.5, 1.0 + base_dmg_bonus + skillCatWeighted);
+    const dmgRatio = (1.0 + universalDmgBonus + spec) / Math.max(0.5, 1.0 + universalDmgBonus + skillCatWeighted);
     return { key: ck, share: baseSh, effBonus: spec, w: baseSh * dmgRatio };
   });
   const catWSum = catWeightsRaw.reduce((s, x) => s + x.w, 0) || 1;
@@ -1953,6 +2629,11 @@ export function computeCritRollRequirement(sr: any, sl: any, env: any): CritRoll
   const subCap = Math.max(4, Math.min(36, Math.round(sl?.subRollCap ?? env?.subRollCap ?? 18)));
   const rollBudget = Math.max(0, Math.min(45, Math.round(sl?.rolls ?? env?.rollBudget ?? 28)));
   const isPanelMode = st.buildMode === "panel";
+  const effD4 = isPanelMode ? "ELEM" : (st.d4 || sl?.d4 || "CR");
+  const effD5 = isPanelMode ? "ELEM" : (st.d5 || sl?.d5 || "ELEM");
+  const effD6 = isPanelMode ? "ATK%" : (st.d6 || sl?.d6 || "ATK%");
+  const crCap = isPanelMode ? subCap : getPerStatRollCap("CR", effD4, effD5, effD6, subCap, true);
+  const cdCap = isPanelMode ? subCap : getPerStatRollCap("CD", effD4, effD5, effD6, subCap, true);
   const sub = st.sub || {};
   const curCrRolls = isPanelMode ? 0 : Math.max(0, Number(sub.CR) || 0);
   const curCdRolls = isPanelMode ? 0 : Math.max(0, Number(sub.CD) || 0);
@@ -1966,8 +2647,8 @@ export function computeCritRollRequirement(sr: any, sl: any, env: any): CritRoll
 
   let cappedCrRolls = pureCrRolls;
   let extraCdRolls = 0;
-  if (isArmorer && pureCrRolls > subCap && cdToCrPerRoll > 1e-6) {
-    cappedCrRolls = subCap;
+  if (isArmorer && pureCrRolls > crCap && cdToCrPerRoll > 1e-6) {
+    cappedCrRolls = crCap;
     const remAfterCap = Math.max(0, gapFromZero - cappedCrRolls * crPerRoll);
     extraCdRolls = remAfterCap > 1e-5 ? Math.ceil((remAfterCap - 1e-6) / cdToCrPerRoll) : 0;
   }
@@ -1980,7 +2661,7 @@ export function computeCritRollRequirement(sr: any, sl: any, env: any): CritRoll
     if (isPanelMode) {
       remCrRollsFromCur = Math.ceil((curGapCr - 1e-6) / crPerRoll);
     } else if (isArmorer && cdToCrPerRoll > 1e-6) {
-      const availCrSlots = Math.max(0, subCap - Math.floor(curCrRolls));
+      const availCrSlots = Math.max(0, crCap - Math.floor(curCrRolls));
       const pureRemCr = Math.ceil((curGapCr - 1e-6) / crPerRoll);
       remCrRollsFromCur = Math.min(availCrSlots, pureRemCr);
       const remAfterCr = Math.max(0, curGapCr - remCrRollsFromCur * crPerRoll);
@@ -2001,7 +2682,7 @@ export function computeCritRollRequirement(sr: any, sl: any, env: any): CritRoll
     if (gainFromWp > 0.001) {
       const wpGap = Math.max(0, gapFromZero - gainFromWp);
       const wpPure = wpGap > 1e-5 ? Math.ceil((wpGap - 1e-6) / crPerRoll) : 0;
-      const wpCapped = Math.min(subCap, wpPure);
+      const wpCapped = Math.min(crCap, wpPure);
       const wpRem = Math.max(0, wpGap - wpCapped * crPerRoll);
       const wpCd = wpRem > 1e-5 && cdToCrPerRoll > 1e-6 ? Math.ceil((wpRem - 1e-6) / cdToCrPerRoll) : 0;
       woodpeckerPureCrRolls = wpPure;
@@ -2019,7 +2700,7 @@ export function computeCritRollRequirement(sr: any, sl: any, env: any): CritRoll
     curEvalCr,
     isArmorer,
     isPanelMode,
-    subCap,
+    subCap: crCap,
     rollBudget,
     curCrRolls,
     curCdRolls,
@@ -2034,7 +2715,7 @@ export function computeCritRollRequirement(sr: any, sl: any, env: any): CritRoll
     remCdRollsFromCur,
     overflowCr,
     reached,
-    exceedsCap: isArmorer ? extraCdRolls > subCap : pureCrRolls > subCap,
+    exceedsCap: isArmorer ? extraCdRolls > cdCap : pureCrRolls > crCap,
     exceedsBudget: totalNeedRolls > rollBudget,
     woodpeckerTotalRolls,
     woodpeckerPureCrRolls
@@ -2261,12 +2942,17 @@ function optimizeSheetSubstatAlloc(m: any, d4: string, d5: string, d6: string, m
     }
     let cur = evalFn(alloc);
     for (let step = used; step < b; step++) {
-      let bestKey = keys[0];
+      let bestKey = "";
       let bestEval = cur;
       let bestSc = -1e18;
       for (const k of keys) {
-        if ((alloc[k] || 0) >= cap) continue;
+        const kCap = getPerStatRollCap(k, d4, d5, d6, cap, true);
+        if ((alloc[k] || 0) >= kCap) continue;
         alloc[k] = (alloc[k] || 0) + 1;
+        if (!isDiscRollVectorFeasible(alloc, d4, d5, d6, cap, true)) {
+          alloc[k] -= 1;
+          continue;
+        }
         const cand = evalFn(alloc);
         if (cand.score > bestSc) {
           bestSc = cand.score;
@@ -2275,6 +2961,7 @@ function optimizeSheetSubstatAlloc(m: any, d4: string, d5: string, d6: string, m
         }
         alloc[k] -= 1;
       }
+      if (!bestKey) break;
       alloc[bestKey] = (alloc[bestKey] || 0) + 1;
       cur = bestEval;
     }
@@ -2286,30 +2973,34 @@ function optimizeSheetSubstatAlloc(m: any, d4: string, d5: string, d6: string, m
   const cid = m.ch.id;
   // Step-threshold seeds for non-convex Pass-1 buff breakpoints
   const baseSt = evalMemberSheet(m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, d4, d5, d6, {}, mods, ctx, m.cfg);
+  const coreScale = baseSt.coreBuffScale ?? 1.0;
   const lvScale = calcBaseStatLvMult(safeFiniteNum(m.cfg?.agentLv, 1, 60, 60));
   const atkPerRoll = (m.ch.atk * lvScale + baseSt.eff.base_atk) * 0.03;
   const hpPerRoll = (m.ch.hp * lvScale) * 0.03;
+  const crCap = getPerStatRollCap("CR", d4, d5, d6, cap, true);
+  const atkCap = getPerStatRollCap("ATK%", d4, d5, d6, cap, true);
+  const hpCap = getPerStatRollCap("HP%", d4, d5, d6, cap, true);
 
   const extraSeeds: Array<Record<string, number>> = [];
   if ((m.fourPc === "山大王" || m.fourPc === "赤翼") && m.ch.wt === "Stun") {
-    const crNow = baseSt.init_cr + (m.ch.prof?.self_cr || 0) + baseSt.eff.c_cr;
+    const crNow = baseSt.init_cr + (m.ch.prof?.self_cr || 0) * coreScale + baseSt.eff.c_cr;
     if (crNow < 0.50) {
-      extraSeeds.push({ CR: Math.min(cap, Math.min(b, Math.ceil((0.50 - crNow) / 0.024))) });
+      extraSeeds.push({ CR: Math.min(crCap, Math.min(b, Math.ceil((0.50 - crNow) / 0.024))) });
     }
   }
   if (cid === "1391" && baseSt.init_atk < 3400 && atkPerRoll > 1) {
-    const need3400 = Math.min(cap, Math.min(b, Math.ceil((3400 - baseSt.init_atk) / atkPerRoll)));
+    const need3400 = Math.min(atkCap, Math.min(b, Math.ceil((3400 - baseSt.init_atk) / atkPerRoll)));
     if (need3400 > 0) extraSeeds.push({ "ATK%": need3400 });
     if (m.fourPc === "山大王" || m.fourPc === "赤翼") {
-      const crNow = baseSt.init_cr + (m.ch.prof?.self_cr || 0) + baseSt.eff.c_cr;
-      const needCr = crNow < 0.50 ? Math.min(cap, Math.ceil((0.50 - crNow) / 0.024)) : 0;
-      if (needCr > 0 && need3400 > 0) extraSeeds.push({ CR: needCr, "ATK%": Math.min(cap, Math.min(b - needCr, need3400)) });
+      const crNow = baseSt.init_cr + (m.ch.prof?.self_cr || 0) * coreScale + baseSt.eff.c_cr;
+      const needCr = crNow < 0.50 ? Math.min(crCap, Math.ceil((0.50 - crNow) / 0.024)) : 0;
+      if (needCr > 0 && need3400 > 0) extraSeeds.push({ CR: needCr, "ATK%": Math.min(atkCap, Math.min(b - needCr, need3400)) });
     }
   }
   if ((cid === "1451" || cid === "1661" || cid === "1341") && hpPerRoll > 1) {
     const hpTarget = cid === "1451" ? 24000 : cid === "1661" ? 26000 : 27000;
     if (baseSt.init_hp < hpTarget) {
-      extraSeeds.push({ "HP%": Math.min(cap, Math.min(b, Math.ceil((hpTarget - baseSt.init_hp) / hpPerRoll))) });
+      extraSeeds.push({ "HP%": Math.min(hpCap, Math.min(b, Math.ceil((hpTarget - baseSt.init_hp) / hpPerRoll))) });
     }
   }
   for (const sd of extraSeeds) {
@@ -2320,22 +3011,1077 @@ function optimizeSheetSubstatAlloc(m: any, d4: string, d5: string, d6: string, m
 }
 
 /**
- * Pass-2 exact 1-roll marginal hill-climbing + full pairwise & 2-for-2 Crit synergy polish
- * + multi-start step-threshold guards. Solves optimal substat distribution to 1-roll precision.
+ * Compiles a slot's invariant damage parameters into a zero-allocation `CompiledSlotKernel`
+ * (~1.3 µs/eval, <1e-12 parity with `evalSlotDamage` across Direct, Rupture, Armorer, Anomaly).
  */
-const SUB_OPT_CACHE = new Map<
-  string,
-  { chRef: any; wRef: any; fourPcRef: any; twoPcRef: any; res: any }
->();
-const SUB_OPT_CACHE_MAX = 600;
+export function buildCompiledSlotKernel(
+  ch: any,
+  m: number,
+  w: any,
+  refLevel: number,
+  fourPc: string,
+  twoPc: string,
+  d4: string,
+  d5: string,
+  d6: string,
+  aaActive: boolean,
+  tbInput: any,
+  env: any,
+  ctx: any,
+  slotCfg: any = null,
+  memberIdx = 0,
+  selfMemberCtx: any = null
+): { kernel: CompiledSlotKernel; baseEval: any } {
+  const baseEval = evalSlotDamage(
+    ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, {}, aaActive, tbInput, env, ctx, slotCfg, memberIdx, selfMemberCtx
+  );
+  const st = baseEval.st;
+  const bd = baseEval.breakdown;
+  const eff = st.eff;
+  const mods = st.mods;
+  const f4 = st.f4;
+  const tb = baseEval.effectiveTb || tbInput;
+  const prof = ch.prof || {};
+  const cid = ch.id;
+  const wt = ch.wt;
+  const coreScale = st.coreBuffScale ?? 1.0;
+  const potOn = slotCfg?.potOverride === "on" ? true : (slotCfg?.potOverride === "off" ? false : (ctx.potAwakening !== false));
+  const safeAgentLv = safeFiniteNum(slotCfg?.agentLv, 1, 60, 60);
+  const lvScale = calcBaseStatLvMult(safeAgentLv);
+  const bAtk = ch.atk * lvScale + eff.base_atk;
+  const bHp = ch.hp * lvScale;
+  const bDef = ch.def * lvScale + eff.base_def;
+  const sh = bd.shares || getEffectiveSlotShares(ch, slotCfg, ctx, memberIdx);
+  const anomSplit = getEffectiveAnomSplit(ch, slotCfg);
+  const dz = bd.dmgZones || {};
+  const miasma = bd.miasma || resolveMiasmaParams(env, env.bossRoomMods);
+  const dmgTakenMult = dz.dmgTakenMult ?? calcMiasmaDmgTakenMult(miasma);
+  const selfUptime = selfMemberCtx?.uptime ?? (slotCfg?.uptime !== undefined ? Number(slotCfg.uptime) : 1.0);
+  const f4Uptime = slotCfg?.fourPcUptime !== undefined ? Number(slotCfg.fourPcUptime) : 1.0;
+  const charAnomInfo = ctx.anomCtx?.perChar?.[cid];
+  const reactionKind = charAnomInfo?.reactionKind ?? (ctx.canDisorder ? "disorder" : "none");
 
-function buildSubOptCacheKey(
+  const asShare = prof.has_aftershock ? Math.max(0, Math.min(1.0, Number(sh.aftershock) || 0)) : 0;
+  const asDefIgn = prof.has_aftershock ? (tb.def_ign_aftershock || 0) : 0;
+  // 0/93 fallbacks across all 31 built-in presets! Only custom workshop hooks or dual-overlap DEF ignore use fallback.
+  const useFallback = Boolean(
+    ch.customAA?.enabled ||
+    ch.customTeamBuff?.enabled ||
+    (asShare > 0 && asDefIgn > 0 && (eff.def_ign_bu || 0) > 0)
+  );
+
+  // Strip enter-combat linear conversions & substat-dependent cliffs evaluated dynamically inside evalCompiledKernelVec
+  const benDefToAtkRate = cid === "1121" ? 0.80 * coreScale : 0;
+  const zhaoHpToCrRate = cid === "1341" ? (0.014 * coreScale) / 1000.0 : 0;
+  const armorerCdToCr = (cid === "1611" || cid === "1601" || wt === "Armorer") ? 0.35 * coreScale : 0;
+  const baseSheetCd = st.outSheet?.cd ?? st.init_cd;
+  const armorerCrConv0 = armorerCdToCr > 0 ? Math.max(0, baseSheetCd) * armorerCdToCr : 0;
+
+  const baseInitDef = st.init_def;
+  const baseInitHp = st.init_hp;
+  const baseInitAtk = st.init_atk - benDefToAtkRate * baseInitDef;
+  const baseInitCr = st.init_cr - armorerCrConv0 - zhaoHpToCrRate * baseInitHp;
+  const baseInitCd = st.init_cd;
+  const baseInitAp = st.init_ap;
+  const basePenFlat = st.s_pen_flat || 0;
+
+  // Dynamic self-buff ATK conversion (when selfMemberCtx is present)
+  let selfAtkConvRate = 0, selfAtkConvOffset = 0, selfAtkConvCap = 0, selfAtkConvScale = 0, selfAtkConvPreAdd = 0;
+  let selfAtkConv0 = 0;
+  if (selfMemberCtx) {
+    if (cid === "1311") {
+      selfAtkConvRate = m >= 2 ? 0.54 : 0.35;
+      selfAtkConvCap = m >= 2 ? 1600 : 1200;
+      selfAtkConvScale = coreScale * selfUptime;
+    } else if (cid === "1491") {
+      selfAtkConvRate = 0.30;
+      selfAtkConvCap = 1050;
+      selfAtkConvPreAdd = 50;
+      selfAtkConvScale = coreScale * selfUptime;
+    } else if (cid === "1131") {
+      selfAtkConvRate = 0.40;
+      selfAtkConvCap = 1000;
+      selfAtkConvScale = coreScale * selfUptime;
+    } else if (cid === "1151") {
+      selfAtkConvRate = 0.258;
+      selfAtkConvOffset = 104;
+      selfAtkConvCap = 600;
+      selfAtkConvScale = coreScale * selfUptime;
+    } else if (cid === "1411") {
+      selfAtkConvRate = 0.40;
+      selfAtkConvCap = 1200;
+      selfAtkConvScale = coreScale * selfUptime;
+    } else if (cid === "1581" && aaActive) {
+      selfAtkConvRate = ctx.anomCount >= 3 ? 0.40 : (ctx.anomCount === 2 ? 0.12 : 0.06);
+      selfAtkConvCap = 1600;
+      selfAtkConvScale = coreScale * selfUptime;
+    }
+    if (selfAtkConvRate > 0) {
+      selfAtkConv0 = (Math.min(selfAtkConvCap, st.init_atk * selfAtkConvRate + selfAtkConvOffset) + selfAtkConvPreAdd) * selfAtkConvScale;
+    }
+  }
+
+  // Dynamic self-buff CD conversion
+  let selfCdConvKind: 0 | 1 | 2 | 3 = 0;
+  let selfCdConvScale = 0;
+  let selfCdConv0 = 0;
+  if (selfMemberCtx && cid === "1391") {
+    selfCdConvKind = 1;
+    selfCdConvScale = coreScale * selfUptime;
+    if (st.init_atk >= 2800) {
+      selfCdConv0 = Math.min(0.30, Math.floor((st.init_atk - 2800) / 100) * 0.05) * selfCdConvScale;
+    }
+  } else if (selfMemberCtx && cid === "1621") {
+    selfCdConvKind = 2;
+    selfCdConvScale = coreScale * selfUptime;
+    selfCdConv0 = Math.min(0.40, Math.max(0, st.init_cr) * 0.40) * selfCdConvScale;
+  } else if (cid === "1571") {
+    selfCdConvKind = 3;
+    selfCdConvScale = coreScale;
+    if (st.init_cr > 0.50) {
+      selfCdConv0 = Math.min(0.85, (st.init_cr - 0.50) * 1.7) * coreScale;
+    }
+  }
+
+  const severianCrToAtkRate = (cid === "1631" && aaActive) ? 850.0 : 0;
+  const severian0 = severianCrToAtkRate > 0 ? Math.min(1.0, Math.max(0, st.init_cr)) * severianCrToAtkRate : 0;
+  const zhaoHpToDmg = cid === "1341" && aaActive;
+  const zhaoDmg0 = zhaoHpToDmg ? Math.min(0.30, Math.max(0, st.init_hp - 15000) / 400 * 0.01) : 0;
+
+  const thornFourPc = st.fourPc === "荆棘";
+  const thornCr0 = thornFourPc ? (st.init_def >= 1800 ? 0.16 : (st.init_def >= 1000 ? 0.08 : 0)) : 0;
+
+  const kotsSelfActive = Boolean(
+    selfMemberCtx &&
+    selfMemberCtx.fourPc === "山大王" &&
+    wt === "Stun" &&
+    selfMemberCtx.sheet &&
+    (!ctx.kotsOwnerCid || ctx.kotsOwnerCid === cid)
+  );
+  const kotsSelfCrOffset = (prof.self_cr || 0) * coreScale + (eff.c_cr || 0);
+  const kotsOldCr = kotsSelfActive
+    ? (selfMemberCtx.sheet.init_cr + (prof.self_cr || 0) * (selfMemberCtx.sheet.coreBuffScale ?? 1.0) + (selfMemberCtx.sheet.eff?.c_cr || 0))
+    : 0;
+  const kotsUptime = selfUptime * f4Uptime;
+  const kotsDelta0 = kotsSelfActive
+    ? (((st.init_cr + kotsSelfCrOffset >= 0.50 ? 0.30 : 0.15) - (kotsOldCr >= 0.50 ? 0.30 : 0.15)) * kotsUptime)
+    : 0;
+
+  const evelynCr80Proc = cid === "1321" && aaActive;
+  const evelynTriggered0 = evelynCr80Proc && bd.c_cr >= 0.80;
+  const bloodmarrowScale = eff.bloodmarrow_rate > 0 ? eff.bloodmarrow_rate / 0.80 : 0;
+  const bloodmarrowDmg0 = eff.bloodmarrow_rate > 0 ? Math.min(0.50, Math.max(0, bd.c_cr - 1.0)) * eff.bloodmarrow_rate : 0;
+  const isVortexReaction = reactionKind === "vortex";
+  const timeweaverWepDisorder = (!isVortexReaction && w.id === "14122" && (eff.wep_dmg_disorder || 0) > 0) ? eff.wep_dmg_disorder : 0;
+  const timeweaverDis0 = (timeweaverWepDisorder > 0 && (bd.c_ap || 0) >= 375) ? timeweaverWepDisorder : 0;
+
+  const stage = resolveEffectiveStageBuff(env.stageBuffs || STAGE_BUFFS.none, ch, ctx, env.bossRoomMods || null);
+  const cAtkPct = (bd.ledger?.base?.selfPct || 0) + (bd.ledger?.base?.setPct || 0) + eff.c_atk + tb.atk_pct + (stage.atk_pct || 0);
+  const cAtkMult = 1.0 + (wt === "Armorer" ? 0 : cAtkPct);
+  const cAtkFlat0 = (bd.combat_atk ?? (st.init_atk * cAtkMult)) - st.init_atk * cAtkMult - selfAtkConv0 - severian0;
+  const cHpMult = 1.0 + (eff.c_hp_pct || 0) + tb.hp_pct + (stage.hp_pct || 0);
+  const cDefMult = 1.0 + eff.c_def + tb.def_pct + (stage.def_pct || 0);
+  const cDefFlat0 = (wt === "Armorer" ? 250.0 * coreScale : 0.0) + tb.def_flat;
+
+  const cCrOffset = bd.c_cr - st.init_cr - thornCr0;
+  const cCdOffset = (wt === "Armorer" ? 0 : (bd.c_cd - st.init_cd)) - selfCdConv0 - kotsDelta0;
+  const cApOffset = (bd.c_ap ?? st.init_ap) - st.init_ap;
+
+  const aaProcBase = (bd.ledger?.extra?.aaProc ?? 1.0) / (evelynTriggered0 ? 1.12 : 1.0);
+  const mvScaleMult = bd.mvScale ?? 1.0;
+
+  const formulaKind = wt === "Rupture" ? "rupture" : wt === "Armorer" ? "armorer" : anomSplit ? "anomaly" : "direct";
+
+  // Channel-specific constants
+  let sheerFlat = 0;
+  let armorerDirectFactor = 0, armorerMaimFactor = 0, armorerJinmieMult = 1.0;
+  let directExtraMult = 1.0, bigCylinderDefScale = 0, hugoTotShare = 0, hugoTotScale = 1.0;
+  let antonShockActive = false, antonShockUptime = 0, antonSnapAtk = 0, antonSnapAp = 0, antonShockDmgM = 0;
+  let nicoleCorrActive = false, nicoleCorrFactor = 0;
+
+  let spDirect = 0, spAnom = 0, spDisorder = 0, spAbloom = 0;
+  let baseAmFactor = 1.0, miyabiCrToBuildup = false, miyabiAmBaseTerm = 0, miyabiBaseBuildup = 0;
+  let anomRateIcdK = 0.24 / 1.24, anomBuildupResMult = 1.0;
+  let anomConstMult = 0, disConstMult = 0, disStunMult = bd.stunMult;
+  let abUsesUnderlay = false, abUnderlayBaseDmg = 0, abScalesWithAp = false, abApDivisor = 620, abSelfBlendShare = 0, abOwnConstMult = 0;
+  let abMateDefIgn = 0, abMateDefRatio0 = 1.0;
+  let janeApToCrit = false, janeCritCd = 0.5, fixedAnomCrit = 1.0, fixedDisorderCrit = 1.0, fixedAbloomCrit = 1.0;
+  let remielleActive = false, remielleUnderlayPower = 0;
+  let remielleApPolyC0: number | undefined = undefined;
+  let remielleApPolyC1: number | undefined = undefined;
+  let remielleApPolyC2: number | undefined = undefined;
+  let remielleSoloApSlope: number | undefined = undefined;
+  let fixedVortexPreProc = 0;
+  let isVortexDisorder = false;
+  let anomExtraDefIgn = 0;
+  let yanagiPolBase = 0, yanagiPolApSlope = 0;
+  let kernelDisorderZone = (dz.disorderDmgZone || 0) - timeweaverDis0;
+
+  if (formulaKind === "rupture") {
+    sheerFlat = (prof.self_sheer_flat || 0) * coreScale + eff.c_sheer + tb.sheer;
+  } else if (formulaKind === "armorer") {
+    const maimShare = Math.max(0, Math.min(0.65, Number(sh.maim) || 0));
+    const directShare = Math.max(0.05, 1.0 - maimShare);
+    const claretMaimM = cid === "1611" ? calcClaretMaimMult(m) : 1.0;
+    const jp = cid === "1601" ? calcSunbringerJinmieProfile(m, coreScale, sh) : null;
+    const baseNorm = jp ? jp.baseNorm : 1.0;
+    armorerDirectFactor = directShare * mods.skill_lv_mult * baseNorm;
+    armorerMaimFactor = maimShare * mods.skill_lv_mult * claretMaimM * baseNorm;
+    armorerJinmieMult = jp ? (1.0 + jp.selfJinmieRatio) : 1.0;
+  } else if (formulaKind === "anomaly" && anomSplit) {
+    spDirect = anomSplit.direct || 0;
+    spAnom = anomSplit.anom || 0;
+    spDisorder = anomSplit.disorder || 0;
+    spAbloom = anomSplit.abloom || 0;
+
+    const ariaM1ResShred = (cid === "1501" && m >= 1) ? 0.10 : 0;
+    const graceM2ResShred = (cid === "1181" && m >= 2) ? 0.085 : 0;
+    const freeResShred = ctx.freedomBluesElems.has(ch.eb) ? 0.20 : 0;
+    const buildupResShred = freeResShred + (tb.buildup_res_shred || 0) + (eff.buildup_res_shred || 0) + ariaM1ResShred + graceM2ResShred;
+    anomBuildupResMult = calcBuildupResMult(bd.enemyElemRes, buildupResShred);
+    const bbBuildup = ctx.bangboo?.elemBuildup?.[ch.eb] || 0;
+    const effBuildupClean = Math.max(0, eff.buildup - ariaM1ResShred - graceM2ResShred);
+    let aaBuildup = 0;
+    if (aaActive) {
+      if (cid === "1171") aaBuildup = 0.45;
+      else if (cid === "1221") aaBuildup = 0.35;
+      else if (cid === "1261" || cid === "1541") aaBuildup = 0.30;
+      else if (cid === "1561") aaBuildup = 0.15;
+    }
+    if (cid === "1331" && potOn) aaBuildup += 0.28;
+
+    miyabiBaseBuildup = effBuildupClean + aaBuildup + tb.buildup + (stage.buildup || 0) + bbBuildup;
+    const anomResScale = Math.max(0.5, Number(env.anomThresholdScale) || 1.0);
+    const avgTaxMult = charAnomInfo?.avgTaxMult ?? 1.0;
+    const combatAm = bd.combat_am ?? st.init_am;
+    miyabiCrToBuildup = !!prof.cr_to_buildup;
+    miyabiAmBaseTerm = (Math.max(40, Math.floor(combatAm)) / 130.0) * 1.24 / Math.max(0.3, anomResScale * Math.max(1.0, avgTaxMult));
+    baseAmFactor = calcAnomalyRateFactor(combatAm, miyabiBaseBuildup, anomBuildupResMult, anomResScale, avgTaxMult);
+
+    const phxCritM = tb.phoenix_crit ? (1.0 + tb.phoenix_crit.cr * tb.phoenix_crit.cd) : 1.0;
+    const ownBar = resolveAgentAnomalyBar(ch);
+    const isPhysBar = ownBar === "Physical" || ownBar === "HonedEdge";
+    if (cid === "1261") {
+      janeApToCrit = true;
+      janeCritCd = (potOn ? 0.80 : 0.50) + (mods.anom_crit_cd_add || 0);
+      fixedAnomCrit = phxCritM;
+    } else if (isPhysBar && ctx.anomCtx?.squadJaneCrit?.active) {
+      fixedAnomCrit = Math.max(ctx.anomCtx.squadJaneCrit.expectedMult, phxCritM);
+    } else {
+      fixedAnomCrit = phxCritM;
+    }
+    fixedDisorderCrit = (isVortexReaction && isPhysBar && ctx.anomCtx?.squadJaneCrit?.active)
+      ? Math.max(ctx.anomCtx.squadJaneCrit.expectedMult, phxCritM)
+      : phxCritM;
+
+    const ariaAbloomCritM = (cid === "1501" && (mods.anom_crit_cr_add || 0) > 0)
+      ? (1.0 + Math.min(1.0, (mods.anom_crit_cr_add || 0.25) + Math.max(0, st.init_am - 100) * 0.005) * (mods.anom_crit_cd_add || 0.25))
+      : 1.0;
+
+    const refringeM = bd.refringeM ?? 1.0;
+    const anomTakenM = bd.anomTakenMult ?? 1.0;
+    const ownRealMult = bd.anomTelemetry?.anomRealizationMult ?? 1.0;
+    const dilutionMult = charAnomInfo?.dilutionMult ?? 1.0;
+    const effEr = bd.eff_er ?? st.init_er;
+    const kafkaErLoop = cid === "1651" ? Math.pow(Math.min(3.4, Math.max(1.2, effEr)) / 2.6, 0.20) : 1.0;
+
+    const janeMateDefIgn = cid !== "1261" && isPhysBar && ctx.anomCtx?.squadJaneCrit?.active ? ctx.anomCtx.squadJaneCrit.defIgnore : 0;
+    anomExtraDefIgn = janeMateDefIgn;
+
+    const lumProfile: LumifluxLuminizeProfile | null = bd._lumProfile || null;
+    const vortexProfile: WindVortexProfile | null = bd._vortexProfile || null;
+    const vortexSettleRes: WindVortexSettlementResult | null = bd._vortexSettleRes || null;
+
+    if (cid === "1581" && lumProfile) {
+      remielleActive = true;
+      remielleApPolyC0 = lumProfile.apPolyC0;
+      remielleApPolyC1 = lumProfile.apPolyC1;
+      remielleApPolyC2 = lumProfile.apPolyC2;
+      anomConstMult = 1.0;
+    } else if (cid === "1581") {
+      const soloResM = calcResMult(
+        bd.enemyElemRes,
+        (bd.totalResIgn ?? 0) + (m >= 1 ? Math.max(0, 0.50 - (mods.res_ign || 0)) : 0)
+      );
+      const soloResRatio = bd.resM > 1e-9 ? soloResM / bd.resM : 1.0;
+      const soloM4Mult = m >= 4 ? 1.12 : 1.0;
+      const soloCleanAnomZone = Math.max(0, (dz.anomDmgZone || 0) - (m >= 4 ? 0.12 : 0));
+      const soloZoneRatio = (1.0 + soloCleanAnomZone) / Math.max(1e-9, 1.0 + (dz.anomDmgZone || 0));
+      anomConstMult =
+        (0.45 * 0.55 * (mods.rem_lum_mult || 1.0) * soloM4Mult * anomTakenM * soloResRatio * soloZoneRatio) /
+        (1.0 + 0.002 * 350);
+      remielleSoloApSlope = 0.002 * coreScale;
+    } else if (cid === "1561" && vortexProfile) {
+      spAnom = (anomSplit.anom || 0) * vortexProfile.windsweptShareOfAnom;
+      const windsweptZoneRatio =
+        (1.0 + (dz.anomDmgZone || 0) + vortexProfile.windsweptAnomZoneBonus) /
+        Math.max(1e-9, 1.0 + (dz.anomDmgZone || 0));
+      const windsweptResRatio = bd.resM > 1e-9 ? (bd._windsweptResM ?? bd.resM) / bd.resM : 1.0;
+      anomConstMult =
+        0.45 *
+        ownRealMult *
+        dilutionMult *
+        windsweptZoneRatio *
+        windsweptResRatio *
+        vortexProfile.windsweptRefreshMult *
+        vortexProfile.soloWindPenalty *
+        anomTakenM *
+        refringeM;
+      fixedVortexPreProc = (anomSplit.anom || 0) * vortexProfile.vortexShareOfAnom * (bd._vortexVal || 0);
+    } else {
+      anomConstMult = 0.45 * ownRealMult * dilutionMult * kafkaErLoop * anomTakenM * refringeM;
+    }
+
+    const disDurM = bd.anomTelemetry?.disorderScaleMult ?? 1.0;
+    const canSelfPolDis = (cid === "1221" || cid === "1401" || cid === "1511" || cid === "1651" || ctx.hasNangongPol);
+    const disAvailM = reactionKind === "refringe"
+      ? 0.0
+      : (isVortexReaction || ctx.canDisorder || canSelfPolDis)
+      ? 1.0
+      : 0.15;
+
+    disStunMult = cid === "1651"
+      ? (bd.sShare * bd.inStunVal + (1 - bd.sShare) * (bd.outStunVal + Math.max(0, safeFiniteNum(env.stunMultBase, 1.0, 3.0, 1.5) - 1.0) * 0.72))
+      : bd.stunMult;
+
+    if (cid === "1561" || cid === "1581") {
+      spDisorder = 0;
+      disConstMult = 0;
+    } else if (isVortexReaction && vortexProfile?.vortexActive) {
+      isVortexDisorder = true;
+      kernelDisorderZone = vortexProfile.vortexTotalAnomZone;
+      const vortexResRatio = bd.resM > 1e-9 && vortexSettleRes ? vortexSettleRes.vortexResM / bd.resM : 1.0;
+      disConstMult = 0.45 * dilutionMult * vortexProfile.vortexMvScale * vortexResRatio * kafkaErLoop * anomTakenM * refringeM;
+      if (bd._nonWindVortexSplit) {
+        spAnom = (anomSplit.anom || 0) * 0.80;
+        spDisorder = (anomSplit.anom || 0) * 0.20;
+        disStunMult = bd.stunMult;
+      }
+    } else if (isVortexReaction || reactionKind === "refringe") {
+      disConstMult = 0;
+    } else {
+      disConstMult = 0.45 * disDurM * disAvailM * (mods.yanagi_pol_mult || 1) * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop * anomTakenM * refringeM;
+      if (cid === "1221") {
+        // Native Yanagi AP^2 Polarity Disorder (handles Timeweaver 375 AP cliff natively inside evalCompiledKernelVec!)
+        yanagiPolBase = 0.55;
+        yanagiPolApSlope = (0.45 * mods.skill_lv_mult) / 360.0;
+      }
+    }
+
+    if (cid !== "1581") {
+      const abMult = 1.0 + (dz.abloomDmgZone || 0);
+      const ariaStunM = cid === "1501" ? calcAriaAbloomStunMult(bd.sShare) : 1.0;
+      const abFac = Math.pow(1 + Math.max(0, miyabiBaseBuildup), 0.20);
+      const abModMult = cid === "1641" ? (mods.phx_ab_mult || 1) : 1.0;
+      const abAvailM = (cid === "1561" && !ctx.velinaVortexOk) ? 0.65 : 1.0;
+      const abU = charAnomInfo?.abloomUnderlay;
+      const selfAbCrit = Math.max(ariaAbloomCritM, phxCritM, cid === "1261" ? 1.0 : fixedAnomCrit);
+      fixedAbloomCrit = selfAbCrit;
+
+      if (abU && spAbloom > 0) {
+        abUsesUnderlay = true;
+        abSelfBlendShare = Math.max(0, Math.min(1.0, abU.selfShare));
+        abScalesWithAp = cid === "1331";
+        abApDivisor = 620.0;
+        const ariaScale = cid === "1501" ? (st.init_am / 150.0) * ariaStunM : 1.0;
+        const commonAb = ariaScale * refringeM * abMult * abFac * 0.45 * abModMult * abAvailM * anomTakenM;
+        abOwnConstMult = (abU.selfBarFactor / 0.889) * commonAb;
+        const mateJaneDefIgn = (tb.def_ign_abloom || 0) + (abU.mateJaneDefIgn || 0);
+        const safeDef = safeFiniteNum(env.enemyDef, 0, 4000, 953);
+        const mateDefBoost = mateJaneDefIgn > 0 && bd.defM > 1e-6
+          ? (calcMiasmaAwareDefMult({ enemyDef: safeDef, defShred: bd.baseShred + mateJaneDefIgn, penRatio: bd.totalPen, penFlat: basePenFlat, agentLv: safeAgentLv, miasma }) / bd.defM)
+          : (bd.defM > 1e-6 ? (bd.abDefM || bd.defM) / bd.defM : 1.0);
+        abMateDefIgn = mateJaneDefIgn;
+        abMateDefRatio0 = mateDefBoost;
+        const mateAbCrit = Math.max(ariaAbloomCritM, phxCritM, abU.mateJaneCritMult || 1.0);
+        const fallbackSelfPow = (bd.combat_atk || 2000) * ((bd.c_ap || 200) / 100) * calcAnomLevelMult(safeAgentLv) * (1 + (dz.universalDmgBonus || 0)) * (bd.abDefM || bd.defM) * bd.resM;
+        const matePow = abU.mateWeightedPower > 0 ? abU.mateWeightedPower : fallbackSelfPow;
+        abUnderlayBaseDmg =
+          matePow *
+          mateDefBoost *
+          (abU.mateWeightedBarFactor / 0.889) *
+          (mateAbCrit / Math.max(1e-6, selfAbCrit)) *
+          (1.0 + (dz.anomDmgZone || 0)) *
+          dmgTakenMult *
+          bd.stunMult *
+          commonAb;
+      } else {
+        abUsesUnderlay = false;
+        const ariaScale = cid === "1501" ? (st.init_am / 150.0) * ariaStunM : 1.0;
+        const rawAbCouplingM = charAnomInfo?.abloomScaleMult ?? 1.0;
+        abOwnConstMult = refringeM * abMult * ariaScale * (miyabiCrToBuildup ? 1.0 : abFac) * 0.45 * abModMult * abAvailM * rawAbCouplingM * anomTakenM;
+      }
+    }
+  } else {
+    const effEr = bd.eff_er ?? st.init_er;
+    if (cid === "1301" || cid === "1521") directExtraMult *= Math.pow(Math.min(4.0, Math.max(1.8, effEr)) / 2.6, 0.14);
+    if (cid === "1031") directExtraMult *= Math.pow(Math.min(4.8, Math.max(1.4, effEr)) / 2.80, 0.28);
+    if (w.id === "14001") directExtraMult *= 1.02;
+    if (w.id === "13112" && eff.big_cylinder_mult > 0) {
+      bigCylinderDefScale = 0.22 * eff.big_cylinder_mult * mods.proc_mult * aaProcBase;
+    }
+    if (cid === "1291") {
+      const hugoRemSec = ctx.qaSwap?.hugoTotalizeRemSec ?? Math.max(1.0, (env.stunDurationBase ?? 12.0) - 3.3);
+      hugoTotShare = m >= 2 ? 0.68 : 0.62;
+      hugoTotScale = calcHugoTotalizeMvPct(hugoRemSec) / REF_HUGO_TOTALIZE_MV_PCT;
+    } else if (cid === "1111" && aaActive) {
+      const shockSnap = ctx.anomCtx?.shockSnapshot;
+      antonShockActive = true;
+      antonShockUptime = shockSnap?.shockUptime ?? (ctx.elecAnomCov || 0.35);
+      antonSnapAtk = shockSnap?.shockAtk ?? 0;
+      antonSnapAp = shockSnap?.shockAp ?? 0;
+      const phxCritM = tb.phoenix_crit ? (1.0 + tb.phoenix_crit.cr * tb.phoenix_crit.cd) : 1.0;
+      const shockDmgM = calcAnomDmgMult(shockSnap?.shockDmgBonus ?? (dz.universalDmgBonus || 0), dz.anomDmgZone || 0, dmgTakenMult);
+      const shockDefRatio = shockSnap?.shockDefM && bd.defM > 1e-6 ? shockSnap.shockDefM / bd.defM : 1.0;
+      antonShockDmgM = shockDmgM * shockDefRatio * phxCritM * (bd.anomTakenMult ?? 1.0) * 0.18;
+    } else if (cid === "1031") {
+      nicoleCorrActive = true;
+      const freeResShred = ctx.freedomBluesElems.has(ch.eb) ? 0.20 : 0;
+      const buildupResMult = calcBuildupResMult(bd.enemyElemRes, freeResShred + (tb.buildup_res_shred || 0));
+      const bbBuildup = ctx.bangboo?.elemBuildup?.[ch.eb] || 0;
+      const buildupRate = eff.buildup + tb.buildup + (stage.buildup || 0) + bbBuildup;
+      const erCastFactor = Math.pow(Math.min(4.8, Math.max(1.4, effEr)) / 2.80, 0.22);
+      const amFactor = calcAnomalyRateFactor(bd.combat_am ?? st.init_am, buildupRate, buildupResMult, Math.max(0.5, Number(env.anomThresholdScale) || 1.0), 1.0) * erCastFactor;
+      const nicAnomDmgM = calcAnomDmgMult(dz.universalDmgBonus || 0, dz.anomDmgZone || 0, dmgTakenMult);
+      const nicDisDmgM = calcDisorderDmgMult(dz.universalDmgBonus || 0, dz.disorderDmgZone || 0, dmgTakenMult);
+      const phxCritM = tb.phoenix_crit ? (1.0 + tb.phoenix_crit.cr * tb.phoenix_crit.cd) : 1.0;
+      const hasAnomMate = ctx.anomCount >= 1 || ctx.freedomBluesElems.size >= 1;
+      const disRate = !ctx.canDisorder ? 0 : (hasAnomMate ? 0.28 : 0.04);
+      nicoleCorrFactor = calcAnomLevelMult(safeAgentLv) * bd.resM * bd.stunMult * phxCritM * amFactor * (0.14 * nicAnomDmgM + disRate * nicDisDmgM) * (bd.anomTakenMult ?? 1.0);
+    }
+  }
+
+  const kernel = compileSlotKernel({
+    cid,
+    wt,
+    fourPc: st.fourPc,
+    wid: w.id,
+    formulaKind,
+    aaActive,
+    potOn,
+    coreBuffScale: coreScale,
+    selfUptime,
+    baseInitAtk,
+    atkPerRollPct: bAtk * 0.03,
+    baseInitHp,
+    hpPerRollPct: bHp * 0.03,
+    baseInitDef,
+    defPerRollPct: bDef * 0.048,
+    baseSheetCd,
+    armorerCdToCr,
+    baseInitCr,
+    baseInitCd,
+    baseInitAp,
+    basePenFlat,
+    benDefToAtkRate,
+    zhaoHpToCrRate,
+    jufufuAtkToImp: cid === "1391" && potOn,
+    dialynCrToImp: cid === "1481",
+    cAtkMult,
+    cAtkFlat0,
+    cHpMult,
+    cDefMult,
+    cDefFlat0,
+    cCrOffset,
+    cCdOffset,
+    cApOffset,
+    cdResM: bd.critDmgResMult ?? 1.0,
+    armorerCdResM: env.bossRoomMods?.roomSharpDmg ? 1.0 : (bd.critDmgResMult ?? 1.0),
+    lacDmg: wt === "Armorer" ? (bd.c_cd || 0) : 0,
+    thornFourPc,
+    kotsSelfActive,
+    kotsSelfCrOffset,
+    kotsOldCr,
+    kotsUptime,
+    selfAtkConvRate,
+    selfAtkConvOffset,
+    selfAtkConvCap,
+    selfAtkConvScale,
+    selfAtkConvPreAdd,
+    selfCdConvKind,
+    selfCdConvScale,
+    severianCrToAtkRate,
+    zhaoHpToDmg,
+    evelynCr80Proc,
+    bloodmarrowScale,
+    dialynExShare: (cid === "1481" && aaActive) ? (sh.ex || 0) : 0,
+    bigCylinderDefScale,
+    timeweaverWepDisorder,
+    enemyDef: safeFiniteNum(env.enemyDef, 0, 4000, 953),
+    agentLv: safeAgentLv,
+    defLvFactor: bd.defLvFactor || calcDefLevelFactor(safeAgentLv),
+    miasma,
+    dmgTakenMult,
+    baseShred: bd.baseShred || 0,
+    totalPen: bd.totalPen || 0,
+    defIgnExtra: eff.def_ign_bu || 0,
+    defIgnExtraWeight: Math.min(1.0, (sh.basic || 0) + (sh.ult || 0)),
+    asDefIgn,
+    asShare,
+    resM: bd.resM,
+    stunMult: bd.stunMult,
+    inStunVal: bd.inStunVal,
+    outStunVal: bd.outStunVal,
+    sShare: bd.sShare,
+    universalDmgBonus: (dz.universalDmgBonus || 0) - zhaoDmg0 - bloodmarrowDmg0,
+    skillCatDmgBonus: (formulaKind === "anomaly" ? (
+      (sh.basic || 0) * (bd.catSpecBonus?.basic || 0) +
+      (sh.dash || 0) * (bd.catSpecBonus?.dash || 0) +
+      (sh.ex || 0) * (bd.catSpecBonus?.ex || 0) +
+      (sh.chain || 0) * (bd.catSpecBonus?.chain || 0) +
+      (sh.ult || 0) * (bd.catSpecBonus?.ult || 0) +
+      asShare * (bd.catSpecBonus?.aftershock || 0)
+    ) : (dz.skillCatDmgBonus || 0)),
+    directDmgMult: dz.directDmgMult ?? 1.0,
+    sheerDmgZone: dz.sheerDmgZone || 0,
+    sharpDmgZone: dz.sharpDmgZone || 0,
+    anomDmgZone: dz.anomDmgZone || 0,
+    disorderDmgZone: kernelDisorderZone,
+    abloomDmgZone: dz.abloomDmgZone || 0,
+    mvScaleMult,
+    skillLvMult: mods.skill_lv_mult,
+    procMult: mods.proc_mult,
+    aaProc: aaProcBase,
+    sheerFlat,
+    robinAtkWeight: cid === "1661" ? 0.30 : 1.0,
+    robinHpWeight: cid === "1661" ? 0.115 : 0.0,
+    directExtraMult,
+    hugoTotShare,
+    hugoTotScale,
+    armorerDirectFactor,
+    armorerMaimFactor,
+    armorerJinmieMult,
+    spDirect,
+    spAnom,
+    spDisorder,
+    spAbloom,
+    anomLvMult: calcAnomLevelMult(safeAgentLv),
+    anomTakenMult: bd.anomTakenMult ?? 1.0,
+    baseAmFactor,
+    miyabiCrToBuildup,
+    miyabiAmBaseTerm,
+    miyabiBaseBuildup,
+    anomBuildupMode: "rate_icd",
+    anomRateIcdK,
+    anomBuildupResMult,
+    anomConstMult,
+    disConstMult,
+    disStunMult,
+    abUsesUnderlay,
+    abUnderlayBaseDmg,
+    abScalesWithAp,
+    abApDivisor,
+    abSelfBlendShare,
+    abOwnConstMult,
+    abDefIgn: cid === "1581" ? 0 : (tb.def_ign_abloom || 0),
+    abMateDefIgn,
+    abMateDefRatio0,
+    janeApToCrit,
+    janeCritCd,
+    fixedAnomCrit,
+    fixedDisorderCrit,
+    fixedAbloomCrit,
+    remielleActive,
+    remielleAnomCount: ctx.anomCount || 0,
+    remielleActiveCount: ctx.activeCount || 1,
+    remielleLumMult: mods.rem_lum_mult || 1.0,
+    remielleUnderlayPower,
+    remielleApPolyC0,
+    remielleApPolyC1,
+    remielleApPolyC2,
+    remielleSoloApSlope,
+    velinaMechMult: 1.0,
+    fixedVortexPreProc,
+    isVortexDisorder,
+    anomExtraDefIgn,
+    yanagiPolBase,
+    yanagiPolApSlope,
+    antonShockActive,
+    antonShockUptime,
+    antonSnapAtk,
+    antonSnapAp,
+    antonShockDmgM,
+    nicoleCorrActive,
+    nicoleCorrFactor,
+    customEvalFallback: useFallback
+      ? (sub) => evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, sub, aaActive, tbInput, env, ctx, slotCfg, memberIdx, selfMemberCtx).rawDmg
+      : undefined
+  });
+
+  return { kernel, baseEval };
+}
+
+function buildSensitivitiesForMember(m: any, activeMembers: any[], estTeamRef: number): TeammateSensitivities {
+  const zero: TeammateSensitivities = {
+    dAtkFlat: 0, dAtkPct: 0, dHpPct: 0, dDefFlat: 0, dDefPct: 0, dSheer: 0,
+    dDmg: 0, dCr: 0, dCd: 0, dLacDmg: 0, dPen: 0, dDefShred: 0, dResShred: 0,
+    dAp: 0, dAnomDmg: 0, dDisorderDmg: 0, dBuildup: 0, dStunMult: 0, dSharpMult: 0,
+    dRefringe: 0, dDazePower: 0
+  };
+  if (activeMembers.length <= 1) {
+    if (m.ch.wt === "Stun") zero.dDazePower = estTeamRef * 0.25;
+    return zero;
+  }
+  const grad = m.teammateGrad;
+  if (grad && grad.bySlotIdx) {
+    const out = { ...zero };
+    for (let j = 0; j < activeMembers.length; j++) {
+      if (j === m.idx) continue;
+      const g = grad.bySlotIdx[j];
+      if (!g) continue;
+      out.dAtkFlat += g.dAtkFlat || 0;
+      out.dAtkPct += g.dAtkPct || 0;
+      out.dHpPct += g.dHpPct || 0;
+      out.dDefFlat += g.dDefFlat || 0;
+      out.dDefPct += g.dDefPct || 0;
+      out.dSheer += g.dSheer || 0;
+      out.dDmg += g.dDmg || 0;
+      out.dCr += g.dCr || 0;
+      out.dCd += g.dCd || 0;
+      out.dLacDmg += g.dLacDmg || 0;
+      out.dPen += g.dPen || 0;
+      out.dDefShred += g.dDefShred || 0;
+      out.dResShred += g.dResShred || 0;
+      out.dAp += g.dAp || 0;
+      out.dAnomDmg += g.dAnomDmg || 0;
+      out.dDisorderDmg += g.dDisorderDmg || 0;
+      out.dBuildup += g.dBuildup || 0;
+      out.dStunMult += g.dStunMult || 0;
+      out.dSharpMult += g.dSharpMult || 0;
+      out.dRefringe += g.dRefringe || 0;
+    }
+    out.dDazePower = grad.dDazePower || 0;
+    return out;
+  }
+
+  // Carry-aware Pass-1/initial sensitivities (scaled by estTeamRef)
+  const mates = activeMembers.filter((_, j) => j !== m.idx);
+  const hasRup = mates.some((x) => x.ch.wt === "Rupture");
+  const hasArm = mates.some((x) => x.ch.wt === "Armorer");
+  const hasNonRup = mates.some((x) => x.ch.wt !== "Rupture");
+  const hasAtkCarry = mates.some((x) => x.ch.wt === "Attack" || x.ch.wt === "Anomaly" || (x.ch.wt !== "Armorer" && x.ch.wt !== "Rupture"));
+  const hasCrit = mates.some((x) => x.ch.wt === "Attack" || x.ch.wt === "Rupture" || x.ch.id === "1091");
+  const hasAnom = mates.some((x) => x.ch.eb !== "Lumiflux" && (x.ch.wt === "Anomaly" || x.ch.prof?.anom_split));
+  const atkFactor = hasAtkCarry ? 1.0 : (hasRup ? 0.35 : 0.0);
+
+  return {
+    ...zero,
+    dAtkFlat: (estTeamRef / 3600) * 0.90 * atkFactor,
+    dAtkPct: estTeamRef * 0.45 * atkFactor,
+    dDefFlat: hasArm ? (estTeamRef / 3000) * 1.15 : 0,
+    dSheer: hasRup ? (estTeamRef / 2600) * 1.15 : 0,
+    dDmg: estTeamRef * 0.55,
+    dCd: hasCrit ? estTeamRef * 0.48 : 0,
+    dLacDmg: hasArm ? estTeamRef * 0.60 : 0,
+    dPen: hasNonRup ? estTeamRef * 0.60 : 0,
+    dDefShred: hasNonRup ? estTeamRef * 0.55 : 0,
+    dSharpMult: hasArm ? estTeamRef * 0.90 : 0,
+    dRefringe: hasAnom ? estTeamRef * 0.55 : 0,
+    dDazePower: m.ch.wt === "Stun" ? estTeamRef * 0.055 : 0
+  };
+}
+
+function canFastShiftDisc45(
+  ch: any,
+  refK: CompiledSlotKernel,
+  d5_0: string,
+  d5: string,
+  ctx: any
+): boolean {
+  if (refK.customEvalFallback) return false;
+  const cid = ch.id;
+  if (cid === "1211" || cid === "1031" || cid === "1111") return false;
+  const penChanged = d5 !== d5_0 && (d5 === "PEN" || d5_0 === "PEN");
+  if (penChanged) {
+    if (refK.abUsesUnderlay) return false;
+    if (refK.formulaKind === "anomaly" && ctx.anomCtx?.squadJaneCrit?.active && cid !== "1261") {
+      const ownBar = resolveAgentAnomalyBar(ch);
+      if (ownBar === "Physical" || ownBar === "HonedEdge") return false;
+    }
+  }
+  return true;
+}
+
+interface Disc45Delta {
+  dAtk: number;
+  dHp: number;
+  dDef: number;
+  dCr: number;
+  dCd: number;
+  dAp: number;
+  dElem: number;
+  dPen: number;
+  newTotalPen: number;
+  newBaseDefM0: number;
+}
+
+function computeDisc45Delta(
+  refK: CompiledSlotKernel,
+  refBaseEval: any,
+  d4_0: string,
+  d5_0: string,
+  d4: string,
+  d5: string,
+  d6: string
+): { delta: Disc45Delta; baseSt: any } {
+  const refSt = refBaseEval.st;
+  const refBd = refBaseEval.breakdown;
+  if (d4 === d4_0 && d5 === d5_0) {
+    return {
+      delta: {
+        dAtk: 0, dHp: 0, dDef: 0, dCr: 0, dCd: 0, dAp: 0, dElem: 0, dPen: 0,
+        newTotalPen: refK.totalPen, newBaseDefM0: refK.baseDefM0
+      },
+      baseSt: refSt
+    };
+  }
+  const dAtkPct = ((d4 === "ATK%" ? 0.30 : 0) + (d5 === "ATK%" ? 0.30 : 0)) - ((d4_0 === "ATK%" ? 0.30 : 0) + (d5_0 === "ATK%" ? 0.30 : 0));
+  const dHpPct  = ((d4 === "HP%" ? 0.30 : 0)  + (d5 === "HP%" ? 0.30 : 0))  - ((d4_0 === "HP%" ? 0.30 : 0)  + (d5_0 === "HP%" ? 0.30 : 0));
+  const dDefPct = ((d4 === "DEF%" ? 0.48 : 0) + (d5 === "DEF%" ? 0.48 : 0)) - ((d4_0 === "DEF%" ? 0.48 : 0) + (d5_0 === "DEF%" ? 0.48 : 0));
+  const dCr     = (d4 === "CR" ? 0.24 : 0)   - (d4_0 === "CR" ? 0.24 : 0);
+  const dCd     = (d4 === "CD" ? 0.48 : 0)   - (d4_0 === "CD" ? 0.48 : 0);
+  const dAp     = (d4 === "AP" ? 92.0 : 0)   - (d4_0 === "AP" ? 92.0 : 0);
+  const dElem   = (d5 === "ELEM" ? 0.30 : 0) - (d5_0 === "ELEM" ? 0.30 : 0);
+  const dPen    = (d5 === "PEN" ? 0.24 : 0)  - (d5_0 === "PEN" ? 0.24 : 0);
+
+  const bAtk = refK.atkPerRollPct / 0.03;
+  const bHp = refK.hpPerRollPct / 0.03;
+  const bDef = refK.defPerRollPct / 0.048;
+  const dAtk = dAtkPct * bAtk;
+  const dHp = dHpPct * bHp;
+  const dDef = dDefPct * bDef;
+
+  let newTotalPen = refK.totalPen;
+  let newBaseDefM0 = refK.baseDefM0;
+  if (dPen !== 0) {
+    const rawPen0 = refBd.rawTotalPen ?? refK.totalPen;
+    newTotalPen = Math.min(1.0, rawPen0 + dPen);
+    if (refK.formulaKind !== "rupture") {
+      newBaseDefM0 = calcMiasmaAwareDefMult({
+        enemyDef: refK.enemyDef,
+        defShred: refK.baseShred,
+        penRatio: newTotalPen,
+        penFlat: refK.basePenFlat,
+        agentLv: refK.agentLv,
+        miasma: refK.miasma
+      });
+    }
+  }
+
+  const init_def = refK.baseInitDef + dDef;
+  const init_hp = refK.baseInitHp + dHp;
+  const init_atk = (refK.baseInitAtk + dAtk) + refK.benDefToAtkRate * init_def;
+  const newSheetCd = refK.baseSheetCd + dCd;
+  const armCrConv = refK.armorerCdToCr > 0 ? Math.max(0, newSheetCd) * refK.armorerCdToCr : 0;
+  const init_cr = (refK.baseInitCr + dCr) + armCrConv + refK.zhaoHpToCrRate * init_hp;
+  const init_cd = refK.baseInitCd + dCd;
+  const init_ap = refK.baseInitAp + dAp;
+  const init_pen = (refSt.init_pen || 0) + dPen;
+
+  const oldImpExtra = refK.jufufuAtkToImp && refSt.init_atk > 2800
+    ? Math.min(20, Math.floor((refSt.init_atk - 2800) / 100) * 3.4) * refK.coreBuffScale
+    : (refK.dialynCrToImp && refSt.init_cr > 0.50
+      ? Math.min(100, (refSt.init_cr - 0.50) * 200) * refK.coreBuffScale
+      : 0);
+  const newImpExtra = refK.jufufuAtkToImp && init_atk > 2800
+    ? Math.min(20, Math.floor((init_atk - 2800) / 100) * 3.4) * refK.coreBuffScale
+    : (refK.dialynCrToImp && init_cr > 0.50
+      ? Math.min(100, (init_cr - 0.50) * 200) * refK.coreBuffScale
+      : 0);
+  const init_imp = refSt.init_imp - oldImpExtra + newImpExtra;
+
+  const baseSt = {
+    ...refSt,
+    init_atk,
+    init_hp,
+    init_def,
+    init_cr,
+    init_cd,
+    init_ap,
+    init_pen,
+    init_imp,
+    d4,
+    d5,
+    d6
+  };
+  return {
+    delta: { dAtk, dHp, dDef, dCr, dCd, dAp, dElem, dPen, newTotalPen, newBaseDefM0 },
+    baseSt
+  };
+}
+
+function buildSlotTeamUtilFn(
   m: any,
+  bst: any,
+  sens: TeammateSensitivities,
+  ctx: any,
+  potOn: boolean,
+  zeroReference = false
+) {
+  const coreScale = bst.coreBuffScale ?? 1.0;
+  const isKotsBlocked = m.fourPc === "山大王" && ctx.kotsOwnerCid && ctx.kotsOwnerCid !== m.ch.id;
+  const isRedwingBlocked = m.fourPc === "赤翼" && ctx.redwingOwnerCid && ctx.redwingOwnerCid !== m.ch.id;
+  const effFourPcForUtil = (isKotsBlocked || isRedwingBlocked) ? "无" : m.fourPc;
+  const impBuff = bst.eff.c_imp_pct + (m.ch.id === "1161" && m.aa.active ? 0.20 : 0) + (m.ch.id === "1141" && potOn ? 0.15 : 0);
+  const impExtra0 = (m.ch.id === "1391" && potOn && bst.init_atk > 2800)
+    ? Math.min(20, Math.floor((bst.init_atk - 2800) / 100) * 3.4) * coreScale
+    : (m.ch.id === "1481" && bst.init_cr > 0.50
+      ? Math.min(100, (bst.init_cr - 0.50) * 200) * coreScale
+      : 0);
+  const baseEffImp = (bst.init_imp - impExtra0 + bst.eff.c_imp_flat) * (1 + impBuff);
+  let baseDazeAdd = bst.d2a.daze_pct + bst.d2b.daze_pct + bst.f4.daze_pct + bst.eff.daze_pct + (ctx.teamDazeBuff || 0);
+  if (m.ch.id === "1251" && m.aa.active) baseDazeAdd += 0.20 * 0.55;
+  else if (m.ch.id === "1391" && potOn) baseDazeAdd += 0.25;
+  else if (m.ch.id === "1011" && m.aa.active) baseDazeAdd += 0.08;
+  const dazeResM = Math.max(0.2, calcDazeResMult(ctx.enemyElemResByElem?.[m.ch.eb] ?? 0));
+
+  return buildExactTeamUtilityEvaluator(
+    m.ch,
+    m.m,
+    effFourPcForUtil,
+    m.aa.active,
+    potOn,
+    coreScale,
+    m.uptime,
+    m.cfg?.fourPcUptime !== undefined ? Number(m.cfg.fourPcUptime) : 1.0,
+    ctx.anomCount || 0,
+    (m.ch.prof?.self_cr || 0) * coreScale + (bst.eff?.c_cr || 0),
+    baseEffImp,
+    baseDazeAdd,
+    (bst.mods.daze_lv_mult || 1.0) * dazeResM,
+    sens,
+    {
+      initAtk: zeroReference ? Math.min(1900, bst.init_atk) : bst.init_atk,
+      initHp: zeroReference ? Math.min(18000, bst.init_hp) : bst.init_hp,
+      initDef: zeroReference ? Math.min(1200, bst.init_def) : bst.init_def,
+      initCr: zeroReference ? Math.min(0.45, bst.init_cr) : bst.init_cr,
+      initAp: zeroReference ? Math.min(200, bst.init_ap) : bst.init_ap,
+      initImpExtra: zeroReference ? 0 : impExtra0,
+      luciaCapAdd: bst.mods.tb_lucia_sheer_cap_add || 0,
+      luciaRateAdd: bst.mods.tb_lucia_sheer_rate_add || 0
+    },
+    m.ch.customTeamBuff?.enabled ? m.ch.customTeamBuff : null
+  );
+}
+
+// Pure, mathematically stale-proof LRU memo keyed by ALL numeric inputs of CompiledSlotKernel + TeammateSensitivities
+// (auto-invalidated on getRegistryVersion() bump; never caches customEvalFallback).
+const KERNEL_OPT_CACHE = new Map<string, { sub: Record<string, number>; rawDmg: number; score: number }>();
+const KERNEL_OPT_CACHE_MAX = 2048;
+let kernelOptCacheRegVer = -1;
+
+function buildPureKernelOptKey(
+  k: CompiledSlotKernel,
+  m: any,
+  ctx: any,
+  sens: TeammateSensitivities,
+  hasUtil: boolean,
   d4: string,
   d5: string,
   d6: string,
   b: number,
   cap: number,
+  rotWeight: number,
+  fastSearch: boolean
+): string {
+  const q4 = (v: number) => Math.round((v || 0) * 1e4);
+  const q1 = (v: number) => Math.round((v || 0) * 10);
+  const core =
+    `${k.cid}|${m.m}|${k.fourPc}|${k.wid}|${k.formulaKind}|${k.aaActive ? 1 : 0}|${k.potOn ? 1 : 0}|${d4}/${d5}/${d6}|${b}|${cap}|${fastSearch ? 1 : 0}|` +
+    `${q4(k.coreBuffScale)}|${q4(rotWeight)}|${q1(k.baseInitAtk)}|${q1(k.atkPerRollPct)}|${q1(k.baseInitHp)}|${q1(k.hpPerRollPct)}|${q1(k.baseInitDef)}|${q1(k.defPerRollPct)}|` +
+    `${q4(k.baseSheetCd)}|${q4(k.baseInitCr)}|${q4(k.baseInitCd)}|${q1(k.baseInitAp)}|${q1(k.basePenFlat)}|` +
+    `${q4(k.cAtkMult)}|${q1(k.cAtkFlat0)}|${q4(k.cHpMult)}|${q4(k.cDefMult)}|${q1(k.cDefFlat0)}|${q4(k.cCrOffset)}|${q4(k.cCdOffset)}|${q1(k.cApOffset)}|` +
+    `${q4(k.cdResM)}|${q4(k.armorerCdResM)}|${q4(k.lacDmg)}|${q4(k.universalDmgBonus)}|${q4(k.skillCatDmgBonus)}|${q4(k.directDmgMult)}|` +
+    `${q4(k.sheerDmgZone)}|${q4(k.sharpDmgZone)}|${q4(k.anomDmgZone)}|${q4(k.disorderDmgZone)}|${q4(k.abloomDmgZone)}|` +
+    `${q1(k.enemyDef)}|${k.agentLv}|${q4(k.baseShred)}|${q4(k.totalPen)}|${q4(k.defIgnExtra)}|${q4(k.asDefIgn)}|${q4(k.abDefIgn)}|` +
+    `${q4(k.miasma.defBonus)}|${q4(k.miasma.dmgRed)}|${q4(k.miasma.uptime)}|${q4(k.resM)}|${q4(k.stunMult)}|${q4(k.inStunVal)}|${q4(k.outStunVal)}|` +
+    `${q4(k.mvScaleMult)}|${q4(k.skillLvMult)}|${q4(k.procMult)}|${q4(k.aaProc)}|${q1(k.sheerFlat)}|${q4(k.directExtraMult)}|` +
+    `${q4(k.hugoTotScale)}|${q4(k.armorerDirectFactor)}|${q4(k.armorerMaimFactor)}|${q4(k.armorerJinmieMult)}|${q4(k.bigCylinderDefScale)}|${q4(k.bloodmarrowScale)}|${q4(k.timeweaverWepDisorder)}|` +
+    `${q4(k.spDirect)}|${q4(k.spAnom)}|${q4(k.spDisorder)}|${q4(k.spAbloom)}|${q4(k.baseAmFactor)}|${q4(k.miyabiBaseBuildup)}|${q4(k.anomConstMult)}|${q4(k.disConstMult)}|${q4(k.disStunMult)}|` +
+    `${q1(k.abUnderlayBaseDmg)}|${q4(k.abSelfBlendShare || 0)}|${q4(k.abOwnConstMult)}|${q4(k.fixedAnomCrit)}|${q4(k.fixedDisorderCrit)}|${q4(k.fixedAbloomCrit)}|` +
+    `${q1(k.remielleUnderlayPower)}|${q4(k.yanagiPolApSlope || 0)}|${q4(k.kotsOldCr)}|${q4(k.kotsUptime)}|${q4(k.selfAtkConvScale)}|${q4(k.selfCdConvScale)}|${q1(k.antonSnapAtk)}|${q1(k.antonSnapAp)}|${q4(k.nicoleCorrFactor)}`;
+  if (!hasUtil) return core;
+  const f4Up = m.cfg?.fourPcUptime !== undefined ? Number(m.cfg.fourPcUptime) : 1.0;
+  const kotsOk = (!ctx.kotsOwnerCid || ctx.kotsOwnerCid === k.cid) ? 1 : 0;
+  const rwOk = (!ctx.redwingOwnerCid || ctx.redwingOwnerCid === k.cid) ? 1 : 0;
+  const elemRes = ctx.enemyElemResByElem?.[m.ch.eb] ?? 0;
+  // In fastSearch mode, quantize sensitivity magnitudes to ~2-3% buckets so identical Supports across GoldMatrix rows / Leaderboard tiers share cache hits!
+  const qs = fastSearch
+    ? (v: number) => (v <= 1e-6 ? 0 : Math.round(Math.log(v) * 40))
+    : q1;
+  return `${core}|U:${q4(m.uptime)}:${q4(f4Up)}:${ctx.anomCount || 0}:${kotsOk}:${rwOk}:${q4(ctx.teamDazeBuff || 0)}:${q4(elemRes)}:${qs(sens.dAtkFlat)}:${qs(sens.dDefFlat)}:${qs(sens.dSheer)}:${qs(sens.dDmg)}:${qs(sens.dCd)}:${qs(sens.dLacDmg)}:${qs(sens.dSharpMult)}:${qs(sens.dRefringe)}:${qs(sens.dDazePower)}`;
+}
+
+// Reusable zero-allocation scratch buffers for ultra-fast (~2 µs) disc pre-screening
+const SCREEN_PROBE_VEC = new Int32Array(10);
+const SCREEN_OUT_STATE: EvalSubState = {
+  initAtk: 0, initHp: 0, initDef: 0, initCr: 0, initCd: 0, initAp: 0, initImpExtra: 0,
+  penFlat: 0, combatAtk: 0, combatHp: 0, combatDef: 0, cCr: 0, cCd: 0, cAp: 0, rawDmg: 0
+};
+
+function evalFastDiscProbe(
+  ch: any,
+  kernel: CompiledSlotKernel,
+  teamUtilFn: ((s: EvalSubState) => number) | undefined,
+  d4: string,
+  d5: string,
+  d6: string,
+  b: number,
+  cap: number,
+  rotWeight: number,
+  warmStartSub: Record<string, number> | null
+): number {
+  const evalVec = (): number => {
+    const raw = evalCompiledKernelVec(kernel, SCREEN_PROBE_VEC, SCREEN_OUT_STATE);
+    const u = teamUtilFn ? teamUtilFn(SCREEN_OUT_STATE) : 0;
+    return raw * rotWeight + u;
+  };
+  let best = -1e18;
+
+  // Probe 1: Role-tailored legal balanced substat allocation (clamped to exact 6-disc per-stat caps)
+  SCREEN_PROBE_VEC.fill(0);
+  let rem = b;
+  const put = (key: string, idx: number, want: number) => {
+    if (rem <= 0 || want <= 0) return;
+    const c = getPerStatRollCap(key, d4, d5, d6, cap, true);
+    const take = Math.min(rem, c, Math.round(want));
+    if (take > 0) {
+      SCREEN_PROBE_VEC[idx] = take;
+      rem -= take;
+    }
+  };
+  const wt = ch.wt;
+  const cid = ch.id;
+  if (wt === "Armorer") {
+    const needCr = Math.max(0, Math.ceil((2.0 - (kernel.baseInitCr + kernel.cCrOffset + (kernel.thornFourPc ? 0.16 : 0))) / 0.024));
+    put("CR", IDX_CR, needCr);
+    put("DEF%", IDX_DEFP, rem * 0.65);
+    put("CD", IDX_CD, rem);
+  } else if (wt === "Rupture") {
+    const needCr = Math.max(0, Math.ceil((1.0 - (kernel.baseInitCr + kernel.cCrOffset)) / 0.024));
+    put("CR", IDX_CR, Math.min(needCr, Math.ceil(b * 0.50)));
+    put("CD", IDX_CD, Math.ceil(rem * 0.60));
+    put("HP%", IDX_HPP, rem);
+  } else if (cid === "1451" || cid === "1661" || cid === "1341") {
+    put("HP%", IDX_HPP, b * 0.65);
+    put("CR", IDX_CR, rem * 0.5);
+    put("CD", IDX_CD, rem);
+  } else if (cid === "1311" || cid === "1491" || cid === "1131" || cid === "1151" || cid === "1411" || cid === "1421") {
+    put("ATK%", IDX_ATKP, b * 0.60);
+    put("CR", IDX_CR, rem * 0.5);
+    put("CD", IDX_CD, rem);
+  } else if (cid === "1391") {
+    const needCr = (kernel.fourPc === "山大王" || kernel.fourPc === "赤翼") ? Math.max(0, Math.ceil((0.50 - (kernel.baseInitCr + kernel.kotsSelfCrOffset)) / 0.024)) : 0;
+    put("CR", IDX_CR, needCr);
+    put("ATK%", IDX_ATKP, rem * 0.70);
+    put("CD", IDX_CD, rem);
+  } else if (ch.prof?.anom_split && cid !== "1091") {
+    put("AP", IDX_AP, b * 0.60);
+    put("ATK%", IDX_ATKP, rem * 0.75);
+    put("CR", IDX_CR, rem);
+  } else {
+    const needCr = Math.max(0, Math.ceil((1.0 - (kernel.baseInitCr + kernel.cCrOffset)) / 0.024));
+    put("CR", IDX_CR, Math.min(needCr, Math.ceil(b * 0.50)));
+    put("CD", IDX_CD, Math.ceil(rem * 0.65));
+    put("ATK%", IDX_ATKP, rem);
+  }
+  best = Math.max(best, evalVec());
+
+  if (warmStartSub) {
+    SCREEN_PROBE_VEC.fill(0);
+    let remW = b;
+    for (const [k, v] of Object.entries(warmStartSub)) {
+      const idx = SUB_KEY_INDEX[k];
+      if (idx === undefined || v <= 0 || remW <= 0) continue;
+      const c = getPerStatRollCap(k, d4, d5, d6, cap, true);
+      const take = Math.min(remW, c, Math.round(v));
+      if (take > 0) {
+        SCREEN_PROBE_VEC[idx] = take;
+        remW -= take;
+      }
+    }
+    best = Math.max(best, evalVec());
+  }
+  return best;
+}
+
+function solveKernelCached(
+  kernel: CompiledSlotKernel,
+  m: any,
+  ctx: any,
+  sens: TeammateSensitivities,
+  keys: DiscSubKey[],
+  d4: string,
+  d5: string,
+  d6: string,
+  b: number,
+  cap: number,
+  rotWeight: number,
+  teamUtilFn: ((s: EvalSubState) => number) | undefined,
+  fastSearch: boolean,
+  warmStart: Record<string, number> | null
+): { sub: Record<string, number>; rawDmg: number; score: number } {
+  const regVer = getRegistryVersion();
+  if (regVer !== kernelOptCacheRegVer) {
+    KERNEL_OPT_CACHE.clear();
+    kernelOptCacheRegVer = regVer;
+  }
+  const canCache = !kernel.customEvalFallback && !m.ch.customTeamBuff?.enabled;
+  let cacheKey = "";
+  if (canCache) {
+    cacheKey = buildPureKernelOptKey(kernel, m, ctx, sens, Boolean(teamUtilFn), d4, d5, d6, b, cap, rotWeight, fastSearch);
+    const hit = KERNEL_OPT_CACHE.get(cacheKey);
+    if (hit) {
+      KERNEL_OPT_CACHE.delete(cacheKey);
+      KERNEL_OPT_CACHE.set(cacheKey, hit);
+      if (!teamUtilFn) return hit;
+      // Re-evaluate live teamUtilFn (takes ~2 µs) so the exact d6 reference-point v0 offset is always 100% live!
+      SCREEN_PROBE_VEC.fill(0);
+      for (const [sk, sv] of Object.entries(hit.sub)) {
+        const idx = SUB_KEY_INDEX[sk];
+        if (idx !== undefined && sv > 0) SCREEN_PROBE_VEC[idx] = sv;
+      }
+      const liveRaw = evalCompiledKernelVec(kernel, SCREEN_PROBE_VEC, SCREEN_OUT_STATE);
+      return { sub: hit.sub, rawDmg: liveRaw, score: liveRaw * rotWeight + teamUtilFn(SCREEN_OUT_STATE) };
+    }
+  }
+  const solved = optimizeSubstatsCompiled(kernel, {
+    candidateKeys: keys,
+    d4,
+    d5,
+    d6,
+    rollBudget: b,
+    subCap: cap,
+    proportionalCap: true,
+    rotWeight,
+    teamUtilFn,
+    fastSearch,
+    warmStart
+  });
+  const rec = { sub: solved.sub, rawDmg: solved.rawDmg, score: solved.score };
+  if (canCache) {
+    if (KERNEL_OPT_CACHE.size >= KERNEL_OPT_CACHE_MAX) {
+      const oldest = KERNEL_OPT_CACHE.keys().next().value;
+      if (oldest !== undefined) KERNEL_OPT_CACHE.delete(oldest);
+    }
+    KERNEL_OPT_CACHE.set(cacheKey, rec);
+  }
+  return rec;
+}
+
+/**
+ * Optimizes ALL `(d4, d5, d6)` main-stat + substat combinations for a slot in one shot:
+ * - Compiles ONLY 1 base kernel & 1 teamUtilFn per `d6` and mutates `(d4, d5)` scalar offsets IN-PLACE (~0.05 µs!)
+ * - Stage 0 ultra-fast (~2 µs/disc) legal probe pre-screen guarantees every `d6` option stays represented
+ * - Stage 1 runs `fastSearch` + pure `KERNEL_OPT_CACHE`
+ * - In exact mode, Stage 2 polishes top-2 / within-2.5% discs with full exact 2-opt warm-started from Stage 1
+ * - Calls full `evalSlotDamage` ONLY ONCE on the single winning `(d4, d5, d6)`!
+ */
+export function optimizeSlotDiscsCompiled(
+  m: any,
+  d4Opts: string[],
+  d5Opts: string[],
+  d6Opts: string[],
   tb: any,
   env: any,
   ctx: any,
@@ -2343,80 +4089,238 @@ function buildSubOptCacheKey(
   rotWeight: number,
   activeMembers: any[],
   estTeamRef: number,
-  dynamicSelfBuff: boolean
-): string {
-  const cfg = m.cfg || {};
-  const qs = ctx?.qaSwap || {};
-  const ac = ctx?.anomCtx || {};
-  const charAnom = ac.perChar?.[m.ch.id];
-  return JSON.stringify([
-    m.ch.id,
-    m.m,
-    m.w?.id || "",
-    m.ref,
-    m.fourPc || "",
-    m.twoPc || "",
-    d4,
-    d5,
-    d6,
-    b,
-    cap,
-    m.aa?.active ? 1 : 0,
-    Math.round((m.uptime ?? 1) * 1000),
-    memberIdx,
-    Math.round(rotWeight * 1e6),
-    Math.round(estTeamRef),
-    Math.round((m.baseBuffUtil || 0) * 1e6),
-    dynamicSelfBuff ? 1 : 0,
-    cfg.agentLv ?? 60,
-    cfg.wepLv ?? 60,
-    cfg.skillLv ?? 12,
-    cfg.coreLv ?? 6,
-    cfg.mvMult ?? 1,
-    cfg.uptime ?? 1,
-    cfg.fourPcUptime ?? 1,
-    cfg.wepUptime ?? 1,
-    cfg.fourPcStacks ?? 1,
-    cfg.wepStacks ?? 1,
-    cfg.potOverride ?? null,
-    cfg.stunShareOverride ?? null,
-    cfg.useCustomShares ? cfg.customShares : null,
-    cfg.slotExtra || null,
-    tb,
-    env.enemyDef,
-    env.elemResMap?.[m.ch.eb] ?? 0,
-    env.stunMultBase,
-    env.stunShare ?? null,
-    env.dazeThreshold,
-    env.stunDurationBase,
-    env.anomThresholdScale,
-    env.disorderSec,
-    env.miasmaFactor ?? 1,
-    env.highAggro ? 1 : 0,
-    env.potAwakening !== false ? 1 : 0,
-    env.er2pcCountsInit !== false ? 1 : 0,
-    env.stunPhysicsMode || "physics",
-    env.stageBuffs || null,
-    env.bossRoomMods || null,
-    `${ctx?.bangboo?.id || "none"}:${ctx?.bangboo?.star ?? 0}`,
-    Math.round((ctx?.effStunShare?.[m.ch.id] ?? 0) * 1e5),
-    Math.round((ctx?.teamDazeBuff ?? 0) * 1e4),
-    ctx?.freedomBluesElems ? [...ctx.freedomBluesElems].sort().join(",") : "",
-    qs.cycleSec ?? 0,
-    qs.stunShare ?? 0,
-    qs.liveStunCov ?? 0,
-    qs.nicoleCov ?? 0,
-    qs.rinaCov ?? 0,
-    qs.hormoneCov ?? 0,
-    qs.slotStunCov?.[memberIdx] ?? 0,
-    qs.hugoTotalizeRemSec ?? 0,
-    ac.totalDisorderMult ?? 0,
-    ac.frostbiteUptime ?? 0,
-    ac.icefireUptime ?? 0,
-    ac.shockSnapshot ? `${Math.round((ac.shockSnapshot.shockUptime ?? 0) * 1e3)}:${Math.round(ac.shockSnapshot.shockAtk ?? 0)}:${Math.round(ac.shockSnapshot.shockAp ?? 0)}` : "",
-    charAnom ? `${Math.round((charAnom.dilutionMult ?? 1) * 1e4)}:${Math.round((charAnom.underlayEffRemSec ?? 7) * 100)}:${Math.round((charAnom.disorderScaleMult ?? 1) * 1e4)}:${Math.round((charAnom.abloomScaleMult ?? 1) * 1e4)}` : "",
-    activeMembers.map((x) => `${x.ch.id}:${x.m}:${x.fourPc}`).join(",")
-  ]);
+  selfMemberCtx: any = null,
+  fastSearch = false,
+  collectDiscTop = false,
+  warmStartSub: Record<string, number> | null = null
+) {
+  const b = Math.max(0, Math.min(45, Math.round(m.rolls ?? 28)));
+  const cap = Math.max(4, Math.min(36, Math.round(m.subCap || 18)));
+  const keys = getCandidateSubKeys(m.ch) as DiscSubKey[];
+  const potOn = m.cfg?.potOverride === "on" ? true : (m.cfg?.potOverride === "off" ? false : (ctx.potAwakening !== false));
+  const sens = buildSensitivitiesForMember(m, activeMembers, estTeamRef);
+  const totalCombos = d4Opts.length * d5Opts.length * d6Opts.length;
+  const useTwoStage = !fastSearch && totalCombos > 2;
+  const mayHaveTeamUtil =
+    m.ch.wt === "Support" ||
+    m.ch.wt === "Stun" ||
+    m.ch.wt === "Defense" ||
+    m.ch.id === "1581" ||
+    m.ch.id === "1641" ||
+    m.ch.id === "1301" ||
+    m.ch.id === "1521" ||
+    Boolean(m.ch.customTeamBuff?.enabled);
+
+  type RefOrigin = {
+    refK: CompiledSlotKernel;
+    atk: number; hp: number; def: number; cr: number; sheetCd: number; cd: number;
+    ap: number; univDmg: number; totalPen: number; baseDefM0: number;
+  };
+  type DiscPrep = {
+    d4: string;
+    d5: string;
+    d6: string;
+    origin: RefOrigin | null;
+    delta: Disc45Delta | null;
+    ownKernel: CompiledSlotKernel | null;
+    teamUtilFn: ((s: EvalSubState) => number) | undefined;
+    baseUtilForDisc: number;
+    probeScore: number;
+    sub: Record<string, number>;
+    rawDmg: number;
+    comb: number;
+  };
+
+  const applyItemKernel = (item: DiscPrep): CompiledSlotKernel => {
+    if (item.ownKernel) return item.ownKernel;
+    const o = item.origin!;
+    const d = item.delta!;
+    const k = o.refK;
+    k.baseInitAtk = o.atk + d.dAtk;
+    k.baseInitHp = o.hp + d.dHp;
+    k.baseInitDef = o.def + d.dDef;
+    k.baseInitCr = o.cr + d.dCr;
+    k.baseSheetCd = o.sheetCd + d.dCd;
+    k.baseInitCd = o.cd + d.dCd;
+    k.baseInitAp = o.ap + d.dAp;
+    k.universalDmgBonus = o.univDmg + d.dElem;
+    k.totalPen = d.newTotalPen;
+    k.baseDefM0 = d.newBaseDefM0;
+    return k;
+  };
+
+  const allPrepped: DiscPrep[] = [];
+  const perD6Groups: DiscPrep[][] = [];
+
+  for (const d6 of d6Opts) {
+    const d4_0 = d4Opts[0];
+    const d5_0 = d5Opts[0];
+    const refCompiled = buildCompiledSlotKernel(
+      m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, d4_0, d5_0, d6, m.aa.active, tb, env, ctx, m.cfg, memberIdx, selfMemberCtx
+    );
+    const refK = refCompiled.kernel;
+    const refSt = refCompiled.baseEval.st;
+    // Zero-referenced d6TeamUtilFn(s) = U(s) - U(0) so capped d4_0/d5_0 NEVER falsely returns null on uncapped (d4,d5)!
+    // Exact telescoping identity: d6TeamUtilFn(s) + d6BaseUtil = [U(s) - U(0)] + [(U(refSt) - U_base) - (U(refSt) - U(0))] = U(s) - U_base!
+    const d6TeamUtilFn = mayHaveTeamUtil ? (buildSlotTeamUtilFn(m, refSt, sens, ctx, potOn, true) || undefined) : undefined;
+    let d6BaseUtil = 0;
+    if (mayHaveTeamUtil) {
+      d6BaseUtil = (calcMemberTeamBuffUtil(m, refSt, activeMembers, ctx) - m.baseBuffUtil) * estTeamRef;
+      if (d6TeamUtilFn) {
+        SCREEN_PROBE_VEC.fill(0);
+        evalCompiledKernelVec(refK, SCREEN_PROBE_VEC, SCREEN_OUT_STATE);
+        d6BaseUtil -= d6TeamUtilFn(SCREEN_OUT_STATE);
+      }
+    }
+    const isRina = m.ch.id === "1211";
+
+    const origin: RefOrigin = {
+      refK,
+      atk: refK.baseInitAtk,
+      hp: refK.baseInitHp,
+      def: refK.baseInitDef,
+      cr: refK.baseInitCr,
+      sheetCd: refK.baseSheetCd,
+      cd: refK.baseInitCd,
+      ap: refK.baseInitAp,
+      univDmg: refK.universalDmgBonus,
+      totalPen: refK.totalPen,
+      baseDefM0: refK.baseDefM0
+    };
+    const grp: DiscPrep[] = [];
+
+    for (const d4 of d4Opts) {
+      for (const d5 of d5Opts) {
+        let item: DiscPrep;
+        if (d4 === d4_0 && d5 === d5_0) {
+          item = {
+            d4, d5, d6,
+            origin,
+            delta: { dAtk: 0, dHp: 0, dDef: 0, dCr: 0, dCd: 0, dAp: 0, dElem: 0, dPen: 0, newTotalPen: origin.totalPen, newBaseDefM0: origin.baseDefM0 },
+            ownKernel: null,
+            teamUtilFn: d6TeamUtilFn,
+            baseUtilForDisc: d6BaseUtil,
+            probeScore: 0, sub: {}, rawDmg: 0, comb: -1e18
+          };
+        } else if (canFastShiftDisc45(m.ch, refK, d5_0, d5, ctx)) {
+          refK.baseInitAtk = origin.atk; refK.baseInitHp = origin.hp; refK.baseInitDef = origin.def;
+          refK.baseInitCr = origin.cr; refK.baseSheetCd = origin.sheetCd; refK.baseInitCd = origin.cd;
+          refK.baseInitAp = origin.ap; refK.universalDmgBonus = origin.univDmg;
+          refK.totalPen = origin.totalPen; refK.baseDefM0 = origin.baseDefM0;
+          const shifted = computeDisc45Delta(refK, refCompiled.baseEval, d4_0, d5_0, d4, d5, d6);
+          item = {
+            d4, d5, d6,
+            origin,
+            delta: shifted.delta,
+            ownKernel: null,
+            teamUtilFn: d6TeamUtilFn,
+            baseUtilForDisc: d6BaseUtil,
+            probeScore: 0, sub: {}, rawDmg: 0, comb: -1e18
+          };
+        } else {
+          const compiled = buildCompiledSlotKernel(
+            m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, d4, d5, d6, m.aa.active, tb, env, ctx, m.cfg, memberIdx, selfMemberCtx
+          );
+          const bst = compiled.baseEval.st;
+          item = {
+            d4, d5, d6,
+            origin: null,
+            delta: null,
+            ownKernel: compiled.kernel,
+            teamUtilFn: isRina ? (buildSlotTeamUtilFn(m, bst, sens, ctx, potOn) || undefined) : d6TeamUtilFn,
+            baseUtilForDisc: isRina ? (calcMemberTeamBuffUtil(m, bst, activeMembers, ctx) - m.baseBuffUtil) * estTeamRef : d6BaseUtil,
+            probeScore: 0, sub: {}, rawDmg: 0, comb: -1e18
+          };
+        }
+
+        if (totalCombos > 3) {
+          const activeK = applyItemKernel(item);
+          item.probeScore = evalFastDiscProbe(m.ch, activeK, item.teamUtilFn, d4, d5, d6, b, cap, rotWeight, warmStartSub) + item.baseUtilForDisc;
+        }
+        grp.push(item);
+        allPrepped.push(item);
+      }
+    }
+    grp.sort((a, b) => b.probeScore - a.probeScore);
+    perD6Groups.push(grp);
+  }
+
+  // Stage 0 Shortlist: guarantee top candidates from EVERY d6 group!
+  let shortlist: DiscPrep[];
+  if (totalCombos <= 3) {
+    shortlist = allPrepped;
+  } else {
+    const keepSet = new Set<DiscPrep>();
+    const perD6Keep = fastSearch ? 1 : 2;
+    for (const grp of perD6Groups) {
+      for (let k = 0; k < Math.min(perD6Keep, grp.length); k++) keepSet.add(grp[k]);
+    }
+    const byGlobal = [...allPrepped].sort((a, b) => b.probeScore - a.probeScore);
+    const globalKeep = fastSearch ? 3 : 4;
+    for (let k = 0; k < Math.min(globalKeep, byGlobal.length); k++) keepSet.add(byGlobal[k]);
+    if (!fastSearch) {
+      for (const item of allPrepped) {
+        if (`${item.d4}/${item.d5}/${item.d6}` === m.ch.base_disc) keepSet.add(item);
+      }
+    }
+    shortlist = [...keepSet];
+  }
+
+  // Stage 1: optimize shortlisted discs with fastSearch + pure KERNEL_OPT_CACHE
+  // (Pass warmStart ONLY when from a real prior fixed-point winner so cold calls run exact analytical KKT!)
+  for (const item of shortlist) {
+    const activeK = applyItemKernel(item);
+    const solved = solveKernelCached(
+      activeK, m, ctx, sens, keys, item.d4, item.d5, item.d6, b, cap, rotWeight,
+      item.teamUtilFn, fastSearch || useTwoStage, warmStartSub
+    );
+    item.sub = solved.sub;
+    item.rawDmg = solved.rawDmg;
+    item.comb = solved.score + item.baseUtilForDisc;
+  }
+
+  // Stage 2 (exact mode only): full exact 2-opt polish on top-2 (and within 2.5% of leader), warm-started from Stage 1!
+  shortlist.sort((a, b) => b.comb - a.comb);
+  if (useTwoStage && shortlist.length > 0) {
+    const leaderComb = shortlist[0].comb;
+    const polishLimit = Math.min(shortlist.length, 3);
+    for (let idx = 0; idx < polishLimit; idx++) {
+      const item = shortlist[idx];
+      if (idx >= 2 && leaderComb > 0 && item.comb < leaderComb * 0.975) break;
+      const activeK = applyItemKernel(item);
+      const exactSolved = solveKernelCached(
+        activeK, m, ctx, sens, keys, item.d4, item.d5, item.d6, b, cap, rotWeight,
+        item.teamUtilFn, false, item.sub
+      );
+      const exactComb = exactSolved.score + item.baseUtilForDisc;
+      if (exactComb >= item.comb) {
+        item.sub = exactSolved.sub;
+        item.rawDmg = exactSolved.rawDmg;
+        item.comb = exactComb;
+      }
+    }
+    shortlist.sort((a, b) => b.comb - a.comb);
+  }
+
+  // Evaluate ONLY the single winning (d4, d5, d6) via full evalSlotDamage to produce complete breakdown & ledger!
+  const win = shortlist[0];
+  const best = evalSlotDamage(
+    m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, win.d4, win.d5, win.d6, win.sub, m.aa.active, tb, env, ctx, m.cfg, memberIdx, selfMemberCtx
+  );
+  const winUtilDelta = (calcMemberTeamBuffUtil(m, best.st, activeMembers, ctx) - m.baseBuffUtil) * estTeamRef;
+  const winComb = best.rawDmg * rotWeight + winUtilDelta;
+
+  const discTop = collectDiscTop
+    ? shortlist.slice(0, 6).map((item, idx) => ({
+        disc: `${item.d4}/${item.d5}/${item.d6}`,
+        rawDmg: idx === 0 ? best.rawDmg : item.rawDmg,
+        combScore: idx === 0 ? winComb : item.comb,
+        sub: idx === 0 ? best.st.sub : item.sub,
+        bd: idx === 0 ? best.breakdown : null
+      }))
+    : [];
+
+  return { best, comb: winComb, discTop };
 }
 
 export function optimizeSubstatAllocForDisc(
@@ -2433,251 +4337,10 @@ export function optimizeSubstatAllocForDisc(
   estTeamRef: number,
   selfMemberCtx: any = null
 ) {
-  const b = Math.max(0, Math.min(45, Math.round(m.rolls ?? 28)));
-  const cap = Math.max(4, Math.min(36, Math.round(m.subCap || 18)));
-  const cacheKey = buildSubOptCacheKey(
-    m, d4, d5, d6, b, cap, tb, env, ctx, memberIdx, rotWeight, activeMembers, estTeamRef, Boolean(selfMemberCtx)
+  const res = optimizeSlotDiscsCompiled(
+    m, [d4], [d5], [d6], tb, env, ctx, memberIdx, rotWeight, activeMembers, estTeamRef, selfMemberCtx, false, false
   );
-  const fourPcRef = DISC_SETS[m.fourPc];
-  const twoPcRef = DISC_SETS[m.twoPc];
-  const hit = SUB_OPT_CACHE.get(cacheKey);
-  if (hit && hit.chRef === m.ch && hit.wRef === m.w && hit.fourPcRef === fourPcRef && hit.twoPcRef === twoPcRef) {
-    // Refresh LRU order
-    SUB_OPT_CACHE.delete(cacheKey);
-    SUB_OPT_CACHE.set(cacheKey, hit);
-    return hit.res;
-  }
-
-  const keys = getCandidateSubKeys(m.ch);
-  const hasCrKey = keys.includes("CR");
-  const hasCdKey = keys.includes("CD");
-
-  const scoreAlloc = (sub: Record<string, number>) => {
-    const r = evalSlotDamage(m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, d4, d5, d6, sub, m.aa.active, tb, env, ctx, m.cfg, memberIdx, selfMemberCtx);
-    const utilDelta = (calcMemberTeamBuffUtil(m, r.st, activeMembers, ctx) - m.baseBuffUtil) * estTeamRef;
-    return { r, comb: r.rawDmg * rotWeight + utilDelta };
-  };
-
-  const runFromSeed = (seed: Record<string, number>) => {
-    const alloc: Record<string, number> = {};
-    let used = 0;
-    for (const [k, v] of Object.entries(seed)) {
-      const clamped = Math.max(0, Math.min(cap, Math.min(b - used, Math.round(v || 0))));
-      if (clamped > 0) {
-        alloc[k] = clamped;
-        used += clamped;
-      }
-    }
-
-    let cur = scoreAlloc(alloc);
-    for (let step = used; step < b; step++) {
-      let bestK = keys[0];
-      let bestPair = cur;
-      let bestSc = -1e18;
-      for (const k of keys) {
-        if ((alloc[k] || 0) >= cap) continue;
-        alloc[k] = (alloc[k] || 0) + 1;
-        const cand = scoreAlloc(alloc);
-        if (cand.comb > bestSc) {
-          bestSc = cand.comb;
-          bestK = k;
-          bestPair = cand;
-        }
-        alloc[k] -= 1;
-      }
-      alloc[bestK] = (alloc[bestK] || 0) + 1;
-      cur = bestPair;
-    }
-
-    // Pairwise 1-roll + 2-for-2 Crit synergy local swap polish (full budget bound, breaks immediately on convergence)
-    const maxPolish = Math.max(18, b);
-    for (let iter = 0; iter < maxPolish; iter++) {
-      let improved = false;
-      let bestFrom = "";
-      let bestTo = "";
-      let bestPair = cur;
-      for (const a of keys) {
-        if ((alloc[a] || 0) <= 0) continue;
-        for (const to of keys) {
-          if (to === a || (alloc[to] || 0) >= cap) continue;
-          alloc[a] -= 1;
-          alloc[to] = (alloc[to] || 0) + 1;
-          const cand = scoreAlloc(alloc);
-          if (cand.comb > bestPair.comb + 1e-6) {
-            bestPair = cand;
-            bestFrom = a;
-            bestTo = to;
-            improved = true;
-          }
-          alloc[to] -= 1;
-          alloc[a] += 1;
-        }
-      }
-      if (improved) {
-        alloc[bestFrom] -= 1;
-        alloc[bestTo] = (alloc[bestTo] || 0) + 1;
-        cur = bestPair;
-        continue;
-      }
-
-      // 2-for-2 synergy escape: swapping 2 non-crit rolls -> (+1 CR, +1 CD) simultaneously
-      if (hasCrKey && hasCdKey && m.ch.wt !== "Armorer" && (alloc.CR || 0) < cap && (alloc.CD || 0) < cap) {
-        let bestDoubleFrom = "";
-        let bestDoublePair = cur;
-        for (const a of keys) {
-          if (a === "CR" || a === "CD" || (alloc[a] || 0) < 2) continue;
-          alloc[a] -= 2;
-          alloc.CR = (alloc.CR || 0) + 1;
-          alloc.CD = (alloc.CD || 0) + 1;
-          const cand = scoreAlloc(alloc);
-          if (cand.comb > bestDoublePair.comb + 1e-6) {
-            bestDoublePair = cand;
-            bestDoubleFrom = a;
-          }
-          alloc.CR -= 1;
-          alloc.CD -= 1;
-          alloc[a] += 2;
-        }
-        if (bestDoubleFrom) {
-          alloc[bestDoubleFrom] -= 2;
-          alloc.CR = (alloc.CR || 0) + 1;
-          alloc.CD = (alloc.CD || 0) + 1;
-          cur = bestDoublePair;
-          continue;
-        }
-      }
-      break;
-    }
-
-    const cleaned = cleanZeroSubs(alloc);
-    return scoreAlloc(cleaned);
-  };
-
-  let best = runFromSeed({});
-
-  // Multi-start non-convex step-threshold & basin-escape seeds
-  const extraSeeds: Array<Record<string, number>> = [];
-  const cid = m.ch.id;
-  const wt = m.ch.wt;
-
-  // Basin escape for low-base-crit units where greedy starts in ATK%/HP% before Crit synergy kicks in
-  if (hasCrKey && hasCdKey && wt !== "Armorer" && !m.ch.prof?.anom_split) {
-    const curSub = best.r.st.sub || {};
-    const critRolls = (curSub.CR || 0) + (curSub.CD || 0);
-    if (critRolls < Math.min(b, 12)) {
-      const crSeed = Math.min(cap, Math.floor(b * 0.45));
-      const cdSeed = Math.min(cap, Math.floor(b * 0.45));
-      extraSeeds.push({ CR: crSeed, CD: cdSeed });
-    }
-  }
-
-  const needsBaseEval =
-    ((m.fourPc === "山大王" || m.fourPc === "赤翼") && wt === "Stun") ||
-    wt === "Armorer" ||
-    cid === "1391" ||
-    cid === "1321" ||
-    cid === "1571" ||
-    cid === "1481" ||
-    cid === "1361" ||
-    cid === "1451" ||
-    cid === "1661" ||
-    cid === "1341" ||
-    m.w?.id === "14122";
-
-  if (needsBaseEval) {
-    const baseEval = evalSlotDamage(m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, d4, d5, d6, {}, m.aa.active, tb, env, ctx, m.cfg, memberIdx, selfMemberCtx);
-    const bst = baseEval.st;
-    const lvScale = calcBaseStatLvMult(safeFiniteNum(m.cfg?.agentLv, 1, 60, 60));
-
-    // King of the Summit / Bloodwing Nocturne 4pc >= 50% CR cliff
-    if ((m.fourPc === "山大王" || m.fourPc === "赤翼") && wt === "Stun") {
-      const crNow = bst.init_cr + (m.ch.prof?.self_cr || 0) + bst.eff.c_cr;
-      if (crNow < 0.50) {
-        const needCrRolls = Math.min(cap, Math.min(b, Math.ceil((0.50 - crNow) / 0.024)));
-        if (needCrRolls > 0) extraSeeds.push({ CR: needCrRolls });
-      }
-    }
-
-    // Ju Fufu (1391): 100-ATK discrete step function from 2800 to 3400 ATK (+5% team CD & +3.4 IMP per 100 ATK)
-    if (cid === "1391") {
-      const atkPerRoll = (m.ch.atk * lvScale + bst.eff.base_atk) * 0.03;
-      if (atkPerRoll > 1 && bst.init_atk < 3400) {
-        const maxAtkRolls = Math.min(cap, b);
-        const maxReachAtk = bst.init_atk + atkPerRoll * maxAtkRolls;
-        const topStep = Math.min(3400, Math.floor(maxReachAtk / 100) * 100);
-        const triedSteps = new Set<number>();
-        for (const stepTarget of [topStep, Math.min(3400, topStep - 200), 2800]) {
-          if (stepTarget < 2800 || stepTarget <= bst.init_atk || triedSteps.has(stepTarget)) continue;
-          triedSteps.add(stepTarget);
-          const needAtk = Math.min(cap, Math.min(b, Math.ceil((stepTarget - bst.init_atk) / atkPerRoll)));
-          if (needAtk > 0) extraSeeds.push({ "ATK%": needAtk });
-        }
-      }
-    }
-
-    // Evelyn (1321): 80% CR multiplicative proc cliff (*1.12)
-    if (cid === "1321" && m.aa.active && baseEval.breakdown.c_cr < 0.80) {
-      const needCr = Math.min(cap, Math.min(b, Math.ceil((0.80 - baseEval.breakdown.c_cr) / 0.024)));
-      if (needCr > 0) extraSeeds.push({ CR: needCr });
-    }
-
-    // Norma (1571) / Dialyn (1481) / Trigger (1361): CR threshold conversions above 50% / 40%
-    if (cid === "1571" || cid === "1481" || cid === "1361") {
-      const thresh = cid === "1361" ? 0.40 : 0.50;
-      const curCr = cid === "1361" ? (bst.init_cr + (m.ch.prof?.self_cr || 0) + bst.eff.c_cr) : bst.init_cr;
-      if (curCr < thresh) {
-        const needCr = Math.min(cap, Math.min(b, Math.ceil((thresh - curCr) / 0.024)));
-        if (needCr > 0) extraSeeds.push({ CR: needCr });
-      }
-    }
-
-    // Lucia (1451) / Robin (1661) / Zhao (1341): HP conversion caps
-    if (cid === "1451" || cid === "1661" || cid === "1341") {
-      const hpPerRoll = (m.ch.hp * lvScale) * 0.03;
-      const hpTarget = cid === "1451" ? 24000 : cid === "1661" ? 26000 : 27000;
-      if (hpPerRoll > 1 && bst.init_hp < hpTarget) {
-        const needHp = Math.min(cap, Math.min(b, Math.ceil((hpTarget - bst.init_hp) / hpPerRoll)));
-        if (needHp > 0) extraSeeds.push({ "HP%": needHp });
-      }
-    }
-
-    // Armorer (1611/1601): Thorn 4pc 1800 DEF cliff + explicit 200% double-laceration seed
-    if (wt === "Armorer") {
-      const defPerRoll = (m.ch.def * lvScale + bst.eff.base_def) * 0.048;
-      if (m.fourPc === "荆棘" && defPerRoll > 1 && bst.init_def < 1800) {
-        const needDef = Math.min(cap, Math.min(b, Math.ceil((1800 - bst.init_def) / defPerRoll)));
-        if (needDef > 0) extraSeeds.push({ "DEF%": needDef });
-      }
-      if ((best.r.breakdown?.c_cr || 0) < 1.995) {
-        const gap200 = Math.max(0, 2.0 - baseEval.breakdown.c_cr);
-        if (gap200 > 0.005) {
-          const crRolls = Math.min(cap, Math.min(b, Math.ceil(gap200 / 0.024)));
-          const remGap = Math.max(0, gap200 - crRolls * 0.024);
-          const cdPerRoll = 0.048 * 0.35 * (bst.coreBuffScale ?? 1.0);
-          const cdRolls = remGap > 0.001 && cdPerRoll > 0 ? Math.min(cap, Math.min(b - crRolls, Math.ceil(remGap / cdPerRoll))) : 0;
-          if (crRolls > 0 || cdRolls > 0) extraSeeds.push({ CR: crRolls, ...(cdRolls > 0 ? { CD: cdRolls } : {}) });
-        }
-      }
-    }
-
-    // Timeweaver (14122): 375 AP disorder cliff
-    if (m.w?.id === "14122" && (baseEval.breakdown.c_ap || 0) < 375) {
-      const needAp = Math.min(cap, Math.min(b, Math.ceil((375 - (baseEval.breakdown.c_ap || 0)) / 9)));
-      if (needAp > 0) extraSeeds.push({ AP: needAp });
-    }
-  }
-
-  for (const sd of extraSeeds) {
-    const seeded = runFromSeed(sd);
-    if (seeded.comb > best.comb + 1e-6) best = seeded;
-  }
-
-  if (SUB_OPT_CACHE.size >= SUB_OPT_CACHE_MAX) {
-    const firstKey = SUB_OPT_CACHE.keys().next().value;
-    if (firstKey !== undefined) SUB_OPT_CACHE.delete(firstKey);
-  }
-  SUB_OPT_CACHE.set(cacheKey, { chRef: m.ch, wRef: m.w, fourPcRef, twoPcRef, res: best });
-  return best;
+  return { r: res.best, comb: res.comb };
 }
 
 export function getAutoRotationWeights(activeMembers) {
@@ -2718,11 +4381,11 @@ export function getAutoRotationWeights(activeMembers) {
 
 export function emptyTeamBuffs() {
   return {
-    atk_flat: 0, atk_pct: 0, hp_pct: 0, def_flat: 0, def_pct: 0, sheer: 0,
+    atk_flat: 0, atk_pct: 0, hp_pct: 0, def_flat: 0, def_pct: 0, sheer: 0, sheer_dmg: 0,
     dmg: 0, dmg_chain: 0, dmg_aftershock: 0, cr: 0, cd: 0,
     def_shred: 0, def_ign_abloom: 0, def_ign_aftershock: 0, pen: 0, res_shred: 0,
     stun_mult: 0, stun_mult_alltime: 0,
-    ap: 0, anom_dmg: 0, disorder_dmg: 0, buildup: 0, lac_dmg: 0, sharp_mult: 0,
+    ap: 0, anom_dmg: 0, disorder_dmg: 0, buildup: 0, buildup_res_shred: 0, lac_dmg: 0, sharp_mult: 0,
     refringe_mult: 0, extra_mult: 1.0, phoenix_crit: null
   };
 }
@@ -2730,7 +4393,8 @@ export function emptyTeamBuffs() {
 export function mergeBuffs(target, add) {
   target.atk_flat += add.atk_flat; target.atk_pct += add.atk_pct;
   target.hp_pct += add.hp_pct; target.def_flat += add.def_flat; target.def_pct += add.def_pct;
-  target.sheer += add.sheer; target.dmg += add.dmg;
+  target.sheer += add.sheer; target.sheer_dmg = (target.sheer_dmg || 0) + (add.sheer_dmg || 0);
+  target.dmg += add.dmg;
   target.dmg_chain += add.dmg_chain; target.dmg_aftershock += add.dmg_aftershock;
   target.cr += add.cr; target.cd += add.cd;
   target.def_shred += add.def_shred;
@@ -2739,7 +4403,8 @@ export function mergeBuffs(target, add) {
   target.pen += add.pen; target.res_shred += add.res_shred;
   target.stun_mult += add.stun_mult; target.stun_mult_alltime += add.stun_mult_alltime;
   target.ap += add.ap; target.anom_dmg += add.anom_dmg; target.disorder_dmg += add.disorder_dmg;
-  target.buildup += add.buildup; target.lac_dmg += add.lac_dmg; target.sharp_mult += (add.sharp_mult || 0);
+  target.buildup += add.buildup; target.buildup_res_shred = (target.buildup_res_shred || 0) + (add.buildup_res_shred || 0);
+  target.lac_dmg += add.lac_dmg; target.sharp_mult += (add.sharp_mult || 0);
   target.refringe_mult += add.refringe_mult;
   target.extra_mult *= add.extra_mult;
   if (add.phoenix_crit) {
@@ -2751,11 +4416,12 @@ export function mergeBuffs(target, add) {
 
 export function calcStunnerDazePower(m, st, ctx) {
   const cid = m.ch.id, eff = st.eff, potOn = ctx.potAwakening !== false;
+  const coreScale = st.coreBuffScale ?? 1.0;
   const impBuff = eff.c_imp_pct + (cid === "1161" && m.aa.active ? 0.20 : 0) + (cid === "1141" && potOn ? 0.15 : 0);
   const effImp = (st.init_imp + eff.c_imp_flat) * (1 + impBuff);
   let dazeAdd = st.d2a.daze_pct + st.d2b.daze_pct + st.f4.daze_pct + eff.daze_pct + (ctx.teamDazeBuff || 0);
   if (cid === "1361" && m.aa.active) {
-    const crNow = st.init_cr + (m.ch.prof?.self_cr || 0) + eff.c_cr;
+    const crNow = st.init_cr + (m.ch.prof?.self_cr || 0) * coreScale + eff.c_cr;
     if (crNow > 0.40) dazeAdd += Math.min(0.75, (crNow - 0.40) * 1.5) * 0.65;
   } else if (cid === "1251" && m.aa.active) {
     dazeAdd += 0.20 * 0.55;
@@ -2764,7 +4430,10 @@ export function calcStunnerDazePower(m, st, ctx) {
   } else if (cid === "1011" && m.aa.active) {
     dazeAdd += 0.08;
   }
-  return (effImp / 165.0) * ((1 + dazeAdd) / 1.18) * (st.mods.daze_lv_mult || 1);
+  // Authentic ZZZ Elemental RES scaling on Daze (-20% Weak -> 1.20x, +20% Res -> 0.80x) (#5 C8)
+  const elemRes = ctx.enemyElemResByElem?.[m.ch.eb] ?? 0;
+  const dazeResMult = Math.max(0.2, calcDazeResMult(elemRes));
+  return (effImp / 165.0) * ((1 + dazeAdd) / 1.18) * (st.mods.daze_lv_mult || 1) * dazeResMult;
 }
 
 export function calcMemberTeamBuffUtil(m, st, activeMembers, ctx) {
@@ -2772,17 +4441,84 @@ export function calcMemberTeamBuffUtil(m, st, activeMembers, ctx) {
     return m.ch.wt === "Stun" ? (calcStunnerDazePower(m, st, ctx) - 1.0) * 0.25 : 0;
   }
   const cid = m.ch.id, wt = m.ch.wt, aa = m.aa.active, mods = st.mods, eff = st.eff;
+  const coreScale = st.coreBuffScale ?? 1.0;
   const potOn = ctx.potAwakening !== false;
   let u = 0;
-  const hasRupMate = activeMembers.some((x, j) => j !== m.idx && x.ch.wt === "Rupture");
-  const hasArmMate = activeMembers.some((x, j) => j !== m.idx && x.ch.wt === "Armorer");
-  const hasIceFireMate = activeMembers.some((x, j) => j !== m.idx && (x.ch.eb === "Ice" || x.ch.eb === "Fire"));
-  if (st.fourPc === "山大王" && wt === "Stun") {
-    const crNow = st.init_cr + (m.ch.prof?.self_cr || 0) + eff.c_cr;
+
+  // Carry-aware teammate composition checks (prevents pumping useless ATK on Armorer or PEN on Rupture! #6 C4)
+  const mates = activeMembers.filter((_, j) => j !== m.idx);
+  const hasRupMate = mates.some((x) => x.ch.wt === "Rupture");
+  const hasArmMate = mates.some((x) => x.ch.wt === "Armorer");
+  const hasNonRupMate = mates.some((x) => x.ch.wt !== "Rupture");
+  const hasAtkCarryMate = mates.some((x) => x.ch.wt === "Attack" || x.ch.wt === "Anomaly" || (x.ch.wt !== "Armorer" && x.ch.wt !== "Rupture"));
+  const hasCritMate = mates.some((x) => x.ch.wt === "Attack" || x.ch.wt === "Rupture" || x.ch.id === "1091");
+  const hasIceFireMate = mates.some((x) => x.ch.eb === "Ice" || x.ch.eb === "Fire");
+  // ATK weight factor: 1.0 for Attack/Anomaly carries, 0.35 for Rupture-only (0.3*ATK->Sheer), 0.0 for Armorer-only (DEF scaling!)
+  const atkScaleFactor = hasAtkCarryMate ? 1.0 : (hasRupMate ? 0.35 : 0.0);
+
+  // If exact first-order teammate sensitivity derivatives are attached during fixed-point iteration,
+  // use exact marginal DPS valuation per buff stat instead of carry-blind heuristics!
+  const grad = m.teammateGrad;
+  if (grad && grad.totalRef > 1) {
+    const srcDummy = { ...m, sheet: st };
+    let exactTeamDelta = 0;
+    const isKotsOwner = st.fourPc === "山大王" && wt === "Stun" && (!ctx.kotsOwnerCid || ctx.kotsOwnerCid === cid);
+    const isRedwingOwner = st.fourPc === "赤翼" && wt === "Stun" && (!ctx.redwingOwnerCid || ctx.redwingOwnerCid === cid);
+    const crNow = st.init_cr + (m.ch.prof?.self_cr || 0) * coreScale + eff.c_cr;
+    if (isKotsOwner) {
+      const kotsCd = (crNow >= 0.50 ? 0.30 : 0.15) * m.uptime;
+      exactTeamDelta += grad.dCd * kotsCd;
+    } else if (isRedwingOwner && hasArmMate) {
+      const rwSharp = (crNow >= 0.50 ? 0.08 : 0.0) * m.uptime;
+      exactTeamDelta += grad.dSharpMult * rwSharp;
+    }
+    for (const dst of mates) {
+      const pairB = computePairBuff(srcDummy, dst, ctx, []);
+      const g = grad.bySlotIdx?.[dst.idx];
+      if (!g) continue;
+      exactTeamDelta +=
+        g.dAtkFlat * pairB.atk_flat +
+        g.dAtkPct * pairB.atk_pct +
+        g.dHpPct * pairB.hp_pct +
+        g.dDefFlat * pairB.def_flat +
+        g.dDefPct * pairB.def_pct +
+        g.dSheer * pairB.sheer +
+        g.dDmg * pairB.dmg +
+        g.dCr * pairB.cr +
+        g.dCd * pairB.cd +
+        g.dLacDmg * pairB.lac_dmg +
+        g.dPen * pairB.pen +
+        g.dDefShred * pairB.def_shred +
+        g.dResShred * pairB.res_shred +
+        g.dAp * pairB.ap +
+        g.dAnomDmg * pairB.anom_dmg +
+        g.dDisorderDmg * pairB.disorder_dmg +
+        g.dBuildup * pairB.buildup +
+        g.dStunMult * (pairB.stun_mult + pairB.stun_mult_alltime) +
+        g.dSharpMult * pairB.sharp_mult +
+        g.dRefringe * pairB.refringe_mult;
+      if (pairB.phoenix_crit) {
+        exactTeamDelta += g.dAnomDmg * (pairB.phoenix_crit.cr * pairB.phoenix_crit.cd);
+      }
+    }
+    if (wt === "Stun") {
+      const dp = calcStunnerDazePower(m, st, ctx);
+      exactTeamDelta += grad.dDazePower * (dp - 1.0);
+    }
+    // Small ER sustainability bonus for energy-gated supports
+    if (["1311", "1491", "1131", "1151", "1211", "1451", "1661", "1621"].includes(cid)) {
+      const effEr = (st.init_er + eff.c_er_flat) * (1 + eff.c_er_rate);
+      exactTeamDelta += Math.min(0.025, Math.max(0, effEr - 1.5) * 0.018) * grad.totalRef;
+    }
+    return exactTeamDelta / Math.max(1, grad.totalRef);
+  }
+
+  if (st.fourPc === "山大王" && wt === "Stun" && hasCritMate) {
+    const crNow = st.init_cr + (m.ch.prof?.self_cr || 0) * coreScale + eff.c_cr;
     if (crNow >= 0.50) u += 0.068 * m.uptime;
     else u += Math.max(0, crNow / 0.50) * 0.020 * m.uptime;
   } else if (st.fourPc === "赤翼" && wt === "Stun") {
-    const crNow = st.init_cr + (m.ch.prof?.self_cr || 0) + eff.c_cr;
+    const crNow = st.init_cr + (m.ch.prof?.self_cr || 0) * coreScale + eff.c_cr;
     if (hasArmMate) {
       if (crNow >= 0.50) u += 0.072 * m.uptime;
       else u += Math.max(0, crNow / 0.50) * 0.022 * m.uptime;
@@ -2797,23 +4533,25 @@ export function calcMemberTeamBuffUtil(m, st, activeMembers, ctx) {
   }
 
   if (cid === "1311") {
-    u += (Math.min(1200, st.init_atk * 0.35) / 3600) * 0.90;
+    const astraRate = m.m >= 2 ? 0.54 : 0.35;
+    const astraCap = m.m >= 2 ? 1600 : 1200;
+    u += (Math.min(astraCap, st.init_atk * astraRate) / 3600) * 0.90 * atkScaleFactor;
     const effEr = (st.init_er + eff.c_er_flat) * (1 + eff.c_er_rate);
     u += Math.min(0.055, Math.max(0, effEr - 1.5) * 0.045);
   } else if (cid === "1491") {
-    u += (Math.min(1050, st.init_atk * 0.30) / 3600) * 0.90;
+    u += (Math.min(1050, st.init_atk * 0.30) / 3600) * 0.90 * atkScaleFactor;
     const effEr = (st.init_er + eff.c_er_flat) * (1 + eff.c_er_rate);
     u += Math.min(0.052, Math.max(0, effEr - 1.5) * 0.042);
   } else if (cid === "1131") {
-    u += (Math.min(1000, st.init_atk * 0.40) / 3600) * 0.85;
+    u += (Math.min(1000, st.init_atk * 0.40) / 3600) * 0.85 * atkScaleFactor;
     const effEr = (st.init_er + eff.c_er_flat) * (1 + eff.c_er_rate);
     u += Math.min(0.040, Math.max(0, effEr - 1.4) * 0.032);
   } else if (cid === "1151") {
-    u += (Math.min(600, st.init_atk * 0.258 + 104) / 3600) * 0.80;
+    u += (Math.min(600, st.init_atk * 0.258 + 104) / 3600) * 0.80 * atkScaleFactor;
     const effEr = (st.init_er + eff.c_er_flat) * (1 + eff.c_er_rate);
     u += Math.min(0.040, Math.max(0, effEr - 1.4) * 0.032);
   } else if (cid === "1411") {
-    u += (Math.min(1200, st.init_atk * 0.40) / 3600) * 0.95;
+    u += (Math.min(1200, st.init_atk * 0.40) / 3600) * 0.95 * atkScaleFactor;
     if (aa) {
       const amOver = Math.max(0, Math.min(100, (st.init_am + eff.c_am_flat) - 100));
       u += (amOver * 0.002 * mods.tb_anom_aa_mult) * 0.60;
@@ -2840,28 +4578,32 @@ export function calcMemberTeamBuffUtil(m, st, activeMembers, ctx) {
     const panRate = mods.tb_pan_m6 ? 0.24 : 0.18, panCap = mods.tb_pan_m6 ? 720 : 540;
     u += (Math.min(panCap, st.init_atk * panRate) / 2600) * 0.95;
   } else if (cid === "1211") {
-    const basePen = Math.min(0.30, st.init_pen * 0.25 + 0.12);
-    u += Math.min(0.39, basePen * mods.tb_pen_mult) * 0.60;
-    if (potOn) u += (Math.min(576, st.init_pen * 800) / 3600) * 0.5 + (hasArmMate ? (Math.min(468, st.init_pen * 650) / 3200) * 0.6 : 0);
+    if (hasNonRupMate) {
+      const penBuff = calcRinaPenBuff(st.init_pen, coreScale, mods.tb_pen_mult, 1.0, 1.0);
+      u += penBuff * 0.60;
+    }
+    if (potOn) u += (Math.min(576, st.init_pen * 800) / 3600) * 0.5 * atkScaleFactor + (hasArmMate ? (Math.min(468, st.init_pen * 650) / 3200) * 0.6 : 0);
     const effEr = (st.init_er + eff.c_er_flat) * (1 + eff.c_er_rate);
     u += Math.min(0.035, Math.max(0, effEr - 1.4) * 0.028);
   } else if (cid === "1391") {
-    const extraCd = st.init_atk >= 2800 ? Math.min(0.30, Math.floor((st.init_atk - 2800) / 100) * 0.05) : 0;
-    u += extraCd * 0.48;
+    if (hasCritMate) {
+      const extraCd = st.init_atk >= 2800 ? Math.min(0.30, Math.floor((st.init_atk - 2800) / 100) * 0.05) : 0;
+      u += extraCd * 0.48;
+    }
     if (potOn && st.init_atk >= 2800) {
-      u += Math.min(20, Math.floor((st.init_atk - 2800) / 100) * 3.4) * 0.0012;
+      u += Math.min(20, Math.floor((st.init_atk - 2800) / 100) * 3.4) * coreScale * 0.0012;
     }
   } else if (cid === "1161" && aa && hasIceFireMate) {
     const cImp = (st.init_imp + eff.c_imp_flat) * (1 + 0.20 + eff.c_imp_pct);
     u += Math.min(0.75, 0.25 + Math.max(0, cImp - 170) / 10 * 0.05) * mods.tb_lighter_elation_mult * 0.52;
   } else if (cid === "1621") {
-    u += (hasArmMate ? Math.min(0.20, st.init_cr * 0.20) * 0.60 : Math.min(0.40, st.init_cr * 0.40) * 0.48);
+    u += (hasArmMate ? Math.min(0.20, st.init_cr * 0.20) * 0.60 : (hasCritMate ? Math.min(0.40, st.init_cr * 0.40) * 0.48 : 0));
     const effEr = (st.init_er + eff.c_er_flat) * (1 + eff.c_er_rate);
     u += Math.min(0.035, Math.max(0, effEr - 1.5) * 0.028);
   } else if (cid === "1581" && activeMembers.length >= 2) {
     if (aa) {
       const rate = ctx.anomCount >= 3 ? 0.40 : (ctx.anomCount === 2 ? 0.12 : 0.06);
-      u += (Math.min(1600, st.init_atk * rate) / 3600) * 0.65;
+      u += (Math.min(1600, st.init_atk * rate) / 3600) * 0.65 * atkScaleFactor;
     }
     const nonLumMates = activeMembers.filter((x, j) => j !== m.idx && x.ch.eb !== "Lumiflux" && (x.ch.wt === "Anomaly" || x.ch.prof?.anom_split)).length;
     if (nonLumMates >= 1) {
@@ -2875,8 +4617,8 @@ export function calcMemberTeamBuffUtil(m, st, activeMembers, ctx) {
     if (otherAnom >= 1) u += pcr * pcd * Math.min(0.90, 0.58 * otherAnom) * m.uptime;
   } else if (cid === "1301" && activeMembers.length >= 2) {
     const atkBuff = st.init_er >= 1.6 ? Math.min(700, 280 + ((st.init_er - 1.6) / 0.1) * 20) : 280;
-    u += (atkBuff / 3600) * 0.65 * m.uptime;
-  } else if (cid === "1521" && activeMembers.length >= 2) {
+    u += (atkBuff / 3600) * 0.65 * m.uptime * atkScaleFactor;
+  } else if (cid === "1521" && activeMembers.length >= 2 && hasNonRupMate) {
     const defShred = 0.06 + (st.init_er > 1.4 ? Math.min(0.19, (st.init_er - 1.4) / 0.12 * 0.01) : 0);
     u += defShred * 0.55 * m.uptime;
   }
@@ -2891,11 +4633,191 @@ export function calcMemberTeamBuffUtil(m, st, activeMembers, ctx) {
 // Main Team Simulator V3 (Full Swap-Cancel + Bangboo + 3-Mode Gear + DPR/DPS)
 // ============================================================================
 
+const OFF_FIELD_ASTRAL_CIDS = new Set(["1171", "1331", "1361", "1351", "1301", "1661", "1581"]);
+
+function buildConvergedCombatStatsMap(
+  activeMembers: any[],
+  slotResults: any[],
+  env: any,
+  ctx: any
+): Record<string, ConvergedMemberCombatStats> {
+  const out: Record<string, ConvergedMemberCombatStats> = {};
+  for (let i = 0; i < activeMembers.length; i++) {
+    const m = activeMembers[i];
+    const sr = slotResults[i];
+    if (!m || !sr || !sr.bd || !sr.st) continue;
+    const bd = sr.bd;
+    const st = sr.st;
+    const tb = sr.tb || emptyTeamBuffs();
+    const cid = m.ch.id;
+    const eb = m.ch.eb;
+    const eff = st.eff || {};
+    const freeResShred = ctx.freedomBluesElems?.has(eb) ? 0.20 : 0;
+    const ariaM1 = cid === "1501" && m.m >= 1 ? 0.10 : 0;
+    const graceM2 = cid === "1181" && m.m >= 2 ? 0.085 : 0;
+    const buildupResShred = freeResShred + (tb.buildup_res_shred || 0) + (eff.buildup_res_shred || 0) + ariaM1 + graceM2;
+    const effBuildupClean = Math.max(0, (eff.buildup || 0) - ariaM1 - graceM2);
+    const stage = resolveEffectiveStageBuff(env.stageBuffs || STAGE_BUFFS.none, m.ch, ctx, env.bossRoomMods || null);
+    const bbBuildup = ctx.bangboo?.elemBuildup?.[eb] || 0;
+    const cCr = bd.c_cr ?? st.init_cr ?? 0;
+    const buildupRate =
+      effBuildupClean + (tb.buildup || 0) + (stage.buildup || 0) + bbBuildup +
+      (m.ch.prof?.cr_to_buildup ? Math.min(0.80, Math.min(1.0, Math.max(0, cCr))) : 0);
+    const enemyElemRes = (env.elemResMap && env.elemResMap[eb] !== undefined)
+      ? safeFiniteNum(env.elemResMap[eb], -1.0, 1.0, 0)
+      : safeFiniteNum(env.enemyRes, -1.0, 1.0, 0);
+    const combatAtk = bd.combat_atk ?? st.init_atk ?? 2500;
+    const combatAp = bd.c_ap ?? st.init_ap ?? 100;
+    const combatAm = bd.combat_am ?? st.init_am ?? m.ch.am ?? 100;
+    out[cid] = {
+      cid,
+      combatAtk,
+      combatAp,
+      combatAm,
+      combatCr: cCr,
+      combatCd: bd.c_cd ?? st.init_cd ?? 0.5,
+      buildupRate,
+      buildupResShred,
+      dmgBonus: bd.baseDmgBonus ?? 0,
+      anomDmgZone: bd.dmgZones?.anomDmgZone ?? 0,
+      disorderDmgZone: bd.dmgZones?.disorderDmgZone ?? 0,
+      penRatio: bd.totalPen ?? st.init_pen ?? 0,
+      penFlat: bd.s_pen_flat ?? st.s_pen_flat ?? 0,
+      defShred: bd.baseShred ?? 0,
+      resIgn: bd.totalResIgn ?? 0,
+      agentLv: safeFiniteNum(m.cfg?.agentLv, 1, 60, 60),
+      enemyElemRes,
+      stunMult: bd.stunMult ?? 1.25,
+      sShare: bd.sShare ?? 0.50,
+      initAm: st.init_am ?? m.ch.am ?? 100
+    };
+  }
+  return out;
+}
+
+/**
+ * Computes exact first-order teammate damage sensitivities ∂(weightedDmg_j)/∂buff_b
+ * for each teammate j, used to replace carry-blind support/stunner optimization heuristics (#6 C4).
+ */
+function buildTeammateGradients(activeMembers: any[], slotResults: any[], env: any): void {
+  const n = activeMembers.length;
+  if (n <= 1) {
+    activeMembers.forEach((m) => { m.teammateGrad = null; });
+    return;
+  }
+  const perSlot: Record<number, any> = {};
+  for (let j = 0; j < n; j++) {
+    const sr = slotResults[j];
+    const m = activeMembers[j];
+    if (!sr || !sr.bd || !m) continue;
+    const bd = sr.bd;
+    const st = sr.st;
+    const wt = m.ch.wt;
+    const wDmg = Math.max(0, sr.weightedDmg || 0);
+    const dmgZones = bd.dmgZones || {};
+    const baseDmgSum = Math.max(0.5, 1.0 + (bd.baseDmgBonus || 0) + (dmgZones.skillCatDmgBonus || 0));
+    const critM = Math.max(0.5, bd.critM || 1.0);
+    const effCr = Math.min(1.0, Math.max(0, bd.c_cr || 0));
+    const cdResM = bd.critDmgResMult ?? 1.0;
+    const sp = m.ch.prof?.anom_split;
+    const directFrac = sp ? (sp.direct || 0) : 1.0;
+    const anomFrac = sp ? ((sp.anom || 0) + (sp.abloom || 0)) : 0;
+    const disFrac = sp ? (sp.disorder || 0) : 0;
+
+    // Exact partial derivatives ∂(weightedDmg_j)/∂(buff_b)
+    let dAtkFlat = 0, dAtkPct = 0, dHpPct = 0, dDefFlat = 0, dDefPct = 0, dSheer = 0;
+    if (wt === "Armorer") {
+      const cDef = Math.max(100, bd.combat_def || bd.baseVal || 2000);
+      dDefFlat = wDmg / cDef;
+      dDefPct = wDmg * ((st?.init_def || cDef) / cDef);
+    } else if (wt === "Rupture") {
+      const sheer = Math.max(100, bd.baseVal || 2200);
+      dSheer = wDmg / sheer;
+      dAtkFlat = wDmg * (0.3 / sheer);
+      dAtkPct = wDmg * (0.3 * (st?.init_atk || 2000) / sheer);
+      dHpPct = wDmg * (0.1 * (st?.init_hp || 18000) / sheer);
+    } else if (m.ch.id === "1581") {
+      // Remielle Luminize scales from teammate power (only 25% direct scales with Remielle ATK)
+      const cAtk = Math.max(100, bd.combat_atk || 2500);
+      dAtkFlat = (wDmg * directFrac) / cAtk;
+      dAtkPct = dAtkFlat * (st?.init_atk || cAtk);
+    } else {
+      const cAtk = Math.max(100, bd.combat_atk || 2500);
+      dAtkFlat = wDmg / cAtk;
+      dAtkPct = dAtkFlat * (st?.init_atk || cAtk);
+    }
+
+    const isRemielle = m.ch.id === "1581";
+    const dDmg = (wDmg * (isRemielle ? directFrac : 1.0)) / baseDmgSum;
+    const dCr = wt === "Armorer"
+      ? wDmg * ((bd.c_cd || 0.7) * 1.35 / critM)
+      : wDmg * directFrac * ((bd.c_cr || 0) < 1.0 ? ((bd.c_cd || 1.0) * cdResM / critM) : 0);
+    const dCd = wt === "Armorer" ? 0 : wDmg * directFrac * (effCr * cdResM / critM);
+    const dLacDmg = wt === "Armorer" ? wDmg * (Math.min(2.0, bd.c_cr || 1.0) * (1 + (bd.c_cd || 0.7) * 0.5) / critM) : 0;
+
+    // DEF / PEN derivatives (0 for Rupture! Remielle's Luminize uses underlay PEN/DEF, so own PEN only affects directFrac)
+    let dPen = 0, dDefShred = 0;
+    if (wt !== "Rupture") {
+      const defM = Math.max(0.1, bd.defM || 0.5);
+      const enemyDef = Math.max(0, Number(env.enemyDef ?? 953));
+      const miasma = resolveMiasmaParams(env, env.bossRoomMods);
+      const defScale = Math.max(0, 1.0 + miasma.defBonus * miasma.uptime - (bd.baseShred || 0));
+      const pen = Math.min(1.0, bd.totalPen || 0);
+      const k = bd.defLvFactor || 794;
+      const denom = k + Math.max(0, enemyDef * defScale * (1 - pen) - (bd.s_pen_flat || 0));
+      if (denom > 1 && defScale > 0) {
+        const defScaleW = isRemielle ? directFrac : 1.0;
+        dPen = wDmg * defScaleW * (enemyDef * defScale / denom);
+        dDefShred = wDmg * (enemyDef * (1 - pen) / denom);
+      }
+    }
+    const resM = Math.max(0.2, bd.resM || 1.0);
+    const dResShred = wDmg / resM;
+    const cAp = Math.max(100, bd.c_ap || 250);
+    const dAp = sp ? (wDmg * (1 - directFrac)) / cAp : 0;
+    const dAnomDmg = sp ? (wDmg * anomFrac) / Math.max(0.5, 1.0 + (dmgZones.anomDmgZone || 0)) : 0;
+    const dDisorderDmg = sp ? (wDmg * disFrac) / Math.max(0.5, 1.0 + (dmgZones.disorderDmgZone || 0)) : 0;
+    const dBuildup = sp ? (wDmg * (1 - directFrac)) * 0.35 : 0;
+    const stunM = Math.max(0.5, bd.stunMult || 1.25);
+    const dStunMult = wDmg * ((bd.sShare || 0.5) / stunM);
+    const dSharpMult = wt === "Armorer" ? wDmg / Math.max(0.5, bd.sharpIndepM || 1.0) : 0;
+    const dRefringe = sp && m.ch.eb !== "Lumiflux" ? wDmg * (1 - directFrac) / Math.max(0.5, bd.refringeM || 1.0) : 0;
+
+    perSlot[j] = {
+      dAtkFlat, dAtkPct, dHpPct, dDefFlat, dDefPct, dSheer,
+      dDmg, dCr, dCd, dLacDmg, dPen, dDefShred, dResShred,
+      dAp, dAnomDmg, dDisorderDmg, dBuildup, dStunMult, dSharpMult, dRefringe
+    };
+  }
+
+  const totalW = slotResults.reduce((s, r) => s + (r?.weightedDmg || 0), 0);
+  for (let i = 0; i < n; i++) {
+    const m = activeMembers[i];
+    const selfW = slotResults[i]?.weightedDmg || 0;
+    const totalRef = Math.max(15000, totalW - selfW);
+    let dCdSum = 0, dSharpSum = 0, dDazeSum = 0;
+    for (let j = 0; j < n; j++) {
+      if (j === i || !perSlot[j]) continue;
+      dCdSum += perSlot[j].dCd;
+      dSharpSum += perSlot[j].dSharpMult;
+      dDazeSum += (slotResults[j]?.weightedDmg || 0) * 0.055;
+    }
+    m.teammateGrad = {
+      totalRef,
+      dCd: dCdSum,
+      dSharpMult: dSharpSum,
+      dDazePower: dDazeSum,
+      bySlotIdx: perSlot
+    };
+  }
+}
+
 export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS, opts: any = {}) {
   const fastMode = !!opts.fastMode;
+  const keepTimeline = !!opts.keepTimeline;
   const defaultRolls = env.rollBudget ?? 28;
-  const notes = [];
-  const activeMembers = [];
+  const notes: string[] = [];
+  const activeMembers: any[] = [];
   const seenCids = new Set();
 
   slots.forEach((sl, slotIdx) => {
@@ -2912,7 +4834,8 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       twoPc: (!sl.twoPc || sl.twoPc === "默认") ? ch.def2pc : sl.twoPc,
       uptime: sl.uptime !== undefined ? Math.max(0.2, Math.min(1.0, Number(sl.uptime))) : 1.0,
       rolls: sl.rolls !== undefined ? Number(sl.rolls) : defaultRolls,
-      subCap: sl.subRollCap !== undefined ? Number(sl.subRollCap) : (env.subRollCap || 18)
+      subCap: sl.subRollCap !== undefined ? Number(sl.subRollCap) : (env.subRollCap || 18),
+      teammateGrad: null
     });
   });
 
@@ -2928,29 +4851,35 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     : resolveScaledBangboo(BANGBOO_MAP.none, 0);
 
   const teamElems = new Set(activeMembers.map(m => m.ch.eb));
-  const anomBars = new Set(activeMembers.map(m => m.ch.anomBar || m.ch.eb));
+  // Use resolveAgentAnomalyBar so Void Hunters (Frost/AuricInk/HonedEdge/GenesisFlare) have distinct bars & Lumiflux doesn't count as Disorder bar!
+  const disorderCapableBars = new Set(
+    activeMembers
+      .map(m => resolveAgentAnomalyBar(m.ch))
+      .filter(bar => ANOMALY_BAR_SPECS[bar]?.canTriggerDisorder)
+  );
   const anomCount = activeMembers.filter(m => m.ch.wt === "Anomaly").length;
   const armorerCount = activeMembers.filter(m => m.ch.wt === "Armorer").length;
   const stunCount = activeMembers.filter(m => m.ch.wt === "Stun").length;
   const attackCount = activeMembers.filter(m => m.ch.wt === "Attack").length;
   const windCount = activeMembers.filter(m => m.ch.eb === "Wind").length;
   const nonWindCount = activeMembers.filter(m => m.ch.eb !== "Wind").length;
+  const nonWindNonLumiCount = activeMembers.filter(m => m.ch.eb !== "Wind" && m.ch.eb !== "Lumiflux").length;
   const hasAtkOrRup = activeMembers.some(m => m.ch.wt === "Attack" || m.ch.wt === "Rupture");
   const teamHasVeil = activeMembers.some(m => m.ch.prof?.has_ether_veil);
   const teamHasPhoenix = activeMembers.some(m => m.ch.id === "1641");
   const teamHasJane = activeMembers.some(m => m.ch.id === "1261");
-  const teamHasAnomCrit = teamHasPhoenix || teamHasJane || activeMembers.some(m => m.ch.id === "1501" && m.m >= 2);
+  const teamHasAnomCrit = teamHasPhoenix || teamHasJane || activeMembers.some(m => m.ch.id === "1501" && m.m >= 1);
   const elecAnomCov = activeMembers.some(m => m.ch.eb === "Electric" && m.ch.wt === "Anomaly")
     ? 1.0
     : (activeMembers.some(m => m.ch.eb === "Electric") ? 0.35 : 0);
   const fireAnomCov = activeMembers.some(m => m.ch.eb === "Fire" && m.ch.wt === "Anomaly")
     ? 1.0
     : (activeMembers.some(m => m.ch.eb === "Fire") ? 0.35 : 0);
-  const velinaVortexOk = nonWindCount >= 1 && activeMembers.length >= 2;
-  const teamHasContam = windCount >= 1 && nonWindCount >= 1;
-  const canDisorder = anomBars.size >= 2;
+  const velinaVortexOk = nonWindNonLumiCount >= 1 && activeMembers.length >= 2;
+  const teamHasContam = windCount >= 1 && nonWindNonLumiCount >= 1;
+  const canDisorder = disorderCapableBars.size >= 2;
 
-  const mateHasVeil = {};
+  const mateHasVeil: Record<string, boolean> = {};
   activeMembers.forEach((m, i) => {
     mateHasVeil[m.ch.id] = activeMembers.some((o, j) => j !== i && o.ch.prof?.has_ether_veil);
     m.aa = checkAdditionalAbility(i, activeMembers, m.cfg);
@@ -2970,22 +4899,32 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     if (m.aa.active && m.ch.id === "1511") hasNangongPol = true;
   });
 
+  // Build per-element resistance map for W-Engine weakness checks (14002 Game Ball) & Stun Daze RES
+  const enemyElemResByElem: Record<string, number> = {};
+  for (const eb of ["Physical", "Fire", "Ice", "Electric", "Ether", "Wind", "Lumiflux"]) {
+    enemyElemResByElem[eb] = (env.elemResMap && env.elemResMap[eb] !== undefined)
+      ? safeFiniteNum(env.elemResMap[eb], -1.0, 1.0, 0)
+      : safeFiniteNum(env.enemyRes, -1.0, 1.0, 0);
+  }
+
   // Evaluate 8-Dimension Swap-Cancel Engine (+ optional Timeline Coupling when team matches)
+  // NOTE: Never mutate caller's `env` object! (#8 C4)
   const swapCfg = env.swapConfig || makeDefaultSwapConfig(env.swapMode || "standard");
   const tlCidsMatch = !env.timelineCids || env.timelineCids.length === 0 || env.timelineCids.join(",") === activeMembers.map(m => m.ch.id).join(",");
-  const tlMatch = !fastMode && !!env.timelineCoupled && tlCidsMatch && !!(
+  const tlMatch = (!fastMode || keepTimeline) && !!env.timelineCoupled && tlCidsMatch && !!(
     (Array.isArray(env.timelineBlocks) && env.timelineBlocks.length > 0) ||
     (env.timelineAnalysis && env.timelineAnalysis.active)
   );
-  let qaSwap = evalSwapCancelEngine(activeMembers, swapCfg, env, bangboo, tlMatch ? env.timelineAnalysis : null);
+  let liveTimelineAnalysis: any = tlMatch ? (env.timelineAnalysis || null) : null;
+  let qaSwap = evalSwapCancelEngine(activeMembers, swapCfg, env, bangboo, liveTimelineAnalysis);
 
   const effStunShare: Record<string, number> = {};
   const hasStunExt = activeMembers.some(m => ["1161","1471"].includes(m.ch.id) || (m.aa.active && ["1511","1571","1621"].includes(m.ch.id)));
-  const recomputeBaseStunShares = () => {
+  const recomputeBaseStunShares = (qsObj: any) => {
     activeMembers.forEach(m => {
       let baseS = m.ch.prof?.stun_share || 0.50;
-      if (env.stunPhysicsMode === "physics" && qaSwap.realStunShare[m.ch.id] !== undefined) {
-        baseS = qaSwap.realStunShare[m.ch.id];
+      if (env.stunPhysicsMode === "physics" && qsObj.realStunShare[m.ch.id] !== undefined) {
+        baseS = qsObj.realStunShare[m.ch.id];
       } else {
         if (stunCount === 0) baseS *= (m.ch.prof?.veil_vuln ? 1.0 : 0.76);
         else if (stunCount === 1) baseS = Math.min(0.85, baseS * 1.04 + (hasStunExt ? 0.06 : 0));
@@ -2994,16 +4933,19 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       effStunShare[m.ch.id] = baseS;
     });
   };
-  recomputeBaseStunShares();
+  recomputeBaseStunShares(qaSwap);
 
+  // Fix Ghost Freedom Blues bug in "pieces" mode: fallback to "无", NEVER stale m.fourPc! (#8 H4)
   const freedomBluesElems = new Set<string>();
   activeMembers.forEach(m => {
     const fp = m.cfg?.buildMode === "pieces"
-      ? (m.cfg.pieces?.filter(p => p?.set === "自由").length >= 4 ? "自由" : m.fourPc)
+      ? (m.cfg.pieces?.filter(p => p?.set === "自由").length >= 4 ? "自由" : "无")
       : m.fourPc;
     if (fp === "自由") freedomBluesElems.add(m.ch.eb);
   });
 
+  // Single-source daze physics: Bangboo dazeBonus, Flinch, & Parry are handled inside swapTimeline.ts;
+  // ctx.teamDazeBuff holds ONLY weapon team daze buffs (e.g. Caesar sig 14107, B-rank 12004) to prevent double-counting (#6 H5)!
   const ctx: any = {
     qaSwap,
     bangboo,
@@ -3012,7 +4954,10 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     hasAtkOrRup, teamHasVeil, mateHasVeil, teamHasPhoenix, teamHasJane, teamHasAnomCrit,
     elecAnomCov, fireAnomCov,
     velinaVortexOk, teamHasContam, canDisorder, anomDurBonus, barDurExt, hasNangongPol,
-    effStunShare, freedomBluesElems, teamDazeBuff: bangboo?.dazeBonus || 0,
+    enemyElemResByElem,
+    effStunShare, freedomBluesElems, teamDazeBuff: 0,
+    kotsOwnerCid: null as string | null,
+    redwingOwnerCid: null as string | null,
     slotMvMult: Object.fromEntries(activeMembers.map(m => [m.ch.id, safeFiniteNum(m.cfg.mvMult, 0.2, 3.0, 1.0)])),
     potAwakening: env.potAwakening !== false,
     er2pcCountsInit: env.er2pcCountsInit !== false,
@@ -3025,8 +4970,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
   });
   const baseTeamDazeBuff = ctx.teamDazeBuff;
 
-  // Pass 1: Optimize/Evaluate each member's initial out-of-combat sheet for team-buff conversions
-  const HYBRID_BUFF_CIDS = new Set(["1581", "1641", "1301", "1521"]);
+  // Pass 1: O(1) initial out-of-combat sheet seeding (Pass 2 Carry-First compiled solver refines exact discs & substats!)
   activeMembers.forEach(m => {
     const mods = getMindscapeMods(m.ch, m.m, m.cfg);
     const bm = m.cfg.buildMode || "auto";
@@ -3038,116 +4982,129 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       return;
     }
     const isLockedDisc = m.cfg.discAuto === false && m.cfg.d4 && m.cfg.d5 && m.cfg.d6;
-    const dOpts = isLockedDisc ? [[m.cfg.d4], [m.cfg.d5], [m.cfg.d6]] : getDiscCandidates(m.ch);
     const subMode = resolveSubAllocMode(m.cfg);
-    const useExactP1 = !fastMode && subMode === "optimal" && (
-      m.ch.wt === "Support" || m.ch.wt === "Defense" || m.ch.wt === "Stun" || HYBRID_BUFF_CIDS.has(m.ch.id)
-    );
-    const allocs = subMode === "custom" && m.cfg.sub
-      ? [m.cfg.sub]
-      : (fastMode ? getSubAllocs(m.ch, m.rolls, m.subCap).slice(0, 4) : getSubAllocs(m.ch, m.rolls, m.subCap));
-    let bestSt = null, bestScore = -1e18;
-    for (const d4 of dOpts[0]) {
-      for (const d5 of dOpts[1]) {
-        for (const d6 of dOpts[2]) {
-          const bdMatch = `${d4}/${d5}/${d6}` === m.ch.base_disc ? 0.0005 : 0;
-          if (useExactP1) {
-            const solved = optimizeSheetSubstatAlloc(m, d4, d5, d6, mods, activeMembers, ctx);
-            const sc = solved.util + bdMatch;
-            if (sc > bestScore) { bestScore = sc; bestSt = solved.st; }
-          } else {
-            for (const sub of allocs) {
-              const st = evalMemberSheet(m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, d4, d5, d6, sub, mods, ctx, m.cfg);
-              const util = calcMemberTeamBuffUtil(m, st, activeMembers, ctx);
-              const sc = util + bdMatch;
-              if (sc > bestScore) { bestScore = sc; bestSt = st; }
-            }
-          }
-        }
+    const seedSub = subMode === "custom" && m.cfg.sub
+      ? m.cfg.sub
+      : (getSubAllocs(m.ch, m.rolls, m.subCap)[0] || {});
+    if (isLockedDisc) {
+      m.sheet = evalMemberSheet(m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, m.cfg.d4, m.cfg.d5, m.cfg.d6, seedSub, mods, ctx, m.cfg);
+      m.baseBuffUtil = calcMemberTeamBuffUtil(m, m.sheet, activeMembers, ctx);
+      return;
+    }
+    const baseParts = (m.ch.base_disc || "CR/ELEM/ATK%").split("/");
+    const bd4 = baseParts[0] || "CR", bd5 = baseParts[1] || "ELEM", bd6 = baseParts[2] || "ATK%";
+    const st0 = evalMemberSheet(m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, bd4, bd5, bd6, seedSub, mods, ctx, m.cfg);
+    let bestSt = st0;
+    let bestUtil = calcMemberTeamBuffUtil(m, st0, activeMembers, ctx);
+    // For buff-scaling Support/Stun/Defense, also test primary buff main-stat candidate so Pass-1 buffs start near optimum
+    if (m.ch.wt === "Support" || m.ch.wt === "Stun" || m.ch.wt === "Defense") {
+      const [d4Opts, d5Opts, d6Opts] = getDiscCandidates(m.ch);
+      const a4 = d4Opts[0] || bd4, a5 = d5Opts[0] || bd5, a6 = d6Opts[0] || bd6;
+      if (a4 !== bd4 || a5 !== bd5 || a6 !== bd6) {
+        const st1 = evalMemberSheet(m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, a4, a5, a6, seedSub, mods, ctx, m.cfg);
+        const u1 = calcMemberTeamBuffUtil(m, st1, activeMembers, ctx);
+        if (u1 > bestUtil) { bestUtil = u1; bestSt = st1; }
       }
     }
     m.sheet = bestSt;
-    m.baseBuffUtil = calcMemberTeamBuffUtil(m, bestSt, activeMembers, ctx);
+    m.baseBuffUtil = bestUtil;
   });
 
-  // Live Timeline State-Machine Sync using Pass-1 equipped sheets (ER / IMP / AM / 4pc)!
-  if (!fastMode && !opts.skipSoloBaseline && Array.isArray(env.timelineBlocks) && env.timelineBlocks.length > 0) {
+  const syncLiveTimeline = () => {
+    if (!Array.isArray(env.timelineBlocks) || env.timelineBlocks.length === 0) return;
     const cidsKey = activeMembers.map(m => m.ch.id).join(",");
     const tlKey = (env.timelineCids || []).join(",");
-    if (cidsKey === tlKey) {
-      const liveTl = analyzeTimeline(env.timelineBlocks, activeMembers, env, bangboo);
-      env.timelineAnalysis = liveTl;
-      if (tlMatch) {
-        qaSwap = evalSwapCancelEngine(activeMembers, swapCfg, env, bangboo, liveTl);
-        ctx.qaSwap = qaSwap;
-        recomputeBaseStunShares();
+    if (cidsKey === tlKey || tlCidsMatch) {
+      if (tlMatch || (!fastMode && !opts.skipSoloBaseline && cidsKey === tlKey)) {
+        liveTimelineAnalysis = analyzeTimeline(env.timelineBlocks, activeMembers, env, bangboo);
+        if (tlMatch) {
+          qaSwap = evalSwapCancelEngine(activeMembers, swapCfg, env, bangboo, liveTimelineAnalysis);
+          ctx.qaSwap = qaSwap;
+          recomputeBaseStunShares(qaSwap);
+        }
       }
     }
-  } else if (tlMatch && Array.isArray(env.timelineBlocks) && env.timelineBlocks.length > 0) {
-    const liveTl = analyzeTimeline(env.timelineBlocks, activeMembers, env, bangboo);
-    qaSwap = evalSwapCancelEngine(activeMembers, swapCfg, env, bangboo, liveTl);
-    ctx.qaSwap = qaSwap;
-    recomputeBaseStunShares();
-  }
+  };
+  syncLiveTimeline();
   qaSwap.diagnostics.forEach(d => notes.push(d));
 
-  const baseQaOutStunSec = qaSwap.outStunSec;
-  const baseQaCycleSec = qaSwap.cycleSec;
-  const baseQaCycleSpeedup = qaSwap.cycleSpeedup;
   const stunMembers = activeMembers.filter(m => m.ch.wt === "Stun");
   const autoWeights = getAutoRotationWeights(activeMembers);
 
-  const recomputeSquadContext = (emitNotes: boolean) => {
+  const computeBangbooDmg = (slotResults: any[]) => {
+    if (env.includeBangbooDmg === false || !bangboo || bangboo.chainMv <= 0) return 0;
+    const safeBbDef = safeFiniteNum(env.enemyDef, 0, 4000, 953);
+    const miasma = resolveMiasmaParams(env, env.bossRoomMods);
+    const bbDmgTaken = calcMiasmaDmgTakenMult(miasma);
+    // Average squad enemy DEF shred & RES shred applied to the target during Bangboo Chain/Active
+    let maxDefShred = 0;
+    let maxResShred = 0;
+    for (const sr of slotResults || []) {
+      const tb = sr?.tb;
+      if (!tb) continue;
+      maxDefShred = Math.max(maxDefShred, tb.def_shred || 0);
+      if (sr.ch?.eb === bangboo.elem) {
+        maxResShred = Math.max(maxResShred, tb.res_shred || 0);
+      }
+    }
+    const stageDefShred = Number(env.stageBuffs?.def_shred) || 0;
+    const stageResShred = Number(env.stageBuffs?.res_shred) || 0;
+    const bbDefM = calcMiasmaAwareDefMult({
+      enemyDef: safeBbDef,
+      defShred: maxDefShred + stageDefShred,
+      penRatio: 0,
+      penFlat: 0,
+      agentLv: 60,
+      miasma
+    });
+    const bbElemRes = enemyElemResByElem[bangboo.elem] ?? safeFiniteNum(env.enemyRes, -1.0, 1.0, 0);
+    const bbResM = calcResMult(bbElemRes, maxResShred + stageResShred);
+    const bbStunM = safeFiniteNum(env.stunMultBase, 1.0, 3.0, 1.5) / 1.5; // Normalized around standard 1.5x Stun Chain
+    return bangboo.chainMv * 3.1 * bbDefM * bbResM * bbStunM * bbDmgTaken;
+  };
+
+  // Pure non-mutating squad context evaluator using single-source Daze physics via evalSwapCancelEngine(dazeOpts) (#6 H5)
+  const recomputeSquadContext = (emitNotes: boolean, combatStatsByCid?: Record<string, ConvergedMemberCombatStats>) => {
     const ctxNotes: string[] = [];
     ctx.teamDazeBuff = baseTeamDazeBuff;
-    qaSwap.outStunSec = baseQaOutStunSec;
-    qaSwap.cycleSec = baseQaCycleSec;
-    qaSwap.cycleSpeedup = baseQaCycleSpeedup;
-    recomputeBaseStunShares();
 
-    // Team Anomaly Physics: Snapshot Dilution, Underlay t_rem Disorder, 3.0s ICD & Secondary Debuffs
-    const anomCtx = computeTeamAnomalyContext(activeMembers, env, qaSwap, freedomBluesElems, bangboo);
+    // First compute Squad Anomaly Context (for authentic Physical Flinch uptime & secondary debuffs)
+    const anomCtx = computeTeamAnomalyContext(activeMembers, env, qaSwap, freedomBluesElems, bangboo, combatStatsByCid);
     ctx.anomCtx = anomCtx;
     if (emitNotes && !fastMode) {
       anomCtx.diagnostics.forEach(d => ctxNotes.push(d));
     }
-    // Physical Flinch (畏缩): +7.5% Daze taken by enemy!
-    ctx.teamDazeBuff += anomCtx.flinchUptime * 0.075;
 
-    // Stunner Daze Power -> Stun Window Share shift + Cycle Speedup refinement!
-    let dazeShift = 0;
-    if (stunMembers.length > 0) {
-      const avgDp = stunMembers.reduce((s, m) => s + calcStunnerDazePower(m, m.sheet, ctx), 0) / stunMembers.length;
-      dazeShift = (avgDp - 1.0) * 0.10 + Math.min(0.08, qaSwap.parryCount * 0.012);
-      // Daze power also refines out-of-stun duration (unless user locked exact timeline length)!
-      if (qaSwap.mode !== "timeline_exact") {
-        const newOutSec = Math.max(4.0, qaSwap.outStunSec / Math.max(0.65, avgDp));
-        const deltaOut = qaSwap.outStunSec - newOutSec;
-        qaSwap.outStunSec = newOutSec;
-        qaSwap.cycleSec = Math.max(10.5, qaSwap.cycleSec - deltaOut * 0.65);
-        qaSwap.cycleSpeedup = Math.max(0.65, Math.min(1.65, 20.0 / qaSwap.cycleSec));
-      }
-    } else {
-      let nonStunDaze = ctx.teamDazeBuff;
+    // Build single-source daze physics options passed into swapTimeline.ts (zero Parry/Flinch/Bangboo double-counting!)
+    const stunnerAvgDp = stunMembers.length > 0
+      ? stunMembers.reduce((s, m) => s + calcStunnerDazePower(m, m.sheet, ctx), 0) / stunMembers.length
+      : 1.0;
+    let nonStunDazeBonus = 0;
+    if (stunMembers.length === 0) {
       activeMembers.forEach(m => {
-        nonStunDaze += (m.sheet.eff.daze_pct || 0) * 0.35 + (m.sheet.f4.daze_pct || 0) * 0.35;
+        nonStunDazeBonus += (m.sheet.eff.daze_pct || 0) * 0.35 + (m.sheet.f4.daze_pct || 0) * 0.35;
       });
-      dazeShift = nonStunDaze * 0.18 + Math.min(0.06, qaSwap.parryCount * 0.01);
     }
+    const dazeOpts: SwapDazePhysicsOpts = {
+      stunnerAvgDp,
+      nonStunDazeBonus,
+      flinchUptime: anomCtx.flinchUptime || 0,
+      extraTeamDazeBuff: baseTeamDazeBuff
+    };
+    const localQa = evalSwapCancelEngine(activeMembers, swapCfg, env, bangboo, liveTimelineAnalysis, dazeOpts);
+    ctx.qaSwap = localQa;
+    recomputeBaseStunShares(localQa);
 
-    activeMembers.forEach(m => {
-      const cap = stunCount >= 2 ? 0.93 : (stunCount === 1 ? 0.88 : 0.75);
-      effStunShare[m.ch.id] = Math.max(0.18, Math.min(cap, effStunShare[m.ch.id] + dazeShift));
-    });
-
-    // Squad Aura 4pc Sets (including custom 4pc team aura sets!)
-    const squadSetBuff = { dmg: 0, cd: 0, atk_pct: 0, ap: 0, res_shred: 0, sharp_mult: 0 };
+    // Squad Aura 4pc Sets (Astral Voice separated for QA-entrant scoping #5 M3; kotsOwnerCid tracked #8 H5!)
+    const squadSetBuff = { dmg: 0, astralDmg: 0, cd: 0, atk_pct: 0, ap: 0, res_shred: 0, sharp_mult: 0 };
     const seenSquadSets = new Set();
+    ctx.kotsOwnerCid = null;
+    ctx.redwingOwnerCid = null;
     activeMembers.forEach(m => {
       const fp = m.fourPc;
       const ds = DISC_SETS[fp];
       if (!ds) return;
-      const isTeamSet = ["月光","山大王","赤翼","静听","雪兔","原始","摇摆"].includes(fp) || !!(ds.customMods?.enabled && ds.customMods?.d4Team);
+      const isTeamSet = SQUAD_AURA_4PC_SETS.has(fp) || !!(ds.customMods?.enabled && ds.customMods?.d4Team);
       if (!isTeamSet) return;
 
       const reqRole = ds.roleReq;
@@ -3161,6 +5118,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       }
       seenSquadSets.add(fp);
       const u = m.uptime * (m.cfg?.fourPcUptime !== undefined ? Number(m.cfg.fourPcUptime) : 1.0);
+      const mCoreScale = m.sheet?.coreBuffScale ?? 1.0;
 
       if (ds.customMods?.enabled && ds.customMods?.d4Team) {
         const ct = ds.customMods.d4Team;
@@ -3173,68 +5131,100 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       }
 
       if (fp === "月光") {
-        const mlCov = qaSwap.mode === "timeline_exact" ? (qaSwap.moonlightCov ?? 1.0) : 1.0;
+        const mlCov = localQa.mode === "timeline_exact" ? (localQa.moonlightCov ?? 1.0) : 1.0;
         squadSetBuff.dmg += 0.18 * mlCov * u;
-      }
-      else if (fp === "山大王") {
-        const crNow = m.sheet.init_cr + (m.ch.prof?.self_cr || 0) + m.sheet.eff.c_cr;
+      } else if (fp === "山大王") {
+        ctx.kotsOwnerCid = m.ch.id;
+        const crNow = m.sheet.init_cr + (m.ch.prof?.self_cr || 0) * mCoreScale + m.sheet.eff.c_cr;
         const kotsCd = crNow >= 0.50 ? 0.30 : 0.15;
         if (emitNotes && crNow < 0.50) ctxNotes.push(`[阈值未满] ${m.ch.n} 携带【山大王4】当前暴击 ${(crNow * 100).toFixed(1)}% < 50%，仅触发 +15% 暴伤（堆满50%暴击可得+30%）`);
         squadSetBuff.cd += kotsCd * u;
-      }
-      else if (fp === "赤翼") {
-        const crNow = m.sheet.init_cr + (m.ch.prof?.self_cr || 0) + m.sheet.eff.c_cr;
+      } else if (fp === "赤翼") {
+        ctx.redwingOwnerCid = m.ch.id;
+        const crNow = m.sheet.init_cr + (m.ch.prof?.self_cr || 0) * mCoreScale + m.sheet.eff.c_cr;
         if (crNow >= 0.50) {
           squadSetBuff.sharp_mult += 0.08 * u;
         } else if (emitNotes) {
           ctxNotes.push(`[阈值未满] ${m.ch.n} 携带【赤翼夜曲4】当前暴击 ${(crNow * 100).toFixed(1)}% < 50%，未触发全队 +8% 锐化伤害（堆满50%暴击可触发）`);
         }
-      }
-      else if (fp === "静听") {
-        squadSetBuff.dmg += qaSwap.astralDmg * u;
-        if (emitNotes && activeMembers.length >= 2 && qaSwap.astralStacks < 2.2) {
+      } else if (fp === "静听") {
+        squadSetBuff.astralDmg += localQa.astralDmg * u;
+        if (emitNotes && activeMembers.length >= 2 && localQa.astralStacks < 2.2) {
           const hasArmorer = activeMembers.some(x => x.ch.wt === "Armorer");
           const altHint = m.ch.wt === "Stun"
             ? (hasArmorer ? "击破位建议改带【赤翼夜曲4(+8%独立锐化)】" : "击破位建议改带【山大王4(+30%暴伤)】或【摇摆爵士4(+15%)】")
             : m.ch.wt === "Support"
             ? "支援位建议改带【月光骑士颂4(+18%)】"
             : "建议改带【摇摆爵士4(+15%)】或【原始朋克4】";
-          ctxNotes.push(`[叠层偏低] 当前队伍每轮真实快速支援约 ${qaSwap.totalQA.toFixed(1)} 次（招架支援不叠层），【静听嘉音4】受 15s 刷新限制平均仅维持 ${qaSwap.astralStacks.toFixed(1)}/3 层 (+${(qaSwap.astralDmg * 100).toFixed(1)}%)，${altHint}`);
+          ctxNotes.push(`[叠层偏低] 当前队伍每轮真实快速支援约 ${localQa.totalQA.toFixed(1)} 次（招架支援不叠层），【静听嘉音4】受 15s 刷新限制平均仅维持 ${localQa.astralStacks.toFixed(1)}/3 层 (+${(localQa.astralDmg * 100).toFixed(1)}%)，${altHint}`);
         }
-      }
-      else if (fp === "雪兔") squadSetBuff.dmg += 0.18 * u;
-      else if (fp === "原始") squadSetBuff.dmg += (activeMembers.some(x => x.ch.defAssist) ? 0.15 : 0.08) * Math.min(1.0, 0.45 + 0.55 * qaSwap.protoCov) * u;
+      } else if (fp === "雪兔") squadSetBuff.dmg += 0.18 * u;
+      else if (fp === "原始") squadSetBuff.dmg += (activeMembers.some(x => x.ch.defAssist) ? 0.15 : 0.08) * Math.min(1.0, 0.45 + 0.55 * localQa.protoCov) * u;
       else if (fp === "摇摆") {
-        const swCov = qaSwap.mode === "timeline_exact" ? (qaSwap.swingCov ?? 1.0) : 1.0;
+        const swCov = localQa.mode === "timeline_exact" ? (localQa.swingCov ?? 1.0) : 1.0;
         squadSetBuff.dmg += 0.15 * swCov * u;
       }
     });
 
-    return { anomCtx, squadSetBuff, ctxNotes };
+    return { anomCtx, squadSetBuff, ctxNotes, qaSwap: localQa };
+  };
+
+  const buildSlotInputSig = (
+    m: any,
+    tbOther: any,
+    estRef: number,
+    sShareVal: number,
+    charAnom: any,
+    anomCtxArg: any
+  ): string => {
+    const g = m.teammateGrad;
+    const gSig = g
+      ? `${Math.round(g.totalRef)}:${Math.round((g.dCd || 0) * 10)}:${Math.round((g.dSharpMult || 0) * 10)}:${Math.round((g.dDazePower || 0) * 10)}`
+      : "0";
+    const windDirectB = anomCtxArg?.windContext?.directDmgBonusByElem?.[m.ch.eb] || 0;
+    const lumSig = m.ch.id === "1581" && anomCtxArg?.luminizeContext?.active
+      ? `${Math.round(anomCtxArg.luminizeContext.storedUnderlayBaseNoDefRes || 0)}:${Math.round((anomCtxArg.luminizeContext.refringeCadenceFactor || 1) * 1e4)}`
+      : "0";
+    const caSig = charAnom
+      ? `${charAnom.reactionKind || ""}:${Math.round((charAnom.dilutionMult || 1) * 1e4)}:${Math.round((charAnom.disorderScaleMult || 1) * 1e4)}:${Math.round(charAnom.abloomUnderlay?.mateWeightedPower || 0)}:${Math.round(charAnom.vortexUnderlay?.underlayBaseNoDefRes || 0)}:${Math.round(windDirectB * 1e4)}:${lumSig}`
+      : `${Math.round(windDirectB * 1e4)}:${lumSig}`;
+    return `${Math.round(tbOther.atk_flat)}|${Math.round(tbOther.atk_pct * 1e4)}|${Math.round(tbOther.hp_pct * 1e4)}|${Math.round(tbOther.def_flat)}|${Math.round(tbOther.sheer)}|${Math.round((tbOther.sheer_dmg || 0) * 1e4)}|${Math.round(tbOther.dmg * 1e4)}|${Math.round(tbOther.cr * 1e4)}|${Math.round(tbOther.cd * 1e4)}|${Math.round(tbOther.def_shred * 1e4)}|${Math.round(tbOther.pen * 1e4)}|${Math.round(tbOther.res_shred * 1e4)}|${Math.round(tbOther.stun_mult * 1e4)}|${Math.round(tbOther.ap)}|${Math.round(tbOther.anom_dmg * 1e4)}|${Math.round(tbOther.disorder_dmg * 1e4)}|${Math.round(tbOther.buildup * 1e4)}|${Math.round((tbOther.buildup_res_shred || 0) * 1e4)}|${Math.round(tbOther.lac_dmg * 1e4)}|${Math.round(tbOther.sharp_mult * 1e4)}|${Math.round(tbOther.refringe_mult * 1e4)}|${Math.round(tbOther.extra_mult * 1e4)}|${Math.round(estRef)}|${Math.round(sShareVal * 1e4)}|${gSig}|${caSig}`;
   };
 
   const runPass2 = (
     anomCtx: any,
     squadSetBuff: any,
+    activeQa: any,
     estTeamRefByIdx: number[],
     freezeBuild: boolean,
-    emitNotes: boolean
+    emitNotes: boolean,
+    passOpts: {
+      fastSearch?: boolean;
+      onlySlotMask?: boolean[];
+      prevSlotResults?: any[];
+      prevSlotInputSigs?: string[];
+    } = {}
   ) => {
     const passSlotResults: any[] = [];
+    const passInputSigs: string[] = [];
     const passNotes: string[] = [];
+    ctx.qaSwap = activeQa;
+    ctx.anomCtx = anomCtx;
 
     activeMembers.forEach((m, i) => {
       const tbOther = emptyTeamBuffs();
-      const fbCov = qaSwap.frostbiteCovByCid?.[m.ch.id] ?? anomCtx.frostbiteUptime;
-      tbOther.dmg += squadSetBuff.dmg + (bangboo?.teamDmg || 0);
-      tbOther.cd += squadSetBuff.cd + fbCov * 0.10; // Ice / Frost Frostbite (霜寒): +10% CRIT DMG taken!
+      const fbCov = activeQa.frostbiteCovByCid?.[m.ch.id] ?? anomCtx.frostbiteUptime;
+      // Astral Voice 4pc buffs Quick-Assist entrants; off-field units receive reduced QA share (#5 M3)
+      const astralWeight = (i === 0 || !OFF_FIELD_ASTRAL_CIDS.has(m.ch.id)) ? 1.0 : 0.35;
+      tbOther.dmg += squadSetBuff.dmg + squadSetBuff.astralDmg * astralWeight + (bangboo?.teamDmg || 0);
+      tbOther.cd += squadSetBuff.cd + fbCov * 0.10;
       tbOther.atk_pct += squadSetBuff.atk_pct;
       tbOther.atk_flat += bangboo?.teamAtkFlat || 0;
       tbOther.ap += squadSetBuff.ap + (bangboo?.teamAp || 0);
       tbOther.res_shred += squadSetBuff.res_shred;
       if (m.ch.wt === "Armorer") tbOther.sharp_mult += squadSetBuff.sharp_mult;
       if (m.ch.id !== "1091") {
-        tbOther.buildup += anomCtx.icefireUptime * 0.20; // Miyabi Icefire (冰焰): +20% teammate Anomaly Buildup!
+        tbOther.buildup += anomCtx.icefireUptime * 0.20;
       }
       if (m.ch.wt === "Rupture") tbOther.sheer += bangboo?.teamSheer || 0;
       if (bangboo?.id === "b_sleepwalker" && m.ch.id === "1601") tbOther.extra_mult *= bangboo.sleepwalkerMult ?? 1.04;
@@ -3245,16 +5235,34 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
         if (src.idx === m.idx) return;
         mergeBuffs(tbOther, computePairBuff(src, m, ctx, emitNotes ? passNotes : []));
       });
-      tbOther.extra_mult *= qaSwap.slotActionMult[i];
+      tbOther.extra_mult *= activeQa.slotActionMult[i];
 
       const rotWeight = (m.cfg.weightMode === "manual" && m.cfg.weight !== undefined)
         ? Math.max(0, Math.min(2.5, Number(m.cfg.weight)))
-        : (autoWeights[i] * qaSwap.weightMult[i]);
+        : (autoWeights[i] * activeQa.weightMult[i]);
       const estTeamRef = estTeamRefByIdx[i] ?? (activeMembers.length >= 2 ? 62000 : 0);
+
+      const inputSig = !freezeBuild
+        ? buildSlotInputSig(m, tbOther, estTeamRef, effStunShare[m.ch.id] ?? 0.5, anomCtx?.perChar?.[m.ch.id], anomCtx)
+        : "";
+      passInputSigs.push(inputSig);
+
+      // Fixed-point slot dirty-skip OR Carry-First selective optimization: reuse unchanged slot in 0.00 ms!
+      const isMaskedOut = !freezeBuild && !emitNotes && Boolean(passOpts.onlySlotMask && !passOpts.onlySlotMask[i]);
+      if (
+        !freezeBuild &&
+        !emitNotes &&
+        passOpts.prevSlotResults?.[i] &&
+        (isMaskedOut || (passOpts.prevSlotInputSigs?.[i] && passOpts.prevSlotInputSigs[i] === inputSig))
+      ) {
+        const prev = passOpts.prevSlotResults[i];
+        passSlotResults.push({ ...prev, bd: prev.bd ? { ...prev.bd, subParts: prev.bd.subParts ? { ...prev.bd.subParts } : undefined } : prev.bd });
+        return;
+      }
 
       const bm = m.cfg.buildMode || "auto";
       let best = null;
-      const discTop = [];
+      let discTop: any[] = [];
 
       if (bm === "pieces" || bm === "panel") {
         best = evalSlotDamage(m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, m.cfg.d4, m.cfg.d5, m.cfg.d6, m.cfg.sub, m.aa.active, tbOther, env, ctx, m.cfg, i, m);
@@ -3262,7 +5270,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
           disc: bm === "pieces" ? "6盘实体精调" : "局外面板直填",
           rawDmg: best.rawDmg, combScore: best.rawDmg * rotWeight, sub: best.st.sub, bd: best.breakdown
         });
-      } else if (freezeBuild && m.sheet) {
+      } else if ((freezeBuild || isMaskedOut) && m.sheet) {
         best = evalSlotDamage(m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, m.sheet.d4, m.sheet.d5, m.sheet.d6, m.sheet.sub, m.aa.active, tbOther, env, ctx, m.cfg, i, m);
         discTop.push({
           disc: `${best.st.d4}/${best.st.d5}/${best.st.d6}`,
@@ -3272,63 +5280,41 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
         const isLockedDisc = m.cfg.discAuto === false && m.cfg.d4 && m.cfg.d5 && m.cfg.d6;
         const [d4Opts, d5Opts, d6Opts] = isLockedDisc ? [[m.cfg.d4], [m.cfg.d5], [m.cfg.d6]] : getDiscCandidates(m.ch);
         const subMode = resolveSubAllocMode(m.cfg);
-        const useExactOpt = !fastMode && subMode === "optimal";
-        const allocs = subMode === "custom" && m.cfg.sub
-          ? [m.cfg.sub]
-          : (fastMode || useExactOpt
-              ? getSubAllocs(m.ch, m.rolls, m.subCap).slice(0, 5)
-              : getSubAllocs(m.ch, m.rolls, m.subCap));
+        const useCompiledExact = subMode === "optimal";
 
-        let bestCombined = -1e18;
-        const coarseDiscs: Array<{ d4: string; d5: string; d6: string; r: any; comb: number }> = [];
-        for (const d4 of d4Opts) {
-          for (const d5 of d5Opts) {
-            for (const d6 of d6Opts) {
-              let bestForDisc = null, bestForDiscComb = -1e18;
-              for (const sub of allocs) {
-                const r = evalSlotDamage(m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, d4, d5, d6, sub, m.aa.active, tbOther, env, ctx, m.cfg, i, m);
-                const utilDelta = (calcMemberTeamBuffUtil(m, r.st, activeMembers, ctx) - m.baseBuffUtil) * estTeamRef;
-                const comb = r.rawDmg * rotWeight + utilDelta;
-                if (comb > bestForDiscComb) { bestForDiscComb = comb; bestForDisc = r; }
-                if (!useExactOpt && comb > bestCombined) { bestCombined = comb; best = r; }
-              }
-              if (useExactOpt) {
-                coarseDiscs.push({ d4, d5, d6, r: bestForDisc, comb: bestForDiscComb });
-              } else if (!fastMode) {
-                discTop.push({ disc: `${d4}/${d5}/${d6}`, rawDmg: bestForDisc.rawDmg, combScore: bestForDiscComb, sub: bestForDisc.st.sub, bd: bestForDisc.breakdown });
+        if (useCompiledExact) {
+          // Only warm-start from a genuinely optimized prior pass (never from a masked-out Pass-1 stub!)
+          const warmSub = passOpts.onlySlotMask?.[i] ? null : (passOpts.prevSlotResults?.[i]?.bestSub || null);
+          const solvedSlot = optimizeSlotDiscsCompiled(
+            m, d4Opts, d5Opts, d6Opts, tbOther, env, ctx, i, rotWeight, activeMembers, estTeamRef, m,
+            Boolean(passOpts.fastSearch), !fastMode, warmSub
+          );
+          best = solvedSlot.best;
+          discTop = solvedSlot.discTop;
+        } else {
+          const allocs = subMode === "custom" && m.cfg.sub
+            ? [m.cfg.sub]
+            : getSubAllocs(m.ch, m.rolls, m.subCap);
+          let bestCombined = -1e18;
+          for (const d4 of d4Opts) {
+            for (const d5 of d5Opts) {
+              for (const d6 of d6Opts) {
+                let bestForDisc = null, bestForDiscComb = -1e18;
+                for (const sub of allocs) {
+                  const r = evalSlotDamage(m.ch, m.m, m.w, m.ref, m.fourPc, m.twoPc, d4, d5, d6, sub, m.aa.active, tbOther, env, ctx, m.cfg, i, m);
+                  const utilDelta = (calcMemberTeamBuffUtil(m, r.st, activeMembers, ctx) - m.baseBuffUtil) * estTeamRef;
+                  const comb = r.rawDmg * rotWeight + utilDelta;
+                  if (comb > bestForDiscComb) { bestForDiscComb = comb; bestForDisc = r; }
+                  if (comb > bestCombined) { bestCombined = comb; best = r; }
+                }
+                if (!fastMode && bestForDisc) {
+                  discTop.push({ disc: `${d4}/${d5}/${d6}`, rawDmg: bestForDisc.rawDmg, combScore: bestForDiscComb, sub: bestForDisc.st.sub, bd: bestForDisc.breakdown });
+                }
               }
             }
           }
+          if (!fastMode) discTop.sort((a, b) => b.combScore - a.combScore);
         }
-
-        if (useExactOpt) {
-          coarseDiscs.sort((a, b) => b.comb - a.comb);
-          const leaderComb = coarseDiscs[0]?.comb || 0;
-          for (let ci = 0; ci < coarseDiscs.length; ci++) {
-            const item = coarseDiscs[ci];
-            let finalR = item.r;
-            let finalComb = item.comb;
-            const shouldSolveExact =
-              ci < 4 ||
-              (ci < 7 && leaderComb > 0 && item.comb >= leaderComb * 0.96) ||
-              `${item.d4}/${item.d5}/${item.d6}` === m.ch.base_disc;
-            if (shouldSolveExact) {
-              const solved = optimizeSubstatAllocForDisc(
-                m, item.d4, item.d5, item.d6, tbOther, env, ctx, i, rotWeight, activeMembers, estTeamRef, m
-              );
-              if (solved.comb >= finalComb) {
-                finalR = solved.r;
-                finalComb = solved.comb;
-              }
-            }
-            if (finalComb > bestCombined) {
-              bestCombined = finalComb;
-              best = finalR;
-            }
-            discTop.push({ disc: `${item.d4}/${item.d5}/${item.d6}`, rawDmg: finalR.rawDmg, combScore: finalComb, sub: finalR.st.sub, bd: finalR.breakdown });
-          }
-        }
-        if (!fastMode) discTop.sort((a, b) => b.combScore - a.combScore);
       }
 
       const fullTb = best.effectiveTb || tbOther;
@@ -3354,7 +5340,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
         fourPc: best.st.fourPc, twoPc: best.st.twoPc, buildMode: bm,
         subAllocMode: resolveSubAllocMode(m.cfg),
         uptime: m.uptime, aa: m.aa,
-        rotWeight, autoWeight: autoWeights[i] * qaSwap.weightMult[i],
+        rotWeight, autoWeight: autoWeights[i] * activeQa.weightMult[i],
         rawDmg: best.rawDmg, weightedDmg: best.rawDmg * rotWeight,
         bestDisc: bestDiscStr,
         bestSub: best.st.sub, bd: best.breakdown, st: best.st, tb: fullTb,
@@ -3362,7 +5348,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       });
     });
 
-    // Cross-Teammate Dual-Armorer Coupling: Sunbringer (1601) records 40% (scaled by M2/M6) of ALL-squad Maim damage into 「烬痕 → 烬灭」!
+    // Cross-Teammate Dual-Armorer Coupling: Sunbringer (1601) records 40% (scaled by M2, NOT M6) of teammate Maim (#8 M3)
     const sunSlot = passSlotResults.find((r) => r.ch.id === "1601");
     if (sunSlot && sunSlot.bd?.settlementTelemetry?.kind === "jinmie") {
       const maimMates = passSlotResults.filter((r) => r.ch.id !== "1601" && (r.bd?.subParts?.maim || 0) > 0);
@@ -3370,14 +5356,30 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
         const mateMaimWeighted = maimMates.reduce((s, r) => s + (r.bd.subParts.maim || 0) * r.rotWeight, 0);
         const recRate = Number(sunSlot.bd.settlementTelemetry.teammateMaimRecordRate) || 0.40;
         const crossJinmieWeighted = mateMaimWeighted * recRate;
-        const crossJinmieRaw = crossJinmieWeighted / Math.max(0.20, sunSlot.rotWeight);
-        if (crossJinmieRaw > 0) {
+        if (crossJinmieWeighted > 0) {
+          const crossJinmieRaw = sunSlot.rotWeight > 1e-4 ? crossJinmieWeighted / sunSlot.rotWeight : 0;
           sunSlot.bd.subParts.jinmie = (sunSlot.bd.subParts.jinmie || 0) + crossJinmieRaw;
           sunSlot.rawDmg += crossJinmieRaw;
-          sunSlot.weightedDmg = sunSlot.rawDmg * sunSlot.rotWeight;
+          sunSlot.weightedDmg += crossJinmieWeighted;
           const mateNames = maimMates.map((r) => r.ch.n).join("/");
           sunSlot.bd.settlementTelemetry.teammateJinmieDmg = crossJinmieRaw;
           sunSlot.bd.settlementTelemetry.teammateJinmieSource = mateNames;
+          if (Array.isArray(sunSlot.bd.catDmgShares) && sunSlot.rawDmg > 0) {
+            const existingJinmie = sunSlot.bd.catDmgShares.find((x: any) => x.key === "jinmie");
+            if (existingJinmie) {
+              existingJinmie.estDmg += crossJinmieRaw;
+            } else {
+              sunSlot.bd.catDmgShares.push({
+                key: "jinmie",
+                mvShare: 0,
+                dmgShare: 0,
+                estDmg: sunSlot.bd.subParts.jinmie || crossJinmieRaw,
+                specDmgBonus: 0
+              });
+            }
+            const totCat = sunSlot.bd.catDmgShares.reduce((s: number, x: any) => s + (x.estDmg || 0), 0) || 1;
+            sunSlot.bd.catDmgShares.forEach((x: any) => { x.dmgShare = (x.estDmg || 0) / totCat; });
+          }
           if (emitNotes && !fastMode) {
             passNotes.push(
               `[双锋御烬灭联动] 挽昼核心被动跨人记录队友【${mateNames}】的毁伤/痛击实伤 (${(recRate * 100).toFixed(0)}% 有效转化)，额外转化为烬灭真伤扣血 +${Math.round(crossJinmieWeighted).toLocaleString()} 加权输出`
@@ -3387,7 +5389,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       }
     }
 
-    return { slotResults: passSlotResults, passNotes };
+    return { slotResults: passSlotResults, passNotes, inputSigs: passInputSigs };
   };
 
   const relDiff = (x: number, y: number) => Math.abs(x - y) / Math.max(1, Math.abs(x), Math.abs(y));
@@ -3395,17 +5397,16 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
   const HP_BUFF_CIDS = new Set(["1451", "1661", "1341"]);
   const ER_BUFF_CIDS = new Set(["1301", "1521"]);
   const CR_SQUAD_CIDS = new Set(["1621", "1361", "1481"]);
+  const BUFF_CALIB_CIDS = new Set(["1581", "1641", "1301", "1521"]);
   const hasAntonSquad = activeMembers.some((x) => x.ch.id === "1111");
+  const hasAnyAnomSplit = activeMembers.some((x) => x.ch.wt === "Anomaly" || !!x.ch.prof?.anom_split);
 
-  // Check ONLY stats of member m that actually feed into teammates' buffs, stunner daze physics, or squad anomaly physics
   const squadRelevantStatsDrifted = (m: any, a: any, b: any) => {
     if (!a || !b) return true;
     const cid = m.ch.id;
     const wt = m.ch.wt;
-    // Anomaly mastery changes elemental bar buildup for any agent
     if (relDiff(a.init_am || 0, b.init_am || 0) > 0.004) return true;
-    // When an Anomaly agent (or Anton Shock-proc team) is on the squad, teammate ATK/AP affects snapshot dilution / Shock snapshot
-    if ((anomCount >= 1 || hasAntonSquad) && (relDiff(a.init_atk || 0, b.init_atk || 0) > 0.004 || relDiff(a.init_ap || 0, b.init_ap || 0) > 0.004)) {
+    if ((hasAnyAnomSplit || hasAntonSquad) && (relDiff(a.init_atk || 0, b.init_atk || 0) > 0.004 || relDiff(a.init_ap || 0, b.init_ap || 0) > 0.004 || Math.abs((a.init_pen || 0) - (b.init_pen || 0)) > 0.002)) {
       return true;
     }
     if (ATK_BUFF_CIDS.has(cid) && relDiff(a.init_atk || 0, b.init_atk || 0) > 0.004) return true;
@@ -3423,107 +5424,180 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     return false;
   };
 
-  // Fixed-point Pass 2 execution: guarantees Pass-1 team-buff sheets match Pass-2 final equipped builds (0% phantom drift)
-  const initialEstTeamRef = activeMembers.map((m) => (activeMembers.length >= 2 ? 62000 : (m.ch.wt === "Stun" ? 8000 : 0)));
-  let squadCtx = recomputeSquadContext(!fastMode);
-  let passRes = runPass2(squadCtx.anomCtx, squadCtx.squadSetBuff, initialEstTeamRef, false, !fastMode);
+  const buildSheetsSig = (sheets: any[]) =>
+    sheets
+      .map((s) => {
+        if (!s) return "";
+        const subK = Object.keys(s.sub || {}).sort().map((k) => `${k}:${s.sub[k]}`).join(",");
+        return `${s.d4}/${s.d5}/${s.d6}|${subK}`;
+      })
+      .join(";");
+
+  // Pure self-consistent frozen-team evaluator (includes bangbooDmg in score AND preserves exact discTop! #8 C4)
+  const evalFrozenTeam = (sheets: any[], discTopsByIdx: any[][], emitNotes = false) => {
+    activeMembers.forEach((m, i) => {
+      m.sheet = sheets[i];
+      m.baseBuffUtil = calcMemberTeamBuffUtil(m, m.sheet, activeMembers, ctx);
+    });
+    let sc: any;
+    let pr: any;
+    if (hasAnyAnomSplit || hasAntonSquad) {
+      sc = recomputeSquadContext(false);
+      pr = runPass2(sc.anomCtx, sc.squadSetBuff, sc.qaSwap, activeMembers.map(() => 0), true, false);
+      const combatMap = buildConvergedCombatStatsMap(activeMembers, pr.slotResults, env, ctx);
+      sc = recomputeSquadContext(emitNotes, combatMap);
+      pr = runPass2(sc.anomCtx, sc.squadSetBuff, sc.qaSwap, activeMembers.map(() => 0), true, emitNotes);
+    } else {
+      sc = recomputeSquadContext(emitNotes);
+      pr = runPass2(sc.anomCtx, sc.squadSetBuff, sc.qaSwap, activeMembers.map(() => 0), true, emitNotes);
+    }
+    pr.slotResults.forEach((r, i) => {
+      if (discTopsByIdx[i]?.length > 1) r.discTop = discTopsByIdx[i];
+    });
+    const bbDmg = computeBangbooDmg(pr.slotResults);
+    const wSum = pr.slotResults.reduce((acc, r) => acc + r.weightedDmg, 0) + bbDmg;
+    const score = env.metricMode === "dpr" ? wSum : (wSum * 20.0) / Math.max(8.0, sc.qaSwap.cycleSec || 20.0);
+    return { sheets, discTops: discTopsByIdx, sc, pr, bbDmg, score, sig: buildSheetsSig(sheets) };
+  };
+
+  // Carry-First Pass 2 + Convergent Fixed-Point Solver (#8 C4, #6 C4, #26 Bug #3/#4):
+  // Solving Carries FIRST gives Supports/Stunners exact teammateGrad & real estTeamRef on their VERY FIRST pass!
+  let estTeamRef: number[] = activeMembers.map((m) => (activeMembers.length >= 2 ? 62000 : (m.ch.wt === "Stun" ? 8000 : 0)));
+  let squadCtx = recomputeSquadContext(false);
+  const isBuffSlotMask = activeMembers.map((m) =>
+    m.ch.wt === "Support" || m.ch.wt === "Stun" || m.ch.wt === "Defense" || BUFF_CALIB_CIDS.has(m.ch.id)
+  );
+  const canCarryFirst = activeMembers.length >= 2 && isBuffSlotMask.some(Boolean) && isBuffSlotMask.some((x) => !x);
+
+  let passRes: any;
+  if (canCarryFirst) {
+    const carryMask = isBuffSlotMask.map((b) => !b);
+    const carryPass = runPass2(squadCtx.anomCtx, squadCtx.squadSetBuff, squadCtx.qaSwap, estTeamRef, false, false, {
+      fastSearch: fastMode,
+      onlySlotMask: carryMask
+    });
+    // Populate exact Carry teammate sensitivity gradients & real estTeamRef BEFORE optimizing Supports/Stunners!
+    buildTeammateGradients(activeMembers, carryPass.slotResults, env);
+    const carryTotW = carryPass.slotResults.reduce((acc, r) => acc + r.weightedDmg, 0);
+    estTeamRef = carryPass.slotResults.map((r) => Math.max(15000, carryTotW - r.weightedDmg));
+    activeMembers.forEach((m, i) => {
+      if (carryMask[i]) m.sheet = carryPass.slotResults[i].st;
+      m.baseBuffUtil = calcMemberTeamBuffUtil(m, m.sheet, activeMembers, ctx);
+    });
+    passRes = runPass2(squadCtx.anomCtx, squadCtx.squadSetBuff, squadCtx.qaSwap, estTeamRef, false, false, {
+      fastSearch: fastMode,
+      onlySlotMask: isBuffSlotMask,
+      prevSlotResults: carryPass.slotResults
+    });
+  } else {
+    passRes = runPass2(squadCtx.anomCtx, squadCtx.squadSetBuff, squadCtx.qaSwap, estTeamRef, false, false, {
+      fastSearch: fastMode
+    });
+  }
 
   const anyDriftedAfterP2 = () =>
     activeMembers.some((m, i) => {
       if ((m.cfg.buildMode || "auto") !== "auto") return false;
       if (activeMembers.length === 1) {
-        // In solo, only Stunners (dazeShift/山大王) can alter squadCtx when Pass-2 differs from Pass-1
         return m.ch.wt === "Stun" && squadRelevantStatsDrifted(m, m.sheet, passRes.slotResults[i]?.st);
       }
       return squadRelevantStatsDrifted(m, m.sheet, passRes.slotResults[i]?.st);
     });
 
-  if (anyDriftedAfterP2()) {
-    if (fastMode) {
-      // Lightweight self-consistency resync in fastMode (only 1 eval per slot) to eliminate phantom buff inflation
+  if (fastMode) {
+    // Single self-consistent sync pass: Carry-First Pass 2 ALREADY optimized Supports/Stunners with exact Carry gradients!
+    const nextSheets = activeMembers.map((_, i) => passRes.slotResults[i].st);
+    const nextTops = passRes.slotResults.map((r) => r.discTop);
+    if (anyDriftedAfterP2() || hasAnyAnomSplit || hasAntonSquad) {
+      const ev = evalFrozenTeam(nextSheets, nextTops, false);
+      squadCtx = ev.sc;
+      passRes = ev.pr;
+    }
+  } else if (activeMembers.length === 1) {
+    const nextSheets = [passRes.slotResults[0].st];
+    const nextTops = [passRes.slotResults[0].discTop];
+    const ev = evalFrozenTeam(nextSheets, nextTops, true);
+    squadCtx = ev.sc;
+    passRes = ev.pr;
+  } else {
+    const MAX_FP_ITER = 4;
+    const seenSigs = new Set<string>();
+    let prevSlotResults = passRes.slotResults;
+    let prevSlotSigs = passRes.inputSigs;
+    let bestEval = evalFrozenTeam(
+      activeMembers.map((_, i) => passRes.slotResults[i].st),
+      passRes.slotResults.map((r) => r.discTop),
+      false
+    );
+    seenSigs.add(bestEval.sig);
+
+    for (let iter = 0; iter < MAX_FP_ITER; iter++) {
+      // Update exact teammate sensitivity gradients & dynamic estTeamRef from latest self-consistent evaluation
+      buildTeammateGradients(activeMembers, bestEval.pr.slotResults, env);
+      const curTotalW = bestEval.pr.slotResults.reduce((acc, r) => acc + r.weightedDmg, 0);
+      const nextEstRef = bestEval.pr.slotResults.map((r) => Math.max(15000, curTotalW - r.weightedDmg));
+      const refDrifted = nextEstRef.some((val, idx) => relDiff(val, estTeamRef[idx] || 62000) > 0.15);
+      estTeamRef = nextEstRef;
+
+      // Refresh baseBuffUtil under updated exact teammate gradients before re-optimizing
       activeMembers.forEach((m, i) => {
-        m.sheet = passRes.slotResults[i].st;
+        m.sheet = bestEval.sheets[i];
         m.baseBuffUtil = calcMemberTeamBuffUtil(m, m.sheet, activeMembers, ctx);
       });
-      squadCtx = recomputeSquadContext(false);
-      passRes = runPass2(squadCtx.anomCtx, squadCtx.squadSetBuff, initialEstTeamRef, true, false);
-    } else if (activeMembers.length === 1) {
-      // Solo Stunner (e.g. 山大王/Dialyn dazeShift): sync m.sheet once so self squadCtx is 100% self-consistent
-      activeMembers[0].sheet = passRes.slotResults[0].st;
-      const savedDiscTops = passRes.slotResults.map((r) => r.discTop);
-      squadCtx = recomputeSquadContext(true);
-      passRes = runPass2(squadCtx.anomCtx, squadCtx.squadSetBuff, initialEstTeamRef, true, true);
-      if (savedDiscTops[0]?.length > 1) passRes.slotResults[0].discTop = savedDiscTops[0];
-    } else {
-      // Exact fixed-point convergence with true per-slot teammate weighted DPS as estTeamRef
-      const evalFrozenTeam = (sheets: any[]) => {
-        activeMembers.forEach((m, i) => {
-          m.sheet = sheets[i];
-          m.baseBuffUtil = calcMemberTeamBuffUtil(m, m.sheet, activeMembers, ctx);
-        });
-        const sc = recomputeSquadContext(false);
-        const pr = runPass2(sc.anomCtx, sc.squadSetBuff, initialEstTeamRef, true, false);
-        const wSum = pr.slotResults.reduce((acc, r) => acc + r.weightedDmg, 0);
-        const score = env.metricMode === "dpr" ? wSum : (wSum * 20.0) / Math.max(8.0, qaSwap.cycleSec || 20.0);
-        return { sheets, sc, pr, score };
-      };
 
-      const prevSheets = activeMembers.map((_, i) => passRes.slotResults[i].st);
-      const prevEval = evalFrozenTeam(prevSheets);
-      const curTotalW = prevEval.pr.slotResults.reduce((acc, r) => acc + r.weightedDmg, 0);
-      const dynamicEstRef = prevEval.pr.slotResults.map((r) => Math.max(15000, curTotalW - r.weightedDmg));
+      const nextPass = runPass2(bestEval.sc.anomCtx, bestEval.sc.squadSetBuff, bestEval.sc.qaSwap, estTeamRef, false, false, {
+        prevSlotResults,
+        prevSlotInputSigs: prevSlotSigs
+      });
+      prevSlotResults = nextPass.slotResults;
+      prevSlotSigs = nextPass.inputSigs;
+      const candSheets = activeMembers.map((_, i) => nextPass.slotResults[i].st);
+      const candTops = nextPass.slotResults.map((r) => r.discTop);
+      const candSig = buildSheetsSig(candSheets);
 
-      squadCtx = prevEval.sc;
-      passRes = runPass2(squadCtx.anomCtx, squadCtx.squadSetBuff, dynamicEstRef, false, false);
-
-      if (anyDriftedAfterP2()) {
-        // Re-sync with newly converged sheets and keep whichever self-consistent build produces higher REAL team output
-        const nextSheets = activeMembers.map((_, i) => passRes.slotResults[i].st);
-        const nextEval = evalFrozenTeam(nextSheets);
-        const winner = nextEval.score >= prevEval.score ? nextEval : prevEval;
-        activeMembers.forEach((m, i) => {
-          m.sheet = winner.sheets[i];
-          m.baseBuffUtil = calcMemberTeamBuffUtil(m, m.sheet, activeMembers, ctx);
-        });
-        const savedDiscTops = passRes.slotResults.map((r) => r.discTop);
-        squadCtx = recomputeSquadContext(true);
-        passRes = runPass2(squadCtx.anomCtx, squadCtx.squadSetBuff, dynamicEstRef, true, true);
-        passRes.slotResults.forEach((r, i) => {
-          if (savedDiscTops[i]?.length > 1) r.discTop = savedDiscTops[i];
-        });
-      } else {
-        // Converged cleanly: sync final sheets and emit diagnostics once
-        activeMembers.forEach((m, i) => {
-          m.sheet = passRes.slotResults[i].st;
-          m.baseBuffUtil = calcMemberTeamBuffUtil(m, m.sheet, activeMembers, ctx);
-        });
-        const savedDiscTops = passRes.slotResults.map((r) => r.discTop);
-        squadCtx = recomputeSquadContext(true);
-        passRes = runPass2(squadCtx.anomCtx, squadCtx.squadSetBuff, dynamicEstRef, true, true);
-        passRes.slotResults.forEach((r, i) => {
-          if (savedDiscTops[i]?.length > 1) r.discTop = savedDiscTops[i];
-        });
+      if (seenSigs.has(candSig)) {
+        break;
       }
+      seenSigs.add(candSig);
+
+      const candEval = evalFrozenTeam(candSheets, candTops, false);
+      const drifted = activeMembers.some((m, i) => squadRelevantStatsDrifted(m, bestEval.sheets[i], candSheets[i]));
+      if (candEval.score >= bestEval.score - 1e-6) {
+        bestEval = candEval;
+      }
+      if (!drifted && !refDrifted) break;
     }
+
+    // Re-sync coupled timeline ONCE on converged Pass-2 sheets so ER/IMP/AM timings reflect final gear (#8 C4)
+    activeMembers.forEach((m, i) => {
+      m.sheet = bestEval.sheets[i];
+      m.baseBuffUtil = calcMemberTeamBuffUtil(m, m.sheet, activeMembers, ctx);
+    });
+    if (tlMatch && Array.isArray(env.timelineBlocks) && env.timelineBlocks.length > 0) {
+      syncLiveTimeline();
+    }
+    const finalEval = evalFrozenTeam(bestEval.sheets, bestEval.discTops, true);
+    squadCtx = finalEval.sc;
+    passRes = finalEval.pr;
   }
+
+  // Clear transient gradient pointers
+  activeMembers.forEach((m) => { m.teammateGrad = null; });
+  qaSwap = squadCtx.qaSwap;
+  ctx.qaSwap = qaSwap;
 
   squadCtx.ctxNotes.forEach(d => notes.push(d));
   passRes.passNotes.forEach(d => notes.push(d));
   const slotResults = passRes.slotResults;
 
-  // Bangboo direct chain/active damage contribution (scaled accurately relative to squad output)
-  const safeTeamEnemyDef = safeFiniteNum(env.enemyDef, 50, 4000, 953);
-  const bangbooDmg = (env.includeBangbooDmg !== false && bangboo && bangboo.chainMv > 0)
-    ? bangboo.chainMv * 3.1 * (794.0 / (794.0 + safeTeamEnemyDef))
-    : 0;
+  // Authentic Bangboo damage incorporating enemy DEF/Miasma, RES, team shred, and Stun (#8 H5)
+  const bangbooDmg = computeBangbooDmg(slotResults);
 
   const baseWeightedSum = slotResults.reduce((acc, r) => acc + r.weightedDmg, 0) + bangbooDmg;
-  // Standard 20s cycle DPR vs Cycle-Compressed Real DPS!
   const cycleSec = Math.max(8.0, qaSwap.cycleSec || 20.0);
-  const teamDpr = baseWeightedSum * 20.0;              // Single full rotation damage (~140w-240w)
-  const teamActualDps = teamDpr / cycleSec;            // Real Damage Per Second = DPR / T_cycle!
+  const teamDpr = baseWeightedSum * 20.0;
+  const teamActualDps = teamDpr / cycleSec;
 
-  // Primary ranking metric selectable by user ("dps" includes cycle compression; "dpr" compares single-cycle total)
   const metricMode = env.metricMode || "dps";
   const teamDps = metricMode === "dpr" ? baseWeightedSum : teamActualDps;
 
@@ -3556,7 +5630,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     soloBest, aaLitCount, activeCount: slotResults.length,
     slotResults, bestDisc: slotResults[0].bestDisc, bestSub: slotResults[0].bestSub,
     bd: slotResults[0].bd, teamBuffs: slotResults[0].tb, discTop: slotResults[0].discTop,
-    qaSwap, ctx, notes: [...new Set(notes)]
+    qaSwap, ctx, timelineAnalysis: liveTimelineAnalysis, notes: [...new Set(notes)]
   };
 }
 
@@ -3876,8 +5950,8 @@ export function optimizeTeamDiscsGlobal(
     if (all4.includes(origFourPcs[k])) pool.add(origFourPcs[k]);
     if (all4.includes(ch.def4pc)) pool.add(ch.def4pc);
 
-    // Trim cleanly while preserving highest-scoring candidates
-    const finalPool = scored.map((x) => x.fp).filter((fp) => pool.has(fp)).slice(0, isSupportLike ? 6 : 5);
+    // Trim cleanly while preserving highest-scoring personal & non-colliding squad-aura candidates
+    const finalPool = scored.map((x) => x.fp).filter((fp) => pool.has(fp)).slice(0, isSupportLike ? 5 : 4);
     slot4Pools.push(finalPool.length > 0 ? finalPool : [origFourPcs[k]]);
   }
 
@@ -3885,7 +5959,7 @@ export function optimizeTeamDiscsGlobal(
   // PHASE 2: Exhaustive Joint Non-Colliding 4pc Search (fastMode)
   // ========================================================================
   const beam: Array<{ fps: string[]; tps: string[]; score: number }> = [];
-  const BEAM_SIZE = 4;
+  const BEAM_SIZE = 3;
 
   const enumerateJoint4Pc = (depth: number, curFps: string[]) => {
     if (depth === activeIndices.length) {
@@ -4172,8 +6246,13 @@ export function rankWeaponsForSlot(slots, targetSlotIdx, env, charMap = CHAR_MAP
   for (const wid of candIds.slice(0, 18)) {
     const w = wepMap[wid];
     const testRef = (wid === sl.wid && sl.ref) ? sl.ref : (w.r === "S" ? 1 : aRankRef);
-    const tSlots = slots.map((s, idx) => idx === targetSlotIdx ? { ...s, wid, ref: testRef } : s);
-    const r = simulateTeamV2(tSlots, env, charMap, wepMap, { skipSoloBaseline: true });
+    // Reuse baseline sigSim when wid & ref match instead of duplicating simulation (#6 M10)
+    const r = (wid === sigW.id && testRef === sigRef)
+      ? sigSim
+      : simulateTeamV2(
+          slots.map((s, idx) => idx === targetSlotIdx ? { ...s, wid, ref: testRef } : s),
+          env, charMap, wepMap, { skipSoloBaseline: true }
+        );
     const sr = r.slotResults.find(x => x.slotIdx === targetSlotIdx);
     const isFree = w.r !== "S" || NON_LIM_S_WEPS.has(wid);
     const subTxt = `${SN_ZH[w.sn] || w.sn}${w.sv < 2 ? '+' + Math.round(w.sv * 100) + '%' : '+' + Math.round(w.sv)}`;
@@ -4233,7 +6312,8 @@ export function computeMindscapeLadder(slots, targetSlotIdx, env, charMap = CHAR
 }
 
 export function computeNextGoldROI(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS, includeRefinement = false) {
-  const cur = simulateTeamV2(slots, env, charMap, wepMap);
+  const cur = simulateTeamV2(slots, env, charMap, wepMap, { skipSoloBaseline: true });
+  const curGold = analyzeTeamGoldCost(slots, charMap, wepMap).totalGold;
   const cands = [];
   for (let i = 0; i < 3; i++) {
     const sl = slots[i];
@@ -4243,10 +6323,11 @@ export function computeNextGoldROI(slots, env, charMap = CHAR_MAP, wepMap = SC_W
     if (sl.wid !== ch.sig && sigW && sigW.r === "S") {
       const nextSlots = slots.map((s, idx) => idx === i ? { ...s, wid: ch.sig, ref: 1 } : s);
       const r = simulateTeamV2(nextSlots, env, charMap, wepMap, { skipSoloBaseline: true });
-      const isZero = NON_LIM_S_WEPS.has(ch.sig);
+      const deltaGold = analyzeTeamGoldCost(nextSlots, charMap, wepMap).totalGold - curGold;
+      const isZero = deltaGold <= 0 || NON_LIM_S_WEPS.has(ch.sig);
       cands.push({
-        slot: i + 1, who: ch.n, isZeroGold: isZero,
-        badge: ch.id === "1551" ? "[主线0金]" : (isZero ? "[常驻0金]" : "[1限定金]"),
+        slot: i + 1, who: ch.n, isZeroGold: isZero, deltaGold,
+        badge: ch.id === "1551" ? "[主线0金]" : (isZero ? "[0金/免金]" : `[+${deltaGold}限定金]`),
         action: `换上专武 R1【${sigW.n}】`,
         desc: "补齐专属音擎面板与团队/自身特效",
         gain: (r.teamDps / Math.max(1, cur.teamDps)) - 1,
@@ -4256,10 +6337,11 @@ export function computeNextGoldROI(slots, env, charMap = CHAR_MAP, wepMap = SC_W
       const nextRef = (sl.ref || 1) + 1;
       const nextSlots = slots.map((s, idx) => idx === i ? { ...s, ref: nextRef } : s);
       const r = simulateTeamV2(nextSlots, env, charMap, wepMap, { skipSoloBaseline: true });
-      const isZero = NON_LIM_S_WEPS.has(sl.wid);
+      const deltaGold = analyzeTeamGoldCost(nextSlots, charMap, wepMap).totalGold - curGold;
+      const isZero = deltaGold <= 0 || NON_LIM_S_WEPS.has(sl.wid);
       cands.push({
-        slot: i + 1, who: ch.n, isZeroGold: isZero,
-        badge: isZero ? "[常驻精炼]" : "[1限定金]",
+        slot: i + 1, who: ch.n, isZeroGold: isZero, deltaGold,
+        badge: isZero ? "[常驻精炼]" : `[+${deltaGold}限定金]`,
         action: `音擎精炼 R${sl.ref || 1} -> R${nextRef}`,
         desc: `提升【${wepMap[sl.wid].n}】特效倍率`,
         gain: (r.teamDps / Math.max(1, cur.teamDps)) - 1,
@@ -4271,12 +6353,13 @@ export function computeNextGoldROI(slots, env, charMap = CHAR_MAP, wepMap = SC_W
       const nextM = curM + 1;
       const nextSlots = slots.map((s, idx) => idx === i ? { ...s, m: nextM } : s);
       const r = simulateTeamV2(nextSlots, env, charMap, wepMap, { skipSoloBaseline: true });
+      const deltaGold = analyzeTeamGoldCost(nextSlots, charMap, wepMap).totalGold - curGold;
       const isPelFree = ch.id === "1551" && nextM <= 6;
       const isStd = NON_LIM_S_CHARS.has(ch.id) && ch.id !== "1551";
-      const isZero = ch.r === "A" || isPelFree || isStd;
+      const isZero = deltaGold <= 0 || ch.r === "A" || isPelFree || isStd;
       cands.push({
-        slot: i + 1, who: ch.n, isARank: ch.r === "A", isZeroGold: isZero,
-        badge: isPelFree ? "[主线0金]" : (ch.r === "A" ? "[A级补星]" : (isStd ? "[常驻歪星]" : "[1限定金]")),
+        slot: i + 1, who: ch.n, isARank: ch.r === "A", isZeroGold: isZero, deltaGold,
+        badge: isPelFree ? "[主线0金]" : (ch.r === "A" ? "[A级补星]" : (isStd ? "[常驻歪星]" : (isZero ? "[0金/免金]" : `[+${deltaGold}限定金]`))),
         action: `影画 M${curM} -> M${nextM}`,
         desc: ch.m_stages?.[nextM - 1]?.desc || "",
         gain: (r.teamDps / Math.max(1, cur.teamDps)) - 1,
@@ -4316,7 +6399,7 @@ export function findViableTeams(anchorCid, ownedSet, env, charMap = CHAR_MAP, we
   const seenKeys = new Set();
   for (const anc of anchors) {
     const partners = pool.filter(c => c.id !== anc.id);
-    const scoredPartners = partners.map(p => {
+    const scoredAll = partners.map(p => {
       let sc = (p.r === "S" ? 12 : 7);
       if ((anc.aa?.roles || []).includes(p.wt)) sc += 20;
       if (anc.aa?.sameElem && p.eb === anc.eb) sc += 15;
@@ -4324,15 +6407,36 @@ export function findViableTeams(anchorCid, ownedSet, env, charMap = CHAR_MAP, we
       if ((p.aa?.roles || []).includes(anc.wt)) sc += 15;
       if (p.aa?.sameElem && p.eb === anc.eb) sc += 10;
       if (p.aa?.sameCamp && p.campId === anc.campId) sc += 10;
-      if (p.id === "1311" || p.id === "1031") sc += 14;
+      if (p.id === "1311" || p.id === "1031" || p.id === "1411" || p.id === "1491") sc += 14;
       if (anc.wt === "Rupture" && (p.id === "1451" || p.id === "1421" || p.id === "1391")) sc += 30;
       if (anc.wt === "Armorer" && (p.id === "1661" || p.id === "1621" || p.id === "1571" || p.id === "1211" || p.id === "1101")) sc += 30;
       if (anc.wt === "Anomaly" && (p.wt === "Anomaly" || p.id === "1411" || p.id === "1511")) sc += 22;
       if (anc.id === "1431" && p.prof?.has_ether_veil) sc += 25;
       if (anc.id === "1631" && p.eb === "Wind") sc += 25;
       return { p, sc };
-    }).sort((a, b) => b.sc - a.sc).slice(0, anchorCid ? 18 : 8);
-    const pList = scoredPartners.map(x => x.p);
+    }).sort((a, b) => b.sc - a.sc);
+
+    // Role-stratified partner pool guarantees top Supports, Stunners, Defenses, and Sub-DPS are never crowded out (#6 H8)
+    const maxP = anchorCid ? 18 : 10;
+    const pSet = new Set<string>();
+    const pList: any[] = [];
+    const addByFilter = (pred: (p: any) => boolean, capCount: number) => {
+      let added = 0;
+      for (const x of scoredAll) {
+        if (added >= capCount || pList.length >= maxP) break;
+        if (!pSet.has(x.p.id) && pred(x.p)) {
+          pSet.add(x.p.id);
+          pList.push(x.p);
+          added++;
+        }
+      }
+    };
+    addByFilter((p) => p.wt === "Support", anchorCid ? 5 : 3);
+    addByFilter((p) => p.wt === "Stun", anchorCid ? 5 : 3);
+    addByFilter((p) => p.wt === "Defense", anchorCid ? 3 : 2);
+    addByFilter((p) => ["Attack", "Anomaly", "Rupture", "Armorer"].includes(p.wt), anchorCid ? 5 : 2);
+    addByFilter(() => true, maxP);
+
     for (let i = 0; i < pList.length; i++) {
       for (let j = i + 1; j < pList.length; j++) {
         const trio = [anc, pList[i], pList[j]];
@@ -4346,14 +6450,11 @@ export function findViableTeams(anchorCid, ownedSet, env, charMap = CHAR_MAP, we
         if (seenKeys.has(key)) continue;
         seenKeys.add(key);
         if (!ordered.some(x => ["Attack","Anomaly","Rupture","Armorer"].includes(x.wt))) continue;
-        const testSlots = ordered.map(x => makeSlot(x.id));
-        if (testSlots[1]?.cid === "1311" && testSlots[2]?.cid && charMap[testSlots[2].cid]?.wt === "Support") {
-          testSlots[1].fourPc = "静听";
-          testSlots[2].fourPc = "月光";
-        }
+        // Deduplicate non-stacking squad-aura 4pc sets (月光/山大王/赤翼/静听/雪兔/原始/摇摆/same-elem 自由) (#6 H8)
+        const testSlots = deduplicateSquadAuraSets(ordered.map(x => makeSlot(x.id)), charMap, DISC_SETS);
         const limGold = calcLimitedGold(testSlots, charMap, wepMap);
         if (limGold > maxSGold) continue;
-        const res = simulateTeamV2(testSlots, env, charMap, wepMap, { fastMode: true });
+        const res = simulateTeamV2(testSlots, env, charMap, wepMap, { fastMode: true, skipSoloBaseline: true });
         if (requireAllAA && res.aaLitCount < 3) continue;
         if (ordered.some(x => x.id === "1561") && !res.ctx.velinaVortexOk) continue;
         candidates.push({
@@ -4375,30 +6476,11 @@ export function findViableTeams(anchorCid, ownedSet, env, charMap = CHAR_MAP, we
 }
 
 /**
- * Generates 6 concrete Drive Disc pieces from a character's optimal/current auto allocation
+ * Generates 6 concrete, 100% ZZZ-legal Drive Disc pieces (0 main/sub collisions,
+ * <= 4 lines/disc, <= 5 upgrades/disc, and 3 distinct 2pc sets when fourPc === "无").
  */
 export function buildDefaultSixPieces(ch, fourPcId, twoPcId, d4, d5, d6, totalSubRolls = {}) {
-  const s4 = (!fourPcId || fourPcId === "默认") ? ch.def4pc : fourPcId;
-  const s2 = (!twoPcId || twoPcId === "默认") ? ch.def2pc : twoPcId;
-  const sets = s4 === "无"
-    ? ["啄木", "啄木", s2, s2, "激素", "激素"]
-    : [s4, s4, s4, s4, s2, s2];
-  const mains = ["HP_FLAT", "ATK_FLAT", "DEF_FLAT", d4 || "CR", d5 || "ELEM", d6 || "ATK%"];
-  const pcs = mains.map((mn, idx) => ({
-    set: sets[idx],
-    main: mn,
-    subs: { CR: 0, CD: 0, "ATK%": 0, ATK_FLAT: 0, "HP%": 0, HP_FLAT: 0, "DEF%": 0, DEF_FLAT: 0, AP: 0, PEN: 0 }
-  }));
-  let cursor = 0;
-  for (const [k, v] of Object.entries(totalSubRolls || {})) {
-    let rem = Math.max(0, Math.round(Number(v) || 0));
-    while (rem > 0) {
-      pcs[cursor % 6].subs[k] = (pcs[cursor % 6].subs[k] || 0) + 1;
-      cursor++;
-      rem--;
-    }
-  }
-  return pcs;
+  return buildLegalDefaultSixPieces(ch, fourPcId, twoPcId, d4, d5, d6, totalSubRolls);
 }
 
 

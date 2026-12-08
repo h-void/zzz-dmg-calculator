@@ -30,12 +30,22 @@ export interface EndgameBossPreset {
   isAdversity?: boolean;
   /** Live full-point HP (DA 60k kill HP in live scale, or Shiyu 5th Frontier room total HP) */
   refHp: number;
+  /** Wave-1 mob HP share in 2-wave Shiyu rooms (0..0.6, default 0.25) */
+  wave1HpFrac?: number;
   enemyDef: number;
   stunMultBase: number;
   dazeThreshold: number;
   stunDurationBase: number;
   anomThresholdScale: number;
   miasmaFactor: number;
+  /** Authentic Miasma Shield DEF bonus (+0.80 = +80% enemy DEF, bypassed by Rupture) */
+  miasmaDefBonus?: number;
+  /** Authentic Miasma Shield DMG Taken reduction (0.25 standard / 0.60 Thracian, applies to ALL incl. Rupture) */
+  miasmaDmgRed?: number;
+  /** Fraction of combat under Miasma Shield (0..1) */
+  miasmaUptime?: number;
+  /** True when boss has parry-shield mechanics requiring Defensive Assist */
+  requiresParry?: boolean;
   highAggro: boolean;
   roomMods?: BossRoomMods;
   mechanicsNote: string;
@@ -44,6 +54,12 @@ export interface EndgameBossPreset {
 export interface EndgameSquadMeta {
   carryWt?: string;
   anomCount?: number;
+  /** Whether the squad includes at least one Defensive Assist (招架支援/弹刀) agent */
+  hasDefAssist?: boolean;
+  /** Effective rotation cycle duration in seconds (for DA 180s cycle quantization) */
+  cycleSec?: number;
+  /** Carry's damage fraction dealt during Boss Stun window (0..1, for DA tail quantization) */
+  carryStunShare?: number;
 }
 
 export interface EndgameEstimate {
@@ -76,6 +92,8 @@ export interface EndgameEstimate {
 export const LIVE_DMG_SCALE = 4.8;
 /** Typical wave-transition & spawn run-up overhead (seconds) in 2-wave Shiyu 5th Frontier rooms */
 export const SHIYU_WAVE_OVERHEAD_SEC = 10;
+/** Default split of the 10s Shiyu dead overhead: 3.5s opening run-up + 6.5s Wave-1->Wave-2 spawn transition */
+export const SHIYU_OPENING_RUNUP_SEC = 3.5;
 /** Default practical combat uptime ratio when no boss-specific archetype uptime is specified */
 export const PRACTICAL_COMBAT_UPTIME = 0.88;
 export const DEFAULT_DA_KILL_HP = 265_000_000;
@@ -110,6 +128,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunDurationBase: 12.0,
     anomThresholdScale: 1.05,
     miasmaFactor: 1.0,
+    requiresParry: true,
     highAggro: true,
     roomMods: {
       anomDmgTakenMult: 0.60,
@@ -168,6 +187,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunDurationBase: 11.0,
     anomThresholdScale: 0.95,
     miasmaFactor: 1.0,
+    requiresParry: true,
     highAggro: true,
     roomMods: {
       buildupBonus: 0.10,
@@ -198,6 +218,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunDurationBase: 11.5,
     anomThresholdScale: 1.15,
     miasmaFactor: 1.0,
+    requiresParry: true,
     highAggro: true,
     roomMods: {
       roomSharpDmg: 0.50,
@@ -222,6 +243,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     resistances: ["Physical"],
     stageId: "shiyu_333_r1",
     refHp: 63_790_000,
+    wave1HpFrac: 0.2624,
     enemyDef: 953,
     stunMultBase: 1.5,
     dazeThreshold: 4000,
@@ -247,18 +269,25 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     resistances: ["Ether"],
     stageId: "shiyu_333_r2",
     refHp: 61_110_000,
+    wave1HpFrac: 0.2640,
     enemyDef: 953,
     stunMultBase: 1.5,
     dazeThreshold: 4200,
     stunDurationBase: 12.0,
     anomThresholdScale: 1.0,
     miasmaFactor: 0.88,
+    miasmaDefBonus: 0.80,
+    miasmaDmgRed: 0.25,
+    miasmaUptime: 0.48,
     highAggro: false,
     roomMods: {
+      miasmaDefBonus: 0.80,
+      miasmaDmgRed: 0.25,
+      miasmaUptime: 0.48,
       uptimeByArchetype: { armorer: 0.88, anomaly: 0.88, rupture: 0.88, attack: 0.88 },
-      mechanicSummary: "小怪+4498万秽盾首领 · 锋御防+15%/锐化+15% · 无视10%火电抗"
+      mechanicSummary: "小怪+4498万秽盾首领(+80%防/-25%承伤) · 锋御防+15%/锐化+15% · 无视10%火电抗"
     },
-    mechanicsNote: "2026/11/27 – 12/11 当期式舆第五防线 2 间（总血6111万，弱火/电，抗以太，带秽息盾）：房间增益「炎霆焚星」赋予锋御+15%防/+15%锐化与火·电10%无视抗，是挽昼与克拉蕾本期的绝对优势间。"
+    mechanicsNote: "2026/11/27 – 12/11 当期式舆第五防线 2 间（总血6111万，弱火/电，抗以太，带秽息盾+80%防御/-25%全承伤）：房间增益「炎霆焚星」赋予锋御+15%防/+15%锐化与火·电10%无视抗，是挽昼与克拉蕾本期的绝对优势间。"
   },
   {
     id: "shiyu_v333_r3",
@@ -272,18 +301,25 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     resistances: ["Electric"],
     stageId: "shiyu_333_r3",
     refHp: 62_240_000,
+    wave1HpFrac: 0.1859,
     enemyDef: 953,
     stunMultBase: 1.5,
     dazeThreshold: 4200,
     stunDurationBase: 11.5,
     anomThresholdScale: 1.0,
     miasmaFactor: 0.85,
+    miasmaDefBonus: 0.80,
+    miasmaDmgRed: 0.60,
+    miasmaUptime: 0.25,
     highAggro: true,
     roomMods: {
+      miasmaDefBonus: 0.80,
+      miasmaDmgRed: 0.60,
+      miasmaUptime: 0.25,
       uptimeByArchetype: { armorer: 0.82, anomaly: 0.84, rupture: 0.84, attack: 0.82 },
-      mechanicSummary: "2精英+5067万秽盾首领 · 抗电 · 升空无敌轴 · 帷幕无视20%以太抗"
+      mechanicSummary: "2精英+5067万秽盾首领(+80%防/-60%承伤) · 抗电 · 升空无敌轴 · 帷幕无视20%以太抗"
     },
-    mechanicsNote: "2026/11/27 – 12/11 当期式舆第五防线 3 间（总血6224万，弱以太/风，抗电，带秽息盾与滞空机制）：「灵域碎壁」利好以太帷幕/异常体系，电属性队伍遭遇20%抗性与秽盾双重压制。"
+    mechanicsNote: "2026/11/27 – 12/11 当期式舆第五防线 3 间（总血6224万，弱以太/风，抗电，色雷斯人秽息盾+80%防御/-60%全承伤与滞空机制）：「灵域碎壁」利好以太帷幕/异常体系，电属性队伍遭遇20%抗性与秽盾双重压制。"
   },
 
   // ======================== Upcoming Previews (12/11 Shiyu & 12/18 DA) ========================
@@ -299,6 +335,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     resistances: ["Ice"],
     stageId: "shiyu_341_r1",
     refHp: 63_000_000,
+    wave1HpFrac: 0.25,
     enemyDef: 953,
     stunMultBase: 1.5,
     dazeThreshold: 4200,
@@ -390,6 +427,9 @@ export function buildEnvPatchForEndgamePreset(
     stunDurationBase: preset.stunDurationBase,
     anomThresholdScale: preset.anomThresholdScale,
     miasmaFactor: preset.miasmaFactor,
+    miasmaDefBonus: preset.miasmaDefBonus,
+    miasmaDmgRed: preset.miasmaDmgRed,
+    miasmaUptime: preset.miasmaUptime,
     highAggro: preset.highAggro,
     bossRoomMods: preset.roomMods ? { ...preset.roomMods } : null,
     activeEndgameId: preset.id
@@ -399,7 +439,7 @@ export function buildEnvPatchForEndgamePreset(
 /**
  * Checks whether the current live environment matches every boss parameter
  * of a given endgame preset (stage buff or allowed cycle buff, DEF, elemental
- * resistances, stun & miasma).
+ * resistances, stun, miasma, and room mods).
  */
 export function doesEnvMatchEndgamePreset(env: any, preset: EndgameBossPreset): boolean {
   if (!env || !preset) return false;
@@ -414,6 +454,12 @@ export function doesEnvMatchEndgamePreset(env: any, preset: EndgameBossPreset): 
   if (Math.abs((Number(env.stunDurationBase) || 0) - preset.stunDurationBase) >= 0.05) return false;
   if (Math.abs((Number(env.anomThresholdScale) || 0) - preset.anomThresholdScale) >= 0.005) return false;
   if (Math.abs(Number(env.miasmaFactor ?? 1) - preset.miasmaFactor) >= 0.005) return false;
+  if (preset.miasmaDefBonus !== undefined && env.miasmaDefBonus !== undefined) {
+    if (Math.abs(Number(env.miasmaDefBonus) - preset.miasmaDefBonus) >= 0.005) return false;
+  }
+  if (preset.miasmaDmgRed !== undefined && env.miasmaDmgRed !== undefined) {
+    if (Math.abs(Number(env.miasmaDmgRed) - preset.miasmaDmgRed) >= 0.005) return false;
+  }
   if (Boolean(env.highAggro) !== Boolean(preset.highAggro)) return false;
 
   const expectedRes = makeZeroResMap();
@@ -460,40 +506,90 @@ function getShiyuTimeMult(t: number): number {
 }
 
 /**
- * Computes Shiyu Defense Critical Node 5th Frontier score (0–50,000 per room)
- * by integrating continuous damage points (8,000 base) + wave clear bonuses
- * (500 mob wave at 25% time + 1,500 boss kill at 100% time) across official
- * time-bracket multipliers (5.0× down to 1.0×, 300s hard cap).
+ * Integrates continuous base points distributed uniformly at rate `ptsPerSec`
+ * across active combat interval `[a, b]`, clipped to `[0, capT]`.
  */
-export function computeShiyu5Score(clearSec: number): { score: number; timedOut: boolean } {
+function integrateShiyuInterval(a: number, b: number, ptsPerSec: number, capT: number): number {
+  const start = Math.max(0, a);
+  const end = Math.min(capT, b);
+  if (end <= start || ptsPerSec <= 0) return 0;
+  let acc = 0;
+  let prev = 0;
+  for (const br of SHIYU_TIME_BRACKETS) {
+    const segStart = Math.max(prev, start);
+    const segEnd = Math.min(br.end, end);
+    if (segEnd > segStart) {
+      acc += (segEnd - segStart) * ptsPerSec * br.mult;
+    }
+    prev = br.end;
+    if (prev >= end) break;
+  }
+  return acc;
+}
+
+/**
+ * Computes Shiyu Defense Critical Node 5th Frontier score (0–50,000 per room)
+ * treating the 10s run-up & wave-transition overhead strictly as DEAD transition time
+ * (0 damage accrued during opening run-up `[0, tRunup]` and wave transition `[tW1End, tW2Start]`),
+ * while integrating continuous 8,000 damage points exclusively across active Wave-1 and Wave-2
+ * combat intervals + 500 Wave-1 clear bonus + 1,500 Boss kill bonus across official time brackets.
+ */
+export function computeShiyu5Score(
+  clearSec: number,
+  wave1HpFrac = 0.25,
+  overheadSec = SHIYU_WAVE_OVERHEAD_SEC
+): { score: number; timedOut: boolean } {
   if (!Number.isFinite(clearSec) || clearSec <= 0) return { score: 0, timedOut: true };
   const capT = 300;
   const timedOut = clearSec > capT;
-  const effectiveT = Math.min(clearSec, capT);
+
+  const w1Frac = Math.max(0.05, Math.min(0.60, Number(wave1HpFrac) || 0.25));
+  const deadTotal = Math.max(0, Math.min(clearSec * 0.85, Number(overheadSec) || 0));
+  const combatSec = Math.max(0.1, clearSec - deadTotal);
+  const tRunup = deadTotal > 0 ? Math.min(SHIYU_OPENING_RUNUP_SEC, deadTotal * 0.35) : 0;
+  const tTrans = Math.max(0, deadTotal - tRunup);
+
+  const w1Start = tRunup;
+  const w1End = w1Start + combatSec * w1Frac;
+  const w2Start = w1End + tTrans;
+  const w2End = clearSec;
+
+  const ptsPerCombatSec = 8000 / combatSec;
   let total = 0;
+  total += integrateShiyuInterval(w1Start, w1End, ptsPerCombatSec, capT);
+  total += integrateShiyuInterval(w2Start, w2End, ptsPerCombatSec, capT);
 
-  // Integrate continuous 8,000 base damage points across [0, effectiveT]
-  let prev = 0;
-  for (const b of SHIYU_TIME_BRACKETS) {
-    if (prev >= effectiveT) break;
-    const segEnd = Math.min(b.end, effectiveT);
-    const dt = Math.max(0, segEnd - prev);
-    if (dt > 0) {
-      total += (dt / clearSec) * 8000 * b.mult;
-    }
-    prev = b.end;
-  }
-
-  // Wave 1 (mob wave) clear bonus: 500 base pts at 25% of clearSec
-  const mobClearT = clearSec * 0.25;
-  if (mobClearT <= capT) {
-    total += 500 * getShiyuTimeMult(mobClearT);
+  // Wave 1 (mob wave) clear bonus: 500 base pts at w1End
+  if (w1End <= capT) {
+    total += 500 * getShiyuTimeMult(w1End);
   }
   // Final boss kill bonus: 1,500 base pts at clearSec (only if cleared within 300s)
   if (!timedOut) {
     total += 1500 * getShiyuTimeMult(clearSec);
   }
   return { score: Math.min(50000, Math.round(total)), timedOut };
+}
+
+/**
+ * Computes Deadly Assault 180s stun-burst cycle quantization factor.
+ * In a stun-concentrated rotation (`carryStunShare > 0.5`), ending the 180s timer
+ * halfway through an out-of-stun setup phase before the final stun burst lands yields
+ * less tail damage than finishing a full burst cycle.
+ */
+function computeDaCycleQuantFactor(effFightSec: number, cycleSec?: number, carryStunShare?: number): number {
+  if (!cycleSec || !Number.isFinite(cycleSec) || cycleSec <= 4) return 1.0;
+  const N = effFightSec / cycleSec;
+  if (N <= 0.5) return 1.0;
+  const fullCycles = Math.floor(N);
+  const frac = N - fullCycles;
+  const alpha = 0.48; // Out-of-stun setup fraction of a cycle
+  const wBurst = Math.max(0.25, Math.min(0.92, carryStunShare ?? 0.52));
+  const realizedTail =
+    frac <= alpha
+      ? (frac / alpha) * (1.0 - wBurst)
+      : (1.0 - wBurst) + ((frac - alpha) / (1.0 - alpha)) * wBurst;
+  const q = (fullCycles + realizedTail) / N;
+  return Math.max(0.90, Math.min(1.0, q));
 }
 
 function resolveCombatUptime(roomMods: BossRoomMods | null | undefined, carryWt?: string): number {
@@ -523,6 +619,7 @@ export function estimateEndgamePerformance(
   const isAdversity = Boolean(activePreset?.isAdversity);
   const daRefHp = activePreset?.mode === "da" ? activePreset.refHp : DEFAULT_DA_KILL_HP;
   const shiyuRefHp = activePreset?.mode === "shiyu" ? activePreset.refHp : DEFAULT_SHIYU_SIDE_HP;
+  const wave1HpFrac = activePreset?.mode === "shiyu" ? (activePreset.wave1HpFrac ?? 0.25) : 0.25;
 
   const rawOps = Math.max(0, Math.min(5000, Math.round(Number(env?.daOpsScore ?? 5000))));
   let daOpsScore = rawOps;
@@ -538,9 +635,26 @@ export function estimateEndgamePerformance(
     }
   }
 
-  const combatUptimeFactor = resolveCombatUptime(roomMods, squadMeta?.carryWt);
+  let combatUptimeFactor = resolveCombatUptime(roomMods, squadMeta?.carryWt);
+
+  // Parry-shield boss penalty when squad has zero Defensive Assist (招架支援/弹刀) agents
+  if (activePreset?.requiresParry && squadMeta?.hasDefAssist === false) {
+    combatUptimeFactor *= 0.90;
+    if (daOpsScore > 3500) {
+      daOpsScore = 3500;
+      opsCappedReason = opsCappedReason
+        ? `${opsCappedReason}；全队无招架支援，紫盾弹刀操作分封顶 3500`
+        : "全队无招架支援(弹刀)，紫盾破盾变慢且操作分封顶 3500";
+    }
+  }
+
   const liveDps = Math.max(0, Number(teamActualDps) || 0) * LIVE_DMG_SCALE;
-  const effLive3mDmg = Math.max(0, Number(da3MinTotal) || 0) * LIVE_DMG_SCALE * combatUptimeFactor;
+  const daQuantFactor = computeDaCycleQuantFactor(
+    180.0 * combatUptimeFactor,
+    squadMeta?.cycleSec,
+    squadMeta?.carryStunShare
+  );
+  const effLive3mDmg = Math.max(0, Number(da3MinTotal) || 0) * LIVE_DMG_SCALE * combatUptimeFactor * daQuantFactor;
   const daKillPct = daRefHp > 0 ? effLive3mDmg / daRefHp : 0;
 
   let daDmgScore = 0;
@@ -616,7 +730,9 @@ export function estimateEndgamePerformance(
   const effLiveDps = Math.max(1, liveDps * combatUptimeFactor);
   const shiyuClearSec = liveDps > 0 ? Math.min(999, shiyuRefHp / effLiveDps + SHIYU_WAVE_OVERHEAD_SEC) : 999;
   const { score: shiyuScore, timedOut: shiyuTimedOut } =
-    liveDps > 0 ? computeShiyu5Score(shiyuClearSec) : { score: 0, timedOut: true };
+    liveDps > 0
+      ? computeShiyu5Score(shiyuClearSec, wave1HpFrac, SHIYU_WAVE_OVERHEAD_SEC)
+      : { score: 0, timedOut: true };
 
   let shiyuGradeLabel = "B 级/超时";
   let shiyuGradeClass: "ok" | "info" | "warn" = "warn";

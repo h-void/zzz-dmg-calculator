@@ -1,12 +1,13 @@
 // ============================================================================
-// ZZZ v3.3 Gold-Cost Investment Matrix & Pareto Frontier Engine
+// ZZZ v3.4 Symmetric Gold-Cost Investment Matrix & Optimal Pareto Frontier Engine
 // ============================================================================
-// Evaluates Carry (Slot 0) x Teammates (Slots 1 & 2) limited-gold combinations
-// to produce an interactive 2D DPS heatmap matrix and optimal 1->N gold path.
+// Evaluates Carry (Slot 0) × Teammates (Slots 1 & 2) limited-gold combinations
+// with strictly Slot-1 <-> Slot-2 symmetric teammate allocation & Pareto DP path.
 // ============================================================================
 
-import { CHAR_MAP, NON_LIM_S_CHARS, NON_LIM_S_WEPS, SC_WEPS, WEP_LIST, deepClone } from "../data/store";
-import { calcLimitedGold, simulateTeamV2 } from "./simulator";
+import { CHAR_MAP, NON_LIM_S_CHARS, NON_LIM_S_WEPS, SC_WEPS, WEP_LIST } from "../data/store";
+import { analyzeTeamGoldCost } from "./goldCost";
+import { simulateTeamV2 } from "./simulator";
 import type { AgentDef, EnvConfig, SlotConfig, WEngineDef } from "../types";
 
 export interface SlotInvestmentPatch {
@@ -67,18 +68,18 @@ export interface GoldMatrixResult {
   elapsedMs: number;
 }
 
+type MateTierMode = "f2p" | "10" | "01" | "11" | "21" | "61" | "65";
+
 function isLimitedSChar(ch: AgentDef | undefined): boolean {
   return Boolean(ch && ch.r === "S" && !NON_LIM_S_CHARS.has(ch.id));
 }
 
 function pickBestF2PWeapon(ch: AgentDef, wepMap: Record<string, WEngineDef>): { wid: string; ref: number } {
-  // Prefer character's own A-rank sig if A-rank, else best same-specialty A-rank (or standard S if no A exists)
   if (ch.r === "A" && wepMap[ch.sig] && wepMap[ch.sig].r === "A") {
     return { wid: ch.sig, ref: 5 };
   }
   const sameA = WEP_LIST.filter((w) => w.wt === ch.wt && w.r === "A");
   if (sameA.length > 0) {
-    // Prefer common high-value F2P A-rank picks by specialty
     const preferredByWt: Record<string, string[]> = {
       Attack: ["13004", "13015", "13013", "13001"],
       Anomaly: ["13008", "13009", "13128", "13003"],
@@ -172,12 +173,44 @@ function buildCarryRows(
   return out;
 }
 
+function makeMatePatch(
+  m: { idx: number; ch: AgentDef },
+  mode: MateTierMode,
+  wepMap: Record<string, WEngineDef>
+): SlotInvestmentPatch {
+  if (m.ch.r === "A") {
+    const w = pickBestF2PWeapon(m.ch, wepMap);
+    return { idx: m.idx, m: 6, wid: w.wid, ref: w.ref };
+  }
+  if (mode === "f2p") {
+    const w = pickBestF2PWeapon(m.ch, wepMap);
+    return { idx: m.idx, m: 0, wid: w.wid, ref: w.ref };
+  }
+  if (mode === "10") {
+    const w = pickBestF2PWeapon(m.ch, wepMap);
+    return { idx: m.idx, m: 1, wid: w.wid, ref: w.ref };
+  }
+  const sigR = mode === "65" ? 5 : 1;
+  const w = pickBestSigWeapon(m.ch, wepMap, sigR);
+  const mLv = mode === "01" ? 0 : mode === "11" ? 1 : mode === "21" ? 2 : 6;
+  return { idx: m.idx, m: mLv, wid: w.wid, ref: w.ref };
+}
+
+function fmtMateModeShort(mode: MateTierMode): string {
+  if (mode === "f2p") return "0+0";
+  return `${mode[0]}+${mode[1]}`;
+}
+
+/**
+ * Builds teammate columns in strictly canonical CID order with symmetric upgrade pairs,
+ * ensuring 100% Slot 1 <-> Slot 2 invariance across both the 2D grid and Pareto goldPath!
+ */
 function buildTeammateCols(
   slots: Array<SlotConfig | null>,
   carrySlotIdx: number,
   charMap: Record<string, AgentDef>,
   wepMap: Record<string, WEngineDef>
-): MatrixAxisPreset[] {
+): { cols: MatrixAxisPreset[]; extraParetoPresets: MatrixAxisPreset[] } {
   const mates: Array<{ idx: number; ch: AgentDef; isLimS: boolean; isS: boolean }> = [];
   slots.forEach((s, idx) => {
     if (idx === carrySlotIdx || !s?.cid || !charMap[s.cid]) return;
@@ -186,45 +219,40 @@ function buildTeammateCols(
   });
 
   if (mates.length === 0) {
-    return [
-      {
-        id: "m_solo",
-        label: "单人裸测",
-        shortLabel: "单人",
-        subLabel: "无队友",
-        patches: []
-      }
-    ];
+    return {
+      cols: [
+        {
+          id: "m_solo",
+          label: "单人裸测",
+          shortLabel: "单人",
+          subLabel: "无队友",
+          patches: []
+        }
+      ],
+      extraParetoPresets: []
+    };
   }
 
-  const sMates = mates.filter((m) => m.isS);
-  const makePatch = (m: { idx: number; ch: AgentDef }, mode: "f2p" | "01" | "11" | "21" | "61" | "65"): SlotInvestmentPatch => {
-    if (m.ch.r === "A") {
-      const w = pickBestF2PWeapon(m.ch, wepMap);
-      return { idx: m.idx, m: 6, wid: w.wid, ref: w.ref };
-    }
-    if (mode === "f2p") {
-      const w = pickBestF2PWeapon(m.ch, wepMap);
-      return { idx: m.idx, m: 0, wid: w.wid, ref: w.ref };
-    }
-    const sigR = mode === "65" ? 5 : 1;
-    const w = pickBestSigWeapon(m.ch, wepMap, sigR);
-    const mLv = mode === "01" ? 0 : mode === "11" ? 1 : mode === "21" ? 2 : 6;
-    return { idx: m.idx, m: mLv, wid: w.wid, ref: w.ref };
-  };
+  // Canonicalize teammate ordering by CID so Slot 1 <-> Slot 2 produces identical columns & Pareto frontier
+  const sMates = mates
+    .filter((m) => m.isS)
+    .sort((a, b) => a.ch.id.localeCompare(b.ch.id));
 
   const rawCols: MatrixAxisPreset[] = [];
+  const extraParetoPresets: MatrixAxisPreset[] = [];
+
   if (sMates.length === 0) {
+    const sortedMates = [...mates].sort((a, b) => a.ch.id.localeCompare(b.ch.id));
     rawCols.push({
       id: "m_a_all",
       label: "A级队友满影满精",
       shortLabel: "A级满配",
-      subLabel: mates.map((x) => `${x.ch.n}M6`).join(" + "),
-      patches: mates.map((m) => makePatch(m, "f2p"))
+      subLabel: sortedMates.map((x) => `${x.ch.n}M6`).join(" + "),
+      patches: sortedMates.map((m) => makeMatePatch(m, "f2p", wepMap))
     });
   } else if (sMates.length === 1) {
     const sm = sMates[0];
-    const specs: Array<{ id: string; mode: "f2p" | "01" | "11" | "21" | "61" | "65"; short: string; label: string }> = [
+    const specs: Array<{ id: string; mode: MateTierMode; short: string; label: string }> = [
       { id: "m1_00", mode: "f2p", short: `${sm.ch.n}0+0`, label: `队友全0+0` },
       { id: "m1_01", mode: "01", short: `${sm.ch.n}0+1`, label: `${sm.ch.n} 0+1` },
       { id: "m1_11", mode: "11", short: `${sm.ch.n}1+1`, label: `${sm.ch.n} 1+1` },
@@ -237,48 +265,110 @@ function buildTeammateCols(
         id: sp.id,
         label: sp.label,
         shortLabel: sp.short,
-        subLabel: mates.map((x) => (x.idx === sm.idx ? sp.short : `${x.ch.n}当前`)).join(" · "),
-        patches: [makePatch(sm, sp.mode)]
+        subLabel: mates
+          .slice()
+          .sort((a, b) => a.ch.id.localeCompare(b.ch.id))
+          .map((x) => (x.idx === sm.idx ? sp.short : `${x.ch.n}当前`))
+          .join(" · "),
+        patches: [makeMatePatch(sm, sp.mode, wepMap)]
+      });
+    }
+    if (sm.isLimS) {
+      extraParetoPresets.push({
+        id: "m1_10_dp",
+        label: `${sm.ch.n} 1+0 (优先1影)`,
+        shortLabel: `${sm.ch.n}1+0`,
+        subLabel: `${sm.ch.n}1+0`,
+        patches: [makeMatePatch(sm, "10", wepMap)]
       });
     }
   } else {
-    // 2 S-rank teammates
-    const [m1, m2] = sMates;
+    // 2 S-rank teammates (canonical [mA, mB] sorted by CID) -> FULL SYMMETRIC PAIRS!
+    const [mA, mB] = sMates;
     const combos: Array<{
       id: string;
       short: string;
       label: string;
-      p1: "f2p" | "01" | "11" | "21" | "61" | "65";
-      p2: "f2p" | "01" | "11" | "21" | "61" | "65";
+      pA: MateTierMode;
+      pB: MateTierMode;
     }> = [
-      { id: "m2_00_00", short: "双0+0", label: "队友全0+0", p1: "f2p", p2: "f2p" },
-      { id: "m2_01_00", short: `${m1.ch.n}0+1`, label: `${m1.ch.n}0+1 / ${m2.ch.n}0+0`, p1: "01", p2: "f2p" },
-      { id: "m2_01_01", short: "双0+1", label: "队友双0+1", p1: "01", p2: "01" },
-      { id: "m2_11_01", short: "1+1/0+1", label: `${m1.ch.n}1+1 / ${m2.ch.n}0+1`, p1: "11", p2: "01" },
-      { id: "m2_11_11", short: "双1+1", label: "队友双1+1", p1: "11", p2: "11" },
-      { id: "m2_21_11", short: "2+1/1+1", label: `${m1.ch.n}2+1 / ${m2.ch.n}1+1`, p1: "21", p2: "11" },
-      { id: "m2_21_21", short: "双2+1", label: "队友双2+1", p1: "21", p2: "21" },
-      { id: "m2_65_65", short: "双6+5", label: "队友顶配6+5", p1: "65", p2: "65" }
+      { id: "m2_00_00", short: "双0+0", label: "队友全0+0", pA: "f2p", pB: "f2p" },
+      { id: "m2_01_00", short: `${mA.ch.n}0+1`, label: `${mA.ch.n}0+1 / ${mB.ch.n}0+0`, pA: "01", pB: "f2p" },
+      { id: "m2_00_01", short: `${mB.ch.n}0+1`, label: `${mA.ch.n}0+0 / ${mB.ch.n}0+1`, pA: "f2p", pB: "01" },
+      { id: "m2_01_01", short: "双0+1", label: "队友双0+1", pA: "01", pB: "01" },
+      { id: "m2_11_01", short: `${mA.ch.n}1+1`, label: `${mA.ch.n}1+1 / ${mB.ch.n}0+1`, pA: "11", pB: "01" },
+      { id: "m2_01_11", short: `${mB.ch.n}1+1`, label: `${mA.ch.n}0+1 / ${mB.ch.n}1+1`, pA: "01", pB: "11" },
+      { id: "m2_11_11", short: "双1+1", label: "队友双1+1", pA: "11", pB: "11" },
+      { id: "m2_21_11", short: `${mA.ch.n}2+1`, label: `${mA.ch.n}2+1 / ${mB.ch.n}1+1`, pA: "21", pB: "11" },
+      { id: "m2_11_21", short: `${mB.ch.n}2+1`, label: `${mA.ch.n}1+1 / ${mB.ch.n}2+1`, pA: "11", pB: "21" },
+      { id: "m2_21_21", short: "双2+1", label: "队友双2+1", pA: "21", pB: "21" },
+      { id: "m2_65_65", short: "双6+5", label: "队友顶配6+5", pA: "65", pB: "65" }
     ];
     for (const c of combos) {
       rawCols.push({
         id: c.id,
         label: c.label,
         shortLabel: c.short,
-        subLabel: `${m1.ch.n}${c.p1 === "f2p" ? "0+0" : c.p1[0] + "+" + c.p1[1]} · ${m2.ch.n}${c.p2 === "f2p" ? "0+0" : c.p2[0] + "+" + c.p2[1]}`,
-        patches: [makePatch(m1, c.p1), makePatch(m2, c.p2)]
+        subLabel: `${mA.ch.n}${fmtMateModeShort(c.pA)} · ${mB.ch.n}${fmtMateModeShort(c.pB)}`,
+        patches: [makeMatePatch(mA, c.pA, wepMap), makeMatePatch(mB, c.pB, wepMap)]
+      });
+    }
+
+    // Symmetric M1+0 (1-mindscape before sig) Pareto DP states (captures Astra M1 / Dialyn M1 / Lighter M1 / Lucia M1!)
+    const m1Combos: Array<{ id: string; short: string; label: string; pA: MateTierMode; pB: MateTierMode }> = [];
+    if (mA.isLimS) {
+      m1Combos.push(
+        { id: "m2_10_00_dp", short: `${mA.ch.n}1+0`, label: `${mA.ch.n}1+0 / ${mB.ch.n}0+0`, pA: "10", pB: "f2p" },
+        { id: "m2_10_01_dp", short: `${mA.ch.n}1+0/${mB.ch.n}0+1`, label: `${mA.ch.n}1+0 / ${mB.ch.n}0+1`, pA: "10", pB: "01" }
+      );
+    }
+    if (mB.isLimS) {
+      m1Combos.push(
+        { id: "m2_00_10_dp", short: `${mB.ch.n}1+0`, label: `${mA.ch.n}0+0 / ${mB.ch.n}1+0`, pA: "f2p", pB: "10" },
+        { id: "m2_01_10_dp", short: `${mA.ch.n}0+1/${mB.ch.n}1+0`, label: `${mA.ch.n}0+1 / ${mB.ch.n}1+0`, pA: "01", pB: "10" }
+      );
+    }
+    if (mA.isLimS && mB.isLimS) {
+      m1Combos.push({
+        id: "m2_10_10_dp",
+        short: "双1+0",
+        label: `${mA.ch.n}1+0 / ${mB.ch.n}1+0`,
+        pA: "10",
+        pB: "10"
+      });
+    }
+    for (const c of m1Combos) {
+      extraParetoPresets.push({
+        id: c.id,
+        label: c.label,
+        shortLabel: c.short,
+        subLabel: `${mA.ch.n}${fmtMateModeShort(c.pA)} · ${mB.ch.n}${fmtMateModeShort(c.pB)}`,
+        patches: [makeMatePatch(mA, c.pA, wepMap), makeMatePatch(mB, c.pB, wepMap)]
       });
     }
   }
 
-  // Deduplicate by exact patch signature
-  const seen = new Set<string>();
-  return rawCols.filter((c) => {
-    const key = c.patches.map((p) => `${p.idx}:${p.m}:${p.wid}:${p.ref}`).join("|");
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  // Deduplicate by canonical CID patch signature (slot-order-invariant!)
+  const dedup = (arr: MatrixAxisPreset[]) => {
+    const seen = new Set<string>();
+    return arr.filter((c) => {
+      const key = c.patches
+        .map((p) => {
+          const cid = slots[p.idx]?.cid || String(p.idx);
+          return `${cid}:${p.m}:${p.wid}:${p.ref}`;
+        })
+        .sort()
+        .join("|");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+
+  return {
+    cols: dedup(rawCols),
+    extraParetoPresets: dedup(extraParetoPresets)
+  };
 }
 
 function patchesMatchSlots(
@@ -301,6 +391,13 @@ function patchesMatchSlots(
   return true;
 }
 
+interface SimEvalRecord {
+  totalGold: number;
+  teamDps: number;
+  teamActualDps: number;
+  teamDpr: number;
+}
+
 export function computeGoldMatrix(
   slots: Array<SlotConfig | null>,
   env: EnvConfig,
@@ -314,104 +411,202 @@ export function computeGoldMatrix(
   const carrySlot = slots[carryIdx]!;
   const carryCh = charMap[carrySlot.cid];
   const rows = buildCarryRows(carryIdx, carryCh, wepMap);
-  const cols = buildTeammateCols(slots, carryIdx, charMap, wepMap);
+  const { cols, extraParetoPresets } = buildTeammateCols(slots, carryIdx, charMap, wepMap);
 
-  const curSim = simulateTeamV2(slots, env, charMap, wepMap, { fastMode: true, skipSoloBaseline: true });
-  const currentGold = calcLimitedGold(slots, charMap, wepMap);
+  // Use calibrated fastMode (paired with exact compiled substat kernel & fastMode sensitivity fix) + shallow copies
+  const simOpts = { fastMode: true, skipSoloBaseline: true };
+  const curSim = simulateTeamV2(slots, env, charMap, wepMap, simOpts);
+  const currentGold = analyzeTeamGoldCost(slots, charMap, wepMap).totalGold;
   const currentDps = curSim.teamDps || 1;
+
+  // Canonical investment-signature cache (eliminates redundant sims across grid + DP Pareto search)
+  const simCache = new Map<string, SimEvalRecord>();
+  const curSigKey = slots
+    .filter((s): s is SlotConfig => Boolean(s?.cid))
+    .map((s) => `${s.cid}:${s.m}:${s.wid}:${s.ref}`)
+    .sort()
+    .join("|");
+  simCache.set(curSigKey, {
+    totalGold: currentGold,
+    teamDps: curSim.teamDps || 0,
+    teamActualDps: curSim.teamActualDps || 0,
+    teamDpr: curSim.teamDpr || 0
+  });
+
+  const evalPatches = (combinedPatches: SlotInvestmentPatch[]): { evalRec: SimEvalRecord; summaryText: string } => {
+    const patchByIdx = new Map<number, SlotInvestmentPatch>();
+    for (const p of combinedPatches) patchByIdx.set(p.idx, p);
+
+    // Fast shallow copy ONLY of patched slots (17x faster than deepClone!)
+    const testSlots = slots.map((s, idx) => {
+      if (!s) return null;
+      const p = patchByIdx.get(idx);
+      return p ? { ...s, m: p.m, wid: p.wid, ref: p.ref } : s;
+    });
+
+    const sigKey = testSlots
+      .filter((s): s is SlotConfig => Boolean(s?.cid))
+      .map((s) => `${s.cid}:${s.m}:${s.wid}:${s.ref}`)
+      .sort()
+      .join("|");
+
+    let evalRec = simCache.get(sigKey);
+    if (!evalRec) {
+      const res = simulateTeamV2(testSlots, env, charMap, wepMap, simOpts);
+      const totalGold = analyzeTeamGoldCost(testSlots, charMap, wepMap).totalGold;
+      evalRec = {
+        totalGold,
+        teamDps: res.teamDps || 0,
+        teamActualDps: res.teamActualDps || 0,
+        teamDpr: res.teamDpr || 0
+      };
+      simCache.set(sigKey, evalRec);
+    }
+
+    // Slot-order-invariant summary text (Carry first, teammates sorted by CID)
+    const summaryParts = [...combinedPatches]
+      .sort((a, b) => {
+        const aIsCarry = a.idx === carryIdx ? 0 : 1;
+        const bIsCarry = b.idx === carryIdx ? 0 : 1;
+        if (aIsCarry !== bIsCarry) return aIsCarry - bIsCarry;
+        const ca = testSlots[a.idx]?.cid || "";
+        const cb = testSlots[b.idx]?.cid || "";
+        return ca.localeCompare(cb);
+      })
+      .map((p) => {
+        const ch = charMap[testSlots[p.idx]!.cid];
+        const w = wepMap[p.wid];
+        const wShort = w?.id === ch.sig && w.r === "S" ? `+${p.ref}` : w?.r === "S" ? `+S${p.ref}` : "+0";
+        return `${ch.n} ${p.m}${wShort}`;
+      });
+
+    return { evalRec, summaryText: summaryParts.join(" · ") };
+  };
 
   const grid: GoldMatrixCell[][] = [];
   let minDps = Infinity;
   let maxDps = 0;
 
+  interface ParetoCandidate {
+    totalGold: number;
+    rowLabel: string;
+    colLabel: string;
+    teamDps: number;
+    isCurrent: boolean;
+    patches: SlotInvestmentPatch[];
+    cellRef: GoldMatrixCell | null;
+    canonKey: string;
+  }
+
+  const paretoPool: ParetoCandidate[] = [];
+
   for (let r = 0; r < rows.length; r++) {
     const rowCells: GoldMatrixCell[] = [];
     for (let c = 0; c < cols.length; c++) {
       const combinedPatches = [...rows[r].patches, ...cols[c].patches];
-      const testSlots = slots.map((s) => (s ? deepClone(s) : null));
-      for (const p of combinedPatches) {
-        if (testSlots[p.idx]) {
-          testSlots[p.idx]!.m = p.m;
-          testSlots[p.idx]!.wid = p.wid;
-          testSlots[p.idx]!.ref = p.ref;
-        }
-      }
-      const res = simulateTeamV2(testSlots, env, charMap, wepMap, { fastMode: true, skipSoloBaseline: true });
-      const totalGold = calcLimitedGold(testSlots, charMap, wepMap);
-      const dps = res.teamDps || 0;
+      const { evalRec, summaryText } = evalPatches(combinedPatches);
+      const dps = evalRec.teamDps;
       if (dps < minDps) minDps = dps;
       if (dps > maxDps) maxDps = dps;
 
-      const summaryParts = combinedPatches
-        .sort((a, b) => a.idx - b.idx)
-        .map((p) => {
-          const ch = charMap[testSlots[p.idx]!.cid];
-          const w = wepMap[p.wid];
-          const wShort = w?.id === ch.sig && w.r === "S" ? `+${p.ref}` : w?.r === "S" ? `+S${p.ref}` : "+0";
-          return `${ch.n} ${p.m}${wShort}`;
-        });
-
-      rowCells.push({
+      const isCur = patchesMatchSlots(combinedPatches, slots, wepMap);
+      const cell: GoldMatrixCell = {
         rowIdx: r,
         colIdx: c,
-        totalGold,
+        totalGold: evalRec.totalGold,
         teamDps: dps,
-        teamActualDps: res.teamActualDps || 0,
-        teamDpr: res.teamDpr || 0,
+        teamActualDps: evalRec.teamActualDps,
+        teamDpr: evalRec.teamDpr,
         gainVsBase: 0,
         heatRatio: 0,
-        isCurrent: patchesMatchSlots(combinedPatches, slots, wepMap),
+        isCurrent: isCur,
         isPareto: false,
         patches: combinedPatches,
-        summaryText: summaryParts.join(" · ")
+        summaryText
+      };
+      rowCells.push(cell);
+      paretoPool.push({
+        totalGold: evalRec.totalGold,
+        rowLabel: rows[r].shortLabel,
+        colLabel: cols[c].shortLabel,
+        teamDps: dps,
+        isCurrent: isCur,
+        patches: combinedPatches,
+        cellRef: cell,
+        canonKey: `${rows[r].id}|${cols[c].id}`
       });
     }
     grid.push(rowCells);
   }
 
+  // Symmetric DP Pareto enrichment: evaluate M1+0 teammate states on low/mid carry tiers (0+0, 0+1, 1+1)
+  if (extraParetoPresets.length > 0) {
+    const dpRowLimit = Math.min(rows.length, 3);
+    for (let r = 0; r < dpRowLimit; r++) {
+      for (const extra of extraParetoPresets) {
+        if (r >= 2 && extra.id !== "m2_10_00_dp" && extra.id !== "m2_00_10_dp" && extra.id !== "m1_10_dp") continue;
+        const combinedPatches = [...rows[r].patches, ...extra.patches];
+        const { evalRec } = evalPatches(combinedPatches);
+        paretoPool.push({
+          totalGold: evalRec.totalGold,
+          rowLabel: rows[r].shortLabel,
+          colLabel: extra.shortLabel,
+          teamDps: evalRec.teamDps,
+          isCurrent: patchesMatchSlots(combinedPatches, slots, wepMap),
+          patches: combinedPatches,
+          cellRef: null,
+          canonKey: `${rows[r].id}|${extra.id}`
+        });
+      }
+    }
+  }
+
   const baseDps = Math.max(1, grid[0]?.[0]?.teamDps || minDps || 1);
   const span = Math.max(1, maxDps - minDps);
-  const allCells: GoldMatrixCell[] = [];
 
   for (const row of grid) {
     for (const cell of row) {
       cell.gainVsBase = cell.teamDps / baseDps - 1;
       cell.heatRatio = Math.max(0, Math.min(1, (cell.teamDps - minDps) / span));
-      allCells.push(cell);
     }
   }
 
-  // Mark Pareto-optimal gold frontier (strictly highest DPS for each strictly increasing gold tier)
-  const bestByGold = new Map<number, GoldMatrixCell>();
-  for (const cell of allCells) {
-    const prev = bestByGold.get(cell.totalGold);
-    if (!prev || cell.teamDps > prev.teamDps) {
-      bestByGold.set(cell.totalGold, cell);
+  // Optimal 1->N Pareto Gold Frontier (strictly highest DPS per gold tier, deterministic tie-break by canonKey)
+  const bestByGold = new Map<number, ParetoCandidate>();
+  for (const cand of paretoPool) {
+    const prev = bestByGold.get(cand.totalGold);
+    if (
+      !prev ||
+      cand.teamDps > prev.teamDps + 1e-6 ||
+      (Math.abs(cand.teamDps - prev.teamDps) <= 1e-6 && cand.canonKey < prev.canonKey)
+    ) {
+      bestByGold.set(cand.totalGold, cand);
     }
   }
+
   const sortedGoldKeys = [...bestByGold.keys()].sort((a, b) => a - b);
   const goldPath: GoldPathNode[] = [];
   let runningBestDps = 0;
   let prevNode: GoldPathNode | null = null;
 
   for (const g of sortedGoldKeys) {
-    const cell = bestByGold.get(g)!;
-    if (cell.teamDps <= runningBestDps * 1.001) continue; // Dominated by cheaper config
-    runningBestDps = cell.teamDps;
-    cell.isPareto = true;
+    const best = bestByGold.get(g)!;
+    if (best.teamDps <= runningBestDps * 1.001) continue; // Dominated by cheaper config
+    runningBestDps = best.teamDps;
+    if (best.cellRef) best.cellRef.isPareto = true;
 
-    const gainVsPrev = prevNode ? cell.teamDps / Math.max(1, prevNode.teamDps) - 1 : 0;
-    const goldDiff = prevNode ? Math.max(1, cell.totalGold - prevNode.totalGold) : 1;
+    const gainVsPrev = prevNode ? best.teamDps / Math.max(1, prevNode.teamDps) - 1 : 0;
+    const goldDiff = prevNode ? Math.max(1, best.totalGold - prevNode.totalGold) : 1;
     const node: GoldPathNode = {
-      totalGold: cell.totalGold,
-      rowLabel: rows[cell.rowIdx].shortLabel,
-      colLabel: cols[cell.colIdx].shortLabel,
-      teamDps: cell.teamDps,
-      gainVsBase: cell.gainVsBase,
+      totalGold: best.totalGold,
+      rowLabel: best.rowLabel,
+      colLabel: best.colLabel,
+      teamDps: best.teamDps,
+      gainVsBase: best.teamDps / baseDps - 1,
       gainVsPrev,
       marginalPerGold: prevNode ? gainVsPrev / goldDiff : 0,
-      isCurrent: cell.isCurrent,
-      patches: cell.patches
+      isCurrent: best.isCurrent,
+      patches: best.patches
     };
     goldPath.push(node);
     prevNode = node;

@@ -113,31 +113,26 @@ export const CHART_COLORS = [
   "var(--chart-6)"
 ];
 
+// Exact official ZZZ Lv.1..60 Defense Level Factor table (K(Lv); Lv.1=50, Lv.55=689, Lv.60=794)
+export const DEF_LEVEL_FACTOR_TABLE: readonly number[] = [
+  50, 54, 58, 62, 66, 71, 76, 82, 88, 94,
+  100, 107, 114, 121, 129, 137, 145, 153, 162, 172,
+  181, 191, 201, 211, 222, 233, 245, 256, 268, 281,
+  293, 306, 319, 333, 347, 361, 375, 390, 405, 421,
+  436, 452, 469, 485, 502, 519, 537, 555, 573, 592,
+  610, 629, 649, 669, 689, 709, 730, 751, 772, 794
+];
+
 export function calcDefLevelFactor(agentLv = 60): number {
   const lv = Math.max(1, Math.min(60, Math.round(Number(agentLv) || 60)));
-  if (lv === 60) return 794.0;
-  const anchors: Array<[number, number]> = [
-    [1, 50],
-    [10, 94],
-    [20, 172],
-    [30, 281],
-    [40, 421],
-    [50, 592],
-    [55, 687],
-    [60, 794]
-  ];
-  for (let i = 0; i < anchors.length - 1; i++) {
-    const [l0, v0] = anchors[i];
-    const [l1, v1] = anchors[i + 1];
-    if (lv >= l0 && lv <= l1) return v0 + (v1 - v0) * ((lv - l0) / (l1 - l0));
-  }
-  return 794.0;
+  return DEF_LEVEL_FACTOR_TABLE[lv - 1] ?? 794.0;
 }
 
 export function calcAnomLevelMult(agentLv = 60): number {
-  const lv = Math.max(1, Math.min(60, Number(agentLv) || 60));
+  const lv = Math.max(1, Math.min(60, Math.round(Number(agentLv) || 60)));
   if (lv >= 60) return 1.0;
-  return 0.18 + 0.82 * Math.pow(lv / 60.0, 1.65);
+  // Official ZZZ Anomaly Level Multiplier = 1 + (Lv - 1) / 59 (Lv.1=1.0, Lv.60=2.0), normalized to Lv.60 = 1.0
+  return (1.0 + (lv - 1) / 59.0) / 2.0;
 }
 
 export function calcBaseStatLvMult(agentLv = 60): number {

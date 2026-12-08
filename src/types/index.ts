@@ -195,6 +195,12 @@ export interface BossRoomMods {
   opsScoreCapNoAnom?: number;
   /** Short badge summary displayed on boss cards / environment bar */
   mechanicSummary?: string;
+  /** Optional authentic Miasma Shield DEF bonus (e.g. 0.80 = +80% enemy DEF, additive with DEF shred, bypassed by Rupture) */
+  miasmaDefBonus?: number;
+  /** Optional authentic Miasma Shield DMG Taken reduction (e.g. 0.25 or 0.60 Thracian, applies to ALL classes incl. Rupture) */
+  miasmaDmgRed?: number;
+  /** Optional fraction of combat spent under Miasma Shield (0..1) */
+  miasmaUptime?: number;
 }
 
 export interface StageBuffDef {
@@ -310,6 +316,12 @@ export interface EnvConfig {
   anomThresholdScale: number;
   disorderSec: number;
   miasmaFactor: number;
+  /** Optional explicit Miasma Shield DEF bonus (+0.80 default when Miasma active) */
+  miasmaDefBonus?: number;
+  /** Optional explicit Miasma Shield DMG Taken reduction (0.25 default / 0.60 Thracian) */
+  miasmaDmgRed?: number;
+  /** Optional explicit Miasma Shield uptime fraction (0..1) */
+  miasmaUptime?: number;
   rollBudget: number;
   stunPhysicsMode: string;
   highAggro: boolean;
@@ -319,6 +331,149 @@ export interface EnvConfig {
   timelineBlocks?: TimelineBlock[];
   bossRoomMods?: BossRoomMods | null;
   [key: string]: any;
+}
+
+/* ---------------- Core Formula & Engine Contract Types ---------------- */
+
+export interface MiasmaParams {
+  /** Fraction of fight with Miasma Shield active (0..1) */
+  uptime: number;
+  /** Additive enemy DEF bonus while Miasma active (e.g. 0.80 = +80% DEF, bypassed by Rupture) */
+  defBonus: number;
+  /** DMG Taken reduction while Miasma active (e.g. 0.25 or 0.60, applies to ALL classes incl. Rupture) */
+  dmgRed: number;
+}
+
+export interface DmgZoneBreakdown {
+  /** Universal elemental / all-DMG% bonus (shared across Direct, Anomaly, Disorder, Abloom, Sheer, Sharp) */
+  universalDmgBonus: number;
+  /** Skill-category specific DMG% weighted by direct shares (Basic/Dash/EX/Chain/Ult/Aftershock) */
+  skillCatDmgBonus: number;
+  /** Separate multiplicative Attribute Anomaly DMG% zone (does NOT apply to Disorder) */
+  anomDmgZone: number;
+  /** Separate multiplicative Disorder DMG% zone (does NOT inherit generic anomDmgZone) */
+  disorderDmgZone: number;
+  /** Separate multiplicative Abloom ratio/DMG% modifier zone */
+  abloomDmgZone: number;
+  /** Separate multiplicative Sheer DMG% zone (Rupture) */
+  sheerDmgZone: number;
+  /** Separate multiplicative Sharp DMG% zone (Armorer) */
+  sharpDmgZone: number;
+  /** Independent Direct DMG% multiplier (e.g. Wind Tempest / Contamination +10% + Roxy AA +8%) */
+  directDmgMult: number;
+  /** DMG Taken zone multiplier (e.g. Miasma Shield 1 - uptime * dmgRed, applies to ALL classes incl. Rupture) */
+  dmgTakenMult: number;
+}
+
+/**
+ * Converged in-combat stats per squad member passed from simulator.ts into anomalyEngine.ts
+ * so Virtual Agent snapshot blending and buildup rates reflect true combat conversions & team buffs.
+ */
+export interface ConvergedMemberCombatStats {
+  cid: string;
+  combatAtk: number;
+  combatAp: number;
+  combatAm: number;
+  combatCr: number;
+  combatCd: number;
+  /** Total additive Anomaly Buildup Rate% (excl. Buildup RES zone) */
+  buildupRate: number;
+  /** Total Anomaly Buildup RES Shred (e.g. Freedom Blues 0.20, Grace M2 0.085, Aria M1 0.10) */
+  buildupResShred: number;
+  /** Universal Elemental/All DMG% bonus (for Virtual Agent snapshot blending) */
+  dmgBonus: number;
+  /** Separate multiplicative Anomaly DMG% zone */
+  anomDmgZone: number;
+  /** Separate multiplicative Disorder DMG% zone */
+  disorderDmgZone: number;
+  /** Total in-combat PEN Ratio (0..1) */
+  penRatio: number;
+  /** Total Flat PEN */
+  penFlat: number;
+  /** Total enemy DEF Shred / Ignore */
+  defShred: number;
+  /** Total Elemental RES Ignore / Shred */
+  resIgn: number;
+  /** Agent level (1..60) for Virtual Agent blended level & Anomaly level multiplier */
+  agentLv: number;
+  /** Enemy elemental resistance for this agent's element (-1..1) */
+  enemyElemRes: number;
+  /** Effective Stun DMG multiplier */
+  stunMult: number;
+  /** Stun damage share (0..1) */
+  sShare: number;
+  /** Whether Jane's Gnawed Assault CRIT is active on the squad */
+  hasJaneGnawed?: boolean;
+  /** Jane's M2 / Pot Assault CD override if applicable */
+  janePotOn?: boolean;
+  /** Initial out-of-combat AM (for Aria Abloom AM/10 scaling, Phoenix initial AM, etc.) */
+  initAm?: number;
+  /** Total realized single-proc Anomaly power proxy (for Lumiflux Voidflare storage) */
+  anomEffectStrength?: number;
+}
+
+export interface VirtualAgentSnapshot {
+  bar: string;
+  totalBuildup: number;
+  blendedAtk: number;
+  blendedAp: number;
+  blendedDmgBonus: number;
+  blendedPenRatio: number;
+  blendedPenFlat: number;
+  blendedLv: number;
+  /** Blended effective Anomaly damage power (ATK * (AP/100) * anomLvMult * (1+DMG%) * defM) without live enemy CRIT debuffs */
+  blendedBasePower: number;
+  /** Kept for backwards compatibility (same as blendedBasePower when JaneCrit is applied live) */
+  blendedFullPower: number;
+  blendedJaneCrit: number;
+  hasJaneCrit: boolean;
+  hasAnomAgent: boolean;
+  leadCid: string;
+  leadName: string;
+}
+
+export type SubstatRollVector = Record<string, number>;
+
+export interface DiscMainSpec {
+  d4: string;
+  d5: string;
+  d6: string;
+}
+
+/**
+ * First-order marginal damage derivatives (∂(weightedDmg)/∂buff) of teammates with respect to
+ * each buff stat, enabling exact support/stunner build optimization instead of hardcoded heuristics.
+ */
+export interface TeammateSensitivities {
+  dAtkFlat: number;
+  dAtkPct: number;
+  dHpPct: number;
+  dDefFlat: number;
+  dDefPct: number;
+  dSheer: number;
+  dDmg: number;
+  dCr: number;
+  dCd: number;
+  dLacDmg: number;
+  dPen: number;
+  dDefShred: number;
+  dResShred: number;
+  dAp: number;
+  dAnomDmg: number;
+  dDisorderDmg: number;
+  dBuildup: number;
+  dStunMult: number;
+  dSharpMult: number;
+  dRefringe: number;
+  dDazePower: number;
+}
+
+export interface SubstatOptResult {
+  sub: SubstatRollVector;
+  score: number;
+  rawDmg: number;
+  utilDelta: number;
+  evalCount: number;
 }
 
 /* ---------------- Enka.Network ZZZ Showcase Types ---------------- */

@@ -1,17 +1,22 @@
 // --- MODULE: swap_and_timeline.js ---
 // ============================================================================
-// ZZZ v3.3 Authentic 8-Dimension Swap-Cancel ("合轴") Physics Engine
-// & Discrete-Time (dt = 0.05s) Multi-Track Action Timeline State Machine
+// ZZZ v3.4 Authentic 8-Dimension Swap-Cancel ("合轴") Physics Engine
+// & 2-Cycle Periodic Event-Driven Sweep-Line Action Timeline State Machine
 // ============================================================================
 
 import {
   ANOMALY_BAR_SPECS,
   DISORDER_ICD_SEC,
   type AnomalyBarCode,
+  type AnomalyParentElem,
+  calcAnomalyTaxThresholdMult,
   calcAuthenticDisorderMv,
+  calcAuthenticVortexMv,
   computeBarDurationExtMap,
-  resolveAgentAnomalyBar
+  resolveAgentAnomalyBar,
+  resolveBarParentElem
 } from "./anomalyEngine";
+import { calcBuildupResMult, calcDazeResMult } from "./formulas";
 import {
   REF_HUGO_TOTALIZE_MV_PCT,
   REF_HUGO_TOTALIZE_REM_SEC,
@@ -19,6 +24,23 @@ import {
   calcHugoTotalizeMvPct,
   calcPolarityDisorderFromBase
 } from "./settlements";
+
+/** Official ZZZ companion Decibel share: 52.5% for Corin/Billy/Burnice/Harumasa/ZhuYuan, 50% for all others */
+const DECIBEL_COMPANION_525_CIDS = new Set(["1061", "1081", "1171", "1201", "1241"]);
+export function getCompanionDecibelShare(actorCid: string): number {
+  return DECIBEL_COMPANION_525_CIDS.has(actorCid) ? 0.525 : 0.50;
+}
+
+export interface SwapDazePhysicsOpts {
+  /** Mean Stunner Daze Power factor (~1.0 baseline) from Pass-1/converged sheets */
+  stunnerAvgDp?: number;
+  /** Extra non-Stunner Daze% bonus (excl. Bangboo & Flinch) */
+  nonStunDazeBonus?: number;
+  /** Actual Physical Flinch uptime from anomalyEngine (0..1) */
+  flinchUptime?: number;
+  /** Additional team-wide Daze% buffs from weapons/skills (excl. Bangboo & Flinch) */
+  extraTeamDazeBuff?: number;
+}
 
 export const SWAP_PRESETS: any = {
   casual: {
@@ -172,18 +194,23 @@ export function computeAstralStacksFromQA(totalQA: number, cycleSec = 20.0): num
 }
 
 /**
- * Evaluates all 8 ZZZ Swap-Cancel dimensions and computes cycle physics:
- * - Separates Boss Stun Interval (which governs realStunShare) from Continuous Rotation Cycle (`cycleSec`)
- *   for 0-Stunner teams so Anomaly / Wheelchair / Veil squads are not double-penalized by fake stun-wait idle time.
- * - Supports Hugo (1291) M0~M1 Totalize early-stun settlement & 25% Daze refund rapid cycle.
- * - Couples seamlessly with the `dt = 0.05s` Timeline State Machine when `timelineOverride` is provided.
+ * Evaluates all 8 ZZZ Swap-Cancel dimensions and computes single-source cycle physics:
+ * - Incorporates Stunner Daze Power, Elemental RES (`calcDazeResMult`), Bangboo Daze, Flinch,
+ *   and Parry Daze ONCE (zero double-counting with `simulator.ts`).
+ * - Separates Boss Stun Interval (governing `realStunShare`) from Continuous Rotation Cycle (`cycleSec`)
+ *   for 0-Stunner teams.
+ * - Caps Hugo (1291) `effectiveBossInStunSec <= rawBossStunDur` reconciled with `hugoTotalizeRemSec`.
+ * - Computes Astral Voice stacks against the real compressed `cycleSec` (not hardcoded 20.0s).
+ * - Couples cleanly with the 2-cycle periodic Event-Driven Timeline State Machine without
+ *   double-counting abstract slider `slotActionMult` on top of `mvVolumeByCid`.
  */
 export function evalSwapCancelEngine(
   activeMembers: any[],
   swapCfgInput: any,
   env: any = {},
   bangboo: any = null,
-  timelineOverride: any = null
+  timelineOverride: any = null,
+  dazeOpts: SwapDazePhysicsOpts | null = null
 ) {
   const n = activeMembers.length;
   const sc = swapCfgInput || makeDefaultSwapConfig(env.swapMode || "standard");
@@ -198,6 +225,7 @@ export function evalSwapCancelEngine(
       chainCountCarry: 0, chainShareMult: [1], ultShareMult: [1],
       parryCount: 0, assistEarned: 0, assistSpent: 0, assistNet: 0,
       seqCycleSec: 20.0, outStunSec: 10.0, inStunSec: 10.0, bossStunIntervalSec: 20.0,
+      rawBossStunDur: 12.0, effectiveBossInStunSec: 12.0,
       savedOverlapSec: 0, cycleSec: 20.0,
       cycleSpeedup: 1.0, exposedSec: 0, interruptPenalty: 1.0, channelTruncLoss: [0],
       disorderBonusSec: 0, disorderIcdWarning: false, ultsPerCycle: [1],
@@ -214,6 +242,7 @@ export function evalSwapCancelEngine(
     const p0 = profiles[0];
     const cancelBonus = (p0.cancelGain || 0.06) * ((sc.cancelDensity ?? 0.6) - 0.55);
     const soloCycle = Math.max(12.0, 20.0 * (1.0 - 0.06 * (sc.cancelDensity ?? 0.6)));
+    const soloBossStun = Math.max(7.0, Number(env.stunDurationBase) || 12.0);
     return {
       mode: sc.preset || "standard",
       config: sc,
@@ -223,6 +252,7 @@ export function evalSwapCancelEngine(
       chainCountCarry: 1, chainShareMult: [1.0], ultShareMult: [1.0],
       parryCount: 0, assistEarned: 3, assistSpent: 0, assistNet: 3,
       seqCycleSec: 20.0, outStunSec: soloCycle * 0.65, inStunSec: soloCycle * 0.35, bossStunIntervalSec: 32.0,
+      rawBossStunDur: soloBossStun, effectiveBossInStunSec: soloBossStun,
       savedOverlapSec: 20.0 - soloCycle, cycleSec: soloCycle,
       cycleSpeedup: 20.0 / soloCycle, exposedSec: 0, interruptPenalty: 1.0, channelTruncLoss: [0],
       disorderBonusSec: 0, disorderIcdWarning: false, ultsPerCycle: [1.0],
@@ -245,13 +275,27 @@ export function evalSwapCancelEngine(
   const hasShielder =
     activeMembers.some((m) => getCharSwapProfile(m.ch).shieldProtectsSwap) || !!(bangboo && bangboo.safeHeal);
 
-  // 1. Quick Assist Ping-Pong & Astral Voice 4pc Stacking
+  // Helper: effective Energy Regen for Energy-using Supports (Rupture Adrenaline & Armorer Sharpness are ER-immune!)
+  const getSupportErFactor = (cid: string, refEr: number): number => {
+    const m = activeMembers.find((x) => x.ch.id === cid);
+    if (!m || !m.sheet || m.ch.wt === "Rupture" || m.ch.wt === "Armorer") return 1.0;
+    const effEr = (m.sheet.init_er + (m.sheet.eff?.c_er_flat || 0)) * (1 + (m.sheet.eff?.c_er_rate || 0));
+    if (!Number.isFinite(effEr) || effEr <= 0) return 1.0;
+    const ratio = effEr / refEr;
+    return Math.max(0.86, Math.min(1.08, 0.90 + 0.10 * ratio));
+  };
+
+  // 1. Quick Assist Ping-Pong (Astral stacks finalized AFTER real `cycleSec` is resolved!)
   // Only genuine Quick Assist triggers count (Defensive Assist / Parry NEVER stacks Astral Voice).
+  const astraErBoost = getSupportErFactor("1311", 2.45);
   const perMemberQA = activeMembers.map((m, i) => {
     const cid = m.ch.id;
     let base = profiles[i].qaOut;
     if (base === undefined) base = m.ch.wt === "Support" ? 1.15 : 0.0;
-    if (cid === "1311" && m.m >= 2) base += 0.6;
+    if (cid === "1311") {
+      if (m.m >= 2) base += 0.6;
+      base *= astraErBoost;
+    }
     if (cid === "1411" && m.m >= 4) base += 0.5;
     return Math.max(0, base);
   });
@@ -262,8 +306,6 @@ export function evalSwapCancelEngine(
     sc.qaManual !== null && sc.qaManual !== undefined && sc.qaManual >= 0
       ? Number(sc.qaManual)
       : Math.max(0, rawQASum * (sc.qaMult ?? 1.0));
-  const astralStacks = computeAstralStacksFromQA(totalQA, 20.0);
-  const astralDmg = (astralStacks / 3.0) * 0.24;
 
   // 2. Commit Animation Frame Overlap, Safety Policy & Channeled Truncation
   let rawOverlapPool = 0;
@@ -321,11 +363,13 @@ export function evalSwapCancelEngine(
     }
   }
 
-  // 3. Short-Window Buff Weaving (Nicole 3.5s, Rina M0 5.5s, Hormone Punk 10s, Proto Punk 10s, Swing Jazz 12s)
+  // 3. Short-Window Buff Weaving (coupled with Support ER when equipped sheet is available)
   const weave = Math.max(0.4, Math.min(1.0, sc.buffWeave ?? 0.90));
-  const nicoleBase = 0.62 + 0.34 * weave + (hasAstra ? 0.05 : 0) + (pingPong ? 0.03 : 0);
+  const nicErFactor = getSupportErFactor("1031", 2.60);
+  const rinErFactor = getSupportErFactor("1211", 2.30);
+  const nicoleBase = (0.62 + 0.34 * weave + (hasAstra ? 0.05 : 0) + (pingPong ? 0.03 : 0)) * nicErFactor;
   const nicoleCov = Math.min(1.0, Math.max(0.55, nicoleBase));
-  const rinaCovM0 = Math.min(1.0, Math.max(0.60, 0.66 + 0.32 * weave + (totalQA >= 2.2 ? 0.04 : 0)));
+  const rinaCovM0 = Math.min(1.0, Math.max(0.60, (0.66 + 0.32 * weave + (totalQA >= 2.2 ? 0.04 : 0)) * rinErFactor));
   const hormoneCov = Math.min(1.0, 0.68 + 0.28 * weave);
   const protoCov =
     hasDefAssist && sc.parryCount >= 1.5
@@ -377,67 +421,81 @@ export function evalSwapCancelEngine(
     diagnostics.push(`[招架提示] 当前全队均为【回避支援】角色（无招架支援振刀），黄光将触发时停回避支援而非双反弹刀削韧`);
   }
 
-  // 6. Independent Decibel Economy (1.4+ 3000/4000 cap) & Ultimate Frequency
-  const ultsPerCycle = activeMembers.map((m, i) => {
-    const p = profiles[i];
-    let decibelGen =
-      (i === mainIdx ? 2350 : 1950) +
-      effParry * 115 +
-      (chainCountCarry - 1) * (i === mainIdx ? 220 : 90) +
-      (p.decibelBonus || 0) +
-      (hasJuFufu ? 300 : 0);
-    if (sc.decibelSync === "double_ult") decibelGen *= 1.16;
-    else if (sc.decibelSync === "sequential") decibelGen *= 0.90;
-    let ults = Math.min(hasJuFufu || m.ch.id === "1551" ? 1.65 : 1.35, Math.max(0.60, decibelGen / 2850));
-    if (i === mainIdx && hasDialyn && isDpsRole(m.ch.wt)) ults += 0.42;
-    return ults;
-  });
-
-  const ultShareMult = activeMembers.map((_, i) => 0.75 + 0.25 * ultsPerCycle[i]);
-
-  // Assist Point Loop
-  const totalChains = effChainTech === "single_skip" ? 1 : effChainTech === "triple_carry" ? 3.5 : 2.5;
-  const avgUltSum = ultsPerCycle.reduce((a, b) => a + b, 0);
-  const assistEarned = Math.min(9.0, totalChains * 1.0 + avgUltSum * 1.35);
-  const costPerParry = activeMembers.some((m) => m.ch.wt === "Defense" || m.ch.id === "1161") ? 0.85 : 1.15;
-  const assistSpent = effParry * costPerParry;
-  const assistNet = assistEarned - assistSpent;
-  if (assistNet < -0.6) {
-    diagnostics.push(
-      `[支援点透支警告] 每轮振刀消耗约 ${assistSpent.toFixed(1)} 点 > 连携/大招回复 ${assistEarned.toFixed(1)} 点，长线第2轮后将出现红光无法招架，建议下调振刀次数或穿插大招回点`
-    );
-  }
-
-  // 7. Cycle Timing Physics: Decouples Boss Stun Interval from Continuous Kit Rotation when stunCount === 0!
-  const stunCount = activeMembers.filter((m) => m.ch.wt === "Stun").length;
+  // 7. Single-Source Cycle Timing & Daze Physics (Elemental RES + Stunner Daze Power + Flinch + Bangboo + Parry ONCE!)
+  const stunMembers = activeMembers.filter((m) => m.ch.wt === "Stun");
+  const stunCount = stunMembers.length;
   const dazeThreshold = Math.max(1500, Number(env.dazeThreshold) || 4200);
-  const flinchBoost = hasPhysFlinch ? 1.055 : 1.0;
+
+  // Authentic ZZZ Elemental RES scaling on Daze (`1 - elemRes`): weakness (-20% RES) = 1.20x Daze, resistance (+20% RES) = 0.80x Daze!
+  const dazeActors = stunMembers.length > 0 ? stunMembers : activeMembers;
+  const avgDazeResMult =
+    dazeActors.reduce((sum, m) => {
+      const elemRes =
+        env?.elemResMap && env.elemResMap[m.ch.eb] !== undefined
+          ? Number(env.elemResMap[m.ch.eb]) || 0
+          : Number(env?.enemyRes) || 0;
+      return sum + calcDazeResMult(elemRes);
+    }, 0) / Math.max(1, dazeActors.length);
+
+  const flinchMult =
+    1.0 +
+    (dazeOpts?.flinchUptime !== undefined
+      ? Math.max(0, Math.min(1.0, dazeOpts.flinchUptime)) * 0.075
+      : hasPhysFlinch
+      ? 0.055
+      : 0);
+  const bbDazeMult = 1.0 + Math.max(0, bangboo?.dazeBonus || 0) + Math.max(0, dazeOpts?.extraTeamDazeBuff || 0);
+  const rawDp = Math.max(0.65, Math.min(1.55, dazeOpts?.stunnerAvgDp ?? 1.0));
+  // Non-daze swap/animation/buff-setup overhead means Impact/Daze compresses out-of-stun time at ~0.65 elasticity
+  const stunnerDpMult =
+    stunCount >= 1
+      ? Math.max(0.72, Math.min(1.38, 1.0 + (rawDp - 1.0) * 0.65))
+      : 1.0 + Math.max(0, dazeOpts?.nonStunDazeBonus || 0) * 0.45;
+
   const baseDazeRate =
-    (stunCount >= 2 ? 410 : stunCount === 1 ? 320 : 195) * (1 + (bangboo?.dazeBonus || 0)) * flinchBoost;
-  const parryDazeGain = effParry * (stunCount >= 1 ? 310 : 240);
+    (stunCount >= 2 ? 410 : stunCount === 1 ? 320 : 195) *
+    bbDazeMult *
+    flinchMult *
+    avgDazeResMult *
+    stunnerDpMult;
+  const parryDazeGain = effParry * (stunCount >= 1 ? 310 : 240) * avgDazeResMult;
 
   const stunExt =
     activeMembers.reduce((s, _, idx) => s + (profiles[idx].stunExtSec || 0), 0) +
-    (activeMembers.some((m) => ["1471", "1511", "1571", "1621"].includes(m.ch.id)) ? 1.5 : 0) +
+    (activeMembers.some(
+      (m) =>
+        m.ch.id === "1471" ||
+        (["1511", "1571", "1621"].includes(m.ch.id) && (m.aa ? m.aa.active : true))
+    )
+      ? 1.5
+      : 0) +
     (activeMembers.some((m) => m.ch.id === "1601") ? 1.0 : 0);
   const rawBossStunDur = Math.max(7.0, (Number(env.stunDurationBase) || 12.0) + stunExt);
-  // Hugo Totalize remaining stun seconds at finisher cast (Boss stun duration minus chain/setup time)
-  const hugoChainSetupSec = Math.min(4.8, Math.max(2.6, chainTimeOverhead * 0.92 + (hugoMember && hugoMember.m >= 2 ? 0.9 : 0)));
+
+  // Hugo (1291) Totalize remaining stun seconds reconciled strictly against rawBossStunDur
+  const hugoChainSetupSec = Math.min(
+    Math.max(1.0, rawBossStunDur - 1.0),
+    Math.min(4.8, Math.max(2.6, chainTimeOverhead * 0.92 + (hugoMember && hugoMember.m >= 2 ? 0.9 : 0)))
+  );
   const hugoTotalizeRemSec = hugoMember
     ? Number(Math.max(1.0, Math.min(15.0, rawBossStunDur - hugoChainSetupSec)).toFixed(2))
     : REF_HUGO_TOTALIZE_REM_SEC;
   const hugoTotalizeMvPct = Math.round(calcHugoTotalizeMvPct(hugoTotalizeRemSec));
 
-  // Hugo (1291) Totalize mechanic: ends stun early for massive Totalize burst and refunds up to 25% Daze into next bar!
+  // Hugo ends stun upon Totalize finisher (strictly capped <= rawBossStunDur!) and refunds up to 25% Daze
   const hugoEarlyTotalize = !!(hugoMember && stunCount >= 1);
   const hugoDazeRefundRatio = hugoEarlyTotalize ? calcHugoTotalizeDazeRefundRatio(hugoTotalizeRemSec) : 0;
   const hugoRefundFactor = hugoEarlyTotalize
     ? Math.max(0.75, 1.0 - hugoDazeRefundRatio * (hugoMember.m >= 2 ? 0.52 : 0.88))
     : 1.0;
-  const rawOutSec = Math.max(4.4, ((dazeThreshold - parryDazeGain) * hugoRefundFactor) / Math.max(120, baseDazeRate));
-  // Hugo ends stun immediately after his fixed Chain + Ult/EX sequence regardless of Boss max stun duration
+  const rawOutSec = Math.max(
+    4.0,
+    (Math.max(500, dazeThreshold - parryDazeGain) * hugoRefundFactor) / Math.max(90, baseDazeRate)
+  );
+  // Wall-clock time spent in Stun incl. Chain Attack cutscene pauses & Totalize finisher, strictly <= rawBossStunDur
+  const hugoWallInStunSec = hugoChainSetupSec + (hugoMember && hugoMember.m >= 2 ? 4.2 : 3.2);
   const effectiveBossInStunSec = hugoEarlyTotalize
-    ? (hugoMember.m >= 2 ? 11.2 : 9.2)
+    ? Math.min(rawBossStunDur, Math.max(4.5, hugoWallInStunSec))
     : rawBossStunDur;
 
   let seqCycleSec: number;
@@ -457,11 +515,9 @@ export function evalSwapCancelEngine(
     inStunSec = effectiveBossInStunSec;
     cycleSec = Math.max(11.0, outStunSec + inStunSec - savedOverlapSec * 0.28);
     bossStunIntervalSec = cycleSec;
-    stunTimeRatio = Math.min(0.82, inStunSec / cycleSec);
+    stunTimeRatio = Math.min(0.84, inStunSec / cycleSec);
   } else {
     // 0-Stunner Continuous Rotation (Dual/Triple Anomaly, Wheelchair, Ether Veil, Dual-Attack):
-    // Boss Stun happens asynchronously every `bossStunIntervalSec` (governing `realStunShare`),
-    // while the squad continuously executes & compresses its ~20.6s skill/disorder kit rotation!
     const bossOutSec = Math.max(5.2, rawOutSec - Math.min(rawOutSec * 0.26, rawOverlapPool * 0.34));
     bossStunIntervalSec = bossOutSec + effectiveBossInStunSec;
     stunTimeRatio = Math.min(0.68, Math.max(0.18, effectiveBossInStunSec / bossStunIntervalSec));
@@ -475,20 +531,62 @@ export function evalSwapCancelEngine(
     outStunSec = Number(Math.max(4.0, cycleSec - inStunSec).toFixed(2));
   }
 
+  // Finalize Astral Voice 4pc stacking using the REAL resolved `cycleSec` (not hardcoded 20.0s!)
+  const astralStacks = computeAstralStacksFromQA(totalQA, cycleSec);
+  const astralDmg = (astralStacks / 3.0) * 0.24;
+
+  // 6. Independent Decibel Economy (official 3000/4000 cap & 50%/52.5% companion share)
+  const ultsPerCycle = activeMembers.map((m, i) => {
+    const p = profiles[i];
+    const compShare = getCompanionDecibelShare(m.ch.id);
+    const cycleGenScale = Math.max(0.82, Math.min(1.18, 0.78 + 0.22 * (cycleSec / 18.0)));
+    let decibelGen =
+      ((i === mainIdx ? 2380 : 1960 * (compShare / 0.50)) * cycleGenScale) +
+      effParry * 115 +
+      (chainCountCarry - 1) * (i === mainIdx ? 220 : 95) +
+      (p.decibelBonus || 0) +
+      (hasJuFufu && isDpsRole(m.ch.wt) ? 300 : 0);
+    if (sc.decibelSync === "double_ult") decibelGen *= 1.15;
+    else if (sc.decibelSync === "sequential") decibelGen *= 0.90;
+    let ults = Math.min(hasJuFufu || m.ch.id === "1551" ? 1.65 : 1.35, Math.max(0.55, decibelGen / 3000));
+    if (i === mainIdx && hasDialyn && isDpsRole(m.ch.wt)) ults += 0.42;
+    return ults;
+  });
+
+  const ultShareMult = activeMembers.map((_, i) => 0.75 + 0.25 * ultsPerCycle[i]);
+
+  // Assist Point Loop
+  const totalChains = effChainTech === "single_skip" ? 1 : effChainTech === "triple_carry" ? 3.5 : 2.5;
+  const avgUltSum = ultsPerCycle.reduce((a, b) => a + b, 0);
+  const assistEarned = Math.min(9.0, totalChains * 1.0 + avgUltSum * 1.35);
+  const costPerParry = activeMembers.some((m) => m.ch.wt === "Defense" || m.ch.id === "1161") ? 0.85 : 1.15;
+  const assistSpent = effParry * costPerParry;
+  const assistNet = assistEarned - assistSpent;
+  if (assistNet < -0.6) {
+    diagnostics.push(
+      `[支援点透支警告] 每轮振刀消耗约 ${assistSpent.toFixed(1)} 点 > 连携/大招回复 ${assistEarned.toFixed(1)} 点，长线第2轮后将出现红光无法招架，建议下调振刀次数或穿插大招回点`
+    );
+  }
+
   const stdBaselineSec =
     stunCount >= 1
       ? rawOutSec + effectiveBossInStunSec - Math.min(seqCycleSec * 0.34, n * 2.1 * 0.74 * 0.42)
       : 20.6 + chainTimeOverhead * 0.22 - n * 2.1 * 0.74 * 0.42;
   const cycleSpeedup = Math.max(0.75, Math.min(1.45, stdBaselineSec / cycleSec));
 
-  // Real Stun Share derived from Boss Stun time ratio & burst concentration
+  // Real Stun Share derived from Boss Stun time ratio & agent-specific burst concentration
   const realStunShare: Record<string, number> = {};
   activeMembers.forEach((m, i) => {
     const profShare = m.ch.prof?.stun_share || 0.50;
-    const conc =
-      (m.ch.id === "1291" ? 1.52 : i === mainIdx ? 1.28 : 1.05) *
-      (sc.decibelSync === "sequential" ? 0.92 : 1.04);
-    const physShare = Math.min(0.94, Math.max(0.20, stunTimeRatio * conc));
+    const burstFactor = Math.max(0, Math.min(1.0, (profShare - 0.35) / 0.45));
+    const baseConc =
+      m.ch.id === "1291"
+        ? 1.56
+        : i === mainIdx
+        ? 1.12 + 0.28 * burstFactor
+        : 1.02 + 0.10 * burstFactor;
+    const conc = baseConc * (sc.decibelSync === "sequential" ? 0.92 : 1.04);
+    const physShare = Math.min(0.94, Math.max(0.18, stunTimeRatio * conc));
     realStunShare[m.ch.id] = 0.45 * profShare + 0.55 * physShare;
   });
 
@@ -508,7 +606,7 @@ export function evalSwapCancelEngine(
     disorderBonusSec = -1.5;
   }
 
-  // Per-Slot Action Multiplier
+  // Per-Slot Action Multiplier (used ONLY in 8-dim analytic mode; timeline mode uses exact mvVol * interruptPenalty!)
   const slotActionMult = activeMembers.map((m, i) => {
     const p = profiles[i];
     const qaIn = Math.min(1.0, Math.max(0, (totalQA - perMemberQA[i] * 0.50) / 3.2));
@@ -529,7 +627,7 @@ export function evalSwapCancelEngine(
     return Math.max(0.78, 0.86 + 0.24 * sc.commitOverlap * fit + (pingPong && m.ch.id === "1031" ? 0.04 : 0));
   });
 
-  // Coupled Timeline Direct State-Machine Override!
+  // Coupled Timeline Direct State-Machine Override! (No double-counting of slider `slotActionMult`!)
   if (timelineOverride && timelineOverride.active && timelineOverride.cycleSec > 4) {
     cycleSec = timelineOverride.cycleSec;
     const tlQA = timelineOverride.totalQA ?? totalQA;
@@ -539,15 +637,14 @@ export function evalSwapCancelEngine(
         : computeAstralStacksFromQA(tlQA, cycleSec);
     const tlAstralDmg = (tlAstralStacks / 3.0) * 0.24;
 
-    const coupledActionMult = slotActionMult.map((v, idx) => {
+    const coupledActionMult = activeMembers.map((_, idx) => {
       const cid = activeMembers[idx]?.ch?.id;
-      const baseRemovedTrunc = v / Math.max(0.1, 1 - (channelTruncLoss[idx] || 0));
       const mvVol =
         timelineOverride.mvVolumeByCid?.[cid] !== undefined
           ? timelineOverride.mvVolumeByCid[cid]
           : (1 - (timelineOverride.truncLoss?.[idx] || 0)) *
             (timelineOverride.resourceScaleByCid?.[cid] ?? 1.0);
-      return Math.max(0.12, baseRemovedTrunc * mvVol);
+      return Math.max(0.12, mvVol * interruptPenalty);
     });
 
     const tlDiags = Array.isArray(timelineOverride.tlDiagnostics) ? timelineOverride.tlDiagnostics : [];
@@ -580,6 +677,8 @@ export function evalSwapCancelEngine(
       outStunSec: timelineOverride.outStunSec || outStunSec,
       inStunSec: timelineOverride.inStunSec || inStunSec,
       bossStunIntervalSec: timelineOverride.bossStunIntervalSec || bossStunIntervalSec,
+      rawBossStunDur,
+      effectiveBossInStunSec: Math.min(rawBossStunDur, timelineOverride.inStunSec || effectiveBossInStunSec),
       savedOverlapSec: timelineOverride.savedSec ?? savedOverlapSec,
       cycleSec,
       cycleSpeedup: Math.max(0.65, Math.min(1.60, stdBaselineSec / cycleSec)),
@@ -593,6 +692,11 @@ export function evalSwapCancelEngine(
       timelineDisorderAvgMv: timelineOverride.disorderAvgMv || null,
       timelineDisorderAvgRemSec: timelineOverride.disorderAvgRemSec || null,
       timelineDisorderIcdHits: timelineOverride.disorderIcdHits || 0,
+      timelineVortexCount: timelineOverride.vortexCount || 0,
+      timelineVortexAvgMv: timelineOverride.vortexAvgMv || null,
+      timelineRefringeCount: timelineOverride.refringeCount || 0,
+      timelineLuminizeCount: timelineOverride.luminizeCount || 0,
+      windContamCovByCid: timelineOverride.windContamCovByCid || null,
       hugoTotalizeRemSec:
         timelineOverride.hugoTotalizeRemSec !== null && timelineOverride.hugoTotalizeRemSec !== undefined
           ? timelineOverride.hugoTotalizeRemSec
@@ -610,7 +714,7 @@ export function evalSwapCancelEngine(
       diagnostics: [
         ...diagnostics,
         ...tlDiags,
-        `[实轴状态机耦合] 当前由 0.05s 离散帧状态机(${timelineOverride.blockCount}个动作块，总轴长 ${cycleSec.toFixed(1)}s)实时驱动能量/喧响/失衡条/紊乱与决算/烬灭结算`
+        `[实轴状态机耦合] 当前由两轮周期事件驱动状态机(${timelineOverride.blockCount}个动作块，总轴长 ${cycleSec.toFixed(1)}s)实时驱动能量/闪能/喧响/失衡条/紊乱与决算/烬灭结算`
       ]
     };
   }
@@ -623,7 +727,9 @@ export function evalSwapCancelEngine(
     nicoleCovByCid: null, rinaCovByCid: null, hormoneCovByCid: null, frostbiteCovByCid: null,
     chainCountCarry, chainShareMult, ultShareMult,
     parryCount: effParry, assistEarned, assistSpent, assistNet,
-    seqCycleSec, outStunSec, inStunSec, bossStunIntervalSec, savedOverlapSec, cycleSec,
+    seqCycleSec, outStunSec, inStunSec, bossStunIntervalSec,
+    rawBossStunDur, effectiveBossInStunSec,
+    savedOverlapSec, cycleSec,
     cycleSpeedup, exposedSec, interruptPenalty, channelTruncLoss,
     disorderBonusSec, disorderIcdWarning, ultsPerCycle,
     hugoTotalizeRemSec, hugoTotalizeMvPct,
@@ -716,11 +822,17 @@ export const SPECIFIC_CHAR_MOVES: any = {
   ],
   "1581": [
     { key: "rem_ex", label: "强化E·流明圣咏法阵", cat: "ex", totalDur: 1.85, minSwap: 0.40, mv: 1750, daze: 130, anom: 420, energyCost: 50, energyGen: 0, decibelGen: 340, safety: "safe_iframe", buffTag: { id: "remiel", label: "蕾米耀化法阵", dur: 14.0 } },
+    { key: "rem_b", label: "普攻终结·虹终流韵(耀化)", cat: "basic", totalDur: 2.05, minSwap: 0.85, mv: 2150, daze: 140, anom: 340, energyCost: 0, energyGen: 16, decibelGen: 280, safety: "assist_protected" },
     { key: "rem_ult", label: "终结技·虚芒耀化引爆", cat: "ult", totalDur: 2.15, minSwap: 1.35, mv: 3400, daze: 210, anom: 470, energyCost: 0, energyGen: 14, decibelGen: 0, safety: "safe_iframe" }
   ],
   "1561": [
     { key: "vel_ex", label: "强化E·风化涡流牵引", cat: "ex", totalDur: 1.75, minSwap: 0.40, mv: 1550, daze: 140, anom: 410, energyCost: 50, energyGen: 0, decibelGen: 340, safety: "safe_iframe", buffTag: { id: "velina", label: "风化涡流领域", dur: 12.0 } },
     { key: "vel_ult", label: "终结技·暴风异放", cat: "ult", totalDur: 2.10, minSwap: 1.30, mv: 3250, daze: 210, anom: 450, energyCost: 0, energyGen: 14, decibelGen: 0, safety: "safe_iframe" }
+  ],
+  "1621": [
+    { key: "rox_ex", label: "强化E·安息旋风聚气", cat: "ex", totalDur: 1.70, minSwap: 0.42, mv: 1920, daze: 510, anom: 410, energyCost: 45, energyGen: 0, decibelGen: 340, triggersQA: true, safety: "safe_iframe", buffTag: { id: "roxy", label: "洛克茜旋风暴伤/撕裂拐", dur: 20.0 } },
+    { key: "rox_b", label: "聚气旋风连段", cat: "basic", totalDur: 1.80, minSwap: 0.72, mv: 1750, daze: 430, anom: 280, energyCost: 0, energyGen: 15, decibelGen: 280, safety: "assist_protected" },
+    { key: "rox_ult", label: "终结技·巨型风暴", cat: "ult", totalDur: 2.20, minSwap: 1.35, mv: 3950, daze: 680, anom: 420, energyCost: 0, energyGen: 14, decibelGen: 0, safety: "safe_iframe" }
   ],
   "1641": [
     { key: "phx_ex", label: "强化E·烬羽异常暴击环", cat: "ex", totalDur: 1.70, minSwap: 0.42, mv: 1620, daze: 135, anom: 410, energyCost: 50, energyGen: 0, decibelGen: 340, safety: "safe_iframe", buffTag: { id: "phione", label: "菲欧妮异常暴击", dur: 14.0 } },
@@ -760,7 +872,14 @@ export const SPECIFIC_CHAR_MOVES: any = {
   ]
 };
 
-export function getMovePoolForChar(ch: any, mLevel = 0) {
+const MOVE_POOL_CACHE = new Map<string, { list: any[]; byKey: Map<string, any> }>();
+
+function getOrBuildMovePoolEntry(ch: any, mLevel = 0): { list: any[]; byKey: Map<string, any> } {
+  const mKey = ch.id === "1211" ? (mLevel >= 1 ? 1 : 0) : 0;
+  const cacheKey = `${ch.id}|${ch.n}|${ch.wt}|${mKey}|${ch.prof?.has_ether_veil ? 1 : 0}`;
+  const hit = !ch.customSwapProfile ? MOVE_POOL_CACHE.get(cacheKey) : undefined;
+  if (hit) return hit;
+
   const sp = getCharSwapProfile(ch);
   const rinaDur = mLevel >= 1 ? 11.0 : 5.5;
   const rawSpecific = SPECIFIC_CHAR_MOVES[ch.id] || [];
@@ -884,10 +1003,21 @@ export function getMovePoolForChar(ch: any, mLevel = 0) {
   ];
 
   const byKey = new Map<string, any>();
-  [...specific, ...generic].forEach((m) => {
-    if (!byKey.has(m.key)) byKey.set(m.key, m);
-  });
-  return [...byKey.values()];
+  for (let i = 0; i < specific.length; i++) {
+    if (!byKey.has(specific[i].key)) byKey.set(specific[i].key, specific[i]);
+  }
+  for (let i = 0; i < generic.length; i++) {
+    if (!byKey.has(generic[i].key)) byKey.set(generic[i].key, generic[i]);
+  }
+  const entry = { list: [...byKey.values()], byKey };
+  if (!ch.customSwapProfile && MOVE_POOL_CACHE.size < 256) {
+    MOVE_POOL_CACHE.set(cacheKey, entry);
+  }
+  return entry;
+}
+
+export function getMovePoolForChar(ch: any, mLevel = 0) {
+  return getOrBuildMovePoolEntry(ch, mLevel).list;
 }
 
 export function calcSwapSecForMove(move: any, swapCfg: any) {
@@ -1183,17 +1313,51 @@ export function generateSmartTimeline(activeMembers: any[], swapCfg: any, env: a
 }
 
 // ============================================================================
-// Discrete-Time (dt = 0.05s) Combat Physics State Machine
+// Pure 2-Cycle Periodic Event-Driven Sweep-Line Combat Physics State Machine
 // ============================================================================
-// Tracks simultaneously across t in [0, cycleSec]:
-// 1. Per-Agent Energy (0~120): passive ER regen + active move gen - EX expenditure -> deficit detection
-// 2. Per-Agent Independent Decibels (0~3000/4000): active gen + 45% mate share + parry/stun/disorder + Dialyn free Ult + Sunbringer Wish Core 0-decibel 2nd Ult
-// 3. Boss Daze Gauge (0~dazeThreshold) & Real-time Stun Countdown (incl. Hugo Totalize M0/M2 exact MV & Sunbringer +1.0s extension)
-// 4. Multi-Element Anomaly Gauges, Contributor Snapshot Purity, Authentic `t_rem` Disorder, 3.0s ICD collisions & Polarity Disorder (ICD-free, non-clearing)
-// 5. Sunbringer 「烬痕 → 烬灭」 Snapshot Recording Pool (self 60% + all-squad Armorer Maim 40% + M2/M6)
-// 6. Frame-Accurate Buff Coverage Integration (Nicole, Rina M0/M1, Hormone Punk 10s/20s CD, Astral Voice 1~3 stacks,
-//    Proto Punk 10s, Swing Jazz 12s, Moonlight 25s, Frostbite +10% CD)
+// Tracks simultaneously across Cycle 0 (warm-up) -> periodic wrap -> Cycle 1 (measurement):
+// 1. Per-Agent Resource Pool (0~120):
+//    - Attack/Anomaly/Stun/Support/Defense: Energy (ER%-scaled passive + active hit gen)
+//    - Rupture: Adrenaline (2.0/s passive, 100% ER%-immune!)
+//    - Armorer: Sharpness (1.2/s base + hit/Maim gen, 100% ER%-immune!)
+// 2. Per-Agent Independent Decibels (0~3000/4000): active gen + 50%/52.5% companion share
+//    + parry/stun/disorder + Dialyn free Ult + Sunbringer Wish Core 0-decibel 2nd Ult
+// 3. Boss Daze Gauge (Elemental RES scaled via calcDazeResMult) & Real-time Stun Countdown
+//    (1.0s critical entry pause + 1.0s non-stacking Chain Attack pause + Hugo Totalize M0/M2 + Sunbringer +1.0s)
+// 4. Multi-Element Anomaly Gauges (Buildup RES via calcBuildupResMult + Anomaly Tax +2%/proc),
+//    Frost 20s / Wind 30s Vortex / Lumiflux Refringe, Authentic t_rem Disorder, 3.0s ICD & Polarity Disorder
+// 5. Sunbringer 「烬痕 → 烬灭」 Recording Pool (M6 80% Ult-only Embermark, not full pool)
+// 6. Exact Analytical Buff Coverage Integration (honoring hitDelay for Nicole/Rina, Hormone Punk 10s/20s CD,
+//    Astral Voice 1~3 stacks, Proto Punk 10s, Swing Jazz 12s, Moonlight 25s, Frostbite +10% CD)
 // ============================================================================
+
+const REF_MV_CACHE = new Map<string, Record<string, number>>();
+const REF_MV_CACHE_MAX = 128;
+
+function getCachedRefMvByCid(activeMembers: any[], env: any): Record<string, number> {
+  const key =
+    activeMembers.map((m) => `${m.ch.id}:${m.m ?? m.cfg?.m ?? 0}`).join(",") +
+    `|${Number(env?.dazeThreshold) || 4200}`;
+  const hit = REF_MV_CACHE.get(key);
+  if (hit) return hit;
+
+  const refMembersNeutral = activeMembers.map((m) => ({
+    ...m,
+    cfg: { ...(m.cfg || {}), fourPc: "啄木" }
+  }));
+  const refStdBlocks = generateSmartTimeline(refMembersNeutral, makeDefaultSwapConfig("standard"), env);
+  const refMvByCid: Record<string, number> = {};
+  for (let i = 0; i < refStdBlocks.length; i++) {
+    const rb = refStdBlocks[i];
+    refMvByCid[rb.cid] = (refMvByCid[rb.cid] || 0) + Math.max(10, Number(rb.mv) || 1000);
+  }
+  if (REF_MV_CACHE.size >= REF_MV_CACHE_MAX) {
+    const firstKey = REF_MV_CACHE.keys().next().value;
+    if (firstKey !== undefined) REF_MV_CACHE.delete(firstKey);
+  }
+  REF_MV_CACHE.set(key, refMvByCid);
+  return refMvByCid;
+}
 
 export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = {}, bangboo: any = null) {
   if (!blocks || blocks.length === 0 || !activeMembers || activeMembers.length === 0) {
@@ -1202,34 +1366,32 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
       safeSwaps: 0, exposedSwaps: 0, exposedSec: 0, stunStartSec: 0, stunEndSec: 0,
       outStunSec: 0, inStunSec: 0, nicoleCov: null, rinaCov: null, hormoneCov: null,
       protoCov: null, swingCov: null, moonlightCov: null, astralStacksAvg: null,
-      nicoleCovByCid: {}, rinaCovByCid: {}, hormoneCovByCid: {}, frostbiteCovByCid: {},
+      nicoleCovByCid: {}, rinaCovByCid: {}, hormoneCovByCid: {}, frostbiteCovByCid: {}, windContamCovByCid: {},
       totalQA: 0, parryCount: 0, chainCountCarry: 1, truncLoss: [], buffWindows: [],
       sharesByCid: {}, stunShareByCid: {}, slotWeightMult: [],
       agentTelemetry: [], dazeCurve: [], anomEvents: [], disorderEvents: [],
       disorderCount: 0, polarityDisorderCount: 0, disorderAvgMv: null, disorderAvgRemSec: null, disorderIcdHits: 0,
+      vortexEvents: [], vortexCount: 0, vortexAvgMv: null,
+      refringeEvents: [], refringeCount: 0, voidflareCount: 0,
+      luminizeEvents: [], luminizeCount: 0,
       settlementEvents: [], hugoTotalizeRemSec: null, hugoTotalizeMvPct: null, jinmieTotalMv: 0,
-      autoStunTriggered: false, dazeFillRatio: 0, resourceScaleByCid: {}, tlDiagnostics: []
+      autoStunTriggered: false, dazeFillRatio: 0, resourceScaleByCid: {}, tlDiagnostics: [],
+      annotatedBlocks: [], blockTelemetryById: {}
     };
   }
 
-  const DT = 0.05;
   const tlDiagnostics: string[] = [];
   const hasJuFufu = activeMembers.some((m) => m.ch.id === "1391");
-  const hasDialyn = activeMembers.some((m) => m.ch.id === "1481");
   const isDpsRole = (wt: string) => wt === "Attack" || wt === "Anomaly" || wt === "Rupture" || wt === "Armorer";
 
-  // Lookup default move metadata for blocks created prior to v3.3 state machine enrichment
+  // Lookup default move metadata for blocks created prior to state machine enrichment (O(1) cached!)
   const moveLookupByCid = new Map<string, Map<string, any>>();
-  const memberByCid = new Map<string, any>();
-  activeMembers.forEach((m) => {
-    memberByCid.set(m.ch.id, m);
-    const pool = getMovePoolForChar(m.ch, m.m ?? m.cfg?.m ?? 0);
-    const mp = new Map<string, any>();
-    pool.forEach((mv: any) => mp.set(mv.key, mv));
-    moveLookupByCid.set(m.ch.id, mp);
-  });
+  for (let i = 0; i < activeMembers.length; i++) {
+    const m = activeMembers[i];
+    moveLookupByCid.set(m.ch.id, getOrBuildMovePoolEntry(m.ch, m.m ?? m.cfg?.m ?? 0).byKey);
+  }
 
-  // Pass 1: Normalize blocks, compute truncation & time span
+  // Pass 1: Pure clone of input blocks (NEVER mutate caller's blocks!), normalize metadata & time span
   let seqCycleSec = 0;
   let maxEndSec = 0;
   let safeSwaps = 0;
@@ -1241,7 +1403,12 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
   let tagStunStartSec = Infinity;
   let tagStunEndSec = 0;
 
-  const sortedBlocks = [...blocks].sort((a, b) => (Number(a.startSec) || 0) - (Number(b.startSec) || 0));
+  const sortedBlocks = blocks
+    .map((raw) => ({
+      ...raw,
+      ...(raw.buffTag ? { buffTag: { ...raw.buffTag } } : {})
+    }))
+    .sort((a, b) => (Number(a.startSec) || 0) - (Number(b.startSec) || 0));
 
   sortedBlocks.forEach((b, idx) => {
     const start = Math.max(0, Number(b.startSec) || 0);
@@ -1278,8 +1445,9 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     b._swapEndSec = start + swapD;
     b._endSec = end;
     b._lingerSec = linger;
+    b._dur = Math.max(0.05, end - start);
+    b._genDenom = Math.max(0.05, swapD + 0.35 * linger);
 
-    // Infer energy/decibel/settlement metadata if missing on saved workspace blocks
     const mvDef = moveLookupByCid.get(b.cid)?.get(b.moveKey);
     const isHeavyTap = b.moveKey === "gen_heavy" || String(b.label || "").includes("手动取消重击");
     const isParry = b.moveKey === "gen_parry" || b.cat === "parry" || String(b.label || "").includes("振刀");
@@ -1387,6 +1555,17 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
       mvDef?.detonatesJinmie ||
       (b.cid === "1601" && (b.moveKey === "sun_ult2" || b.moveKey === "sun_ult") ? "ult" : null);
 
+    // Exact hitDelay buff activation timestamp (no longer bypassed at block start!)
+    if (b.buffTag) {
+      const hitDelay = Math.min(0.35, swapD * 0.45);
+      b._buffStartSec = Math.min(end, start + hitDelay);
+    } else {
+      b._buffStartSec = -1;
+    }
+    b._polTriggerSec = b._triggersPolarityDisorder
+      ? Math.min(end, start + Math.min(b._dur * 0.60, Math.max(0.25, swapD * 0.75)))
+      : -1;
+
     if (isQA) totalQA += 1;
     if (b._triggersQA && !isQA) totalQA += 1.0;
     if (isParry) parryCount += 1;
@@ -1397,24 +1576,39 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
   const savedSec = Math.max(0, seqCycleSec - cycleSec);
   const overlapPct = seqCycleSec > 0 ? savedSec / seqCycleSec : 0;
 
-  // Pass 2: Initialize Agent Resource & Buff States
+  // Pass 2: Initialize Agent Resource & Physics States (Rupture Adrenaline & Armorer Sharpness ER-immune!)
   const barDurExt = computeBarDurationExtMap(activeMembers);
   const dazeThreshold = Math.max(1500, Number(env?.dazeThreshold) || 4200);
   const stunExt =
     activeMembers.reduce((s, m) => s + (getCharSwapProfile(m.ch).stunExtSec || 0), 0) +
-    (activeMembers.some((m) => ["1471", "1511", "1571", "1621"].includes(m.ch.id)) ? 1.5 : 0);
+    (activeMembers.some(
+      (m) =>
+        m.ch.id === "1471" ||
+        (["1511", "1571", "1621"].includes(m.ch.id) && (m.aa ? m.aa.active : true))
+    )
+      ? 1.5
+      : 0);
   const maxStunDur = Math.max(7.0, (Number(env?.stunDurationBase) || 12.0) + stunExt);
   const anomResScale = Math.max(0.5, Number(env?.anomThresholdScale) || 1.0);
+
+  const freedomBluesElems = new Set<string>();
+  activeMembers.forEach((m) => {
+    const fp = m.fourPc || m.cfg?.fourPc || m.ch.def4pc || "";
+    if (fp === "自由") freedomBluesElems.add(m.ch.eb);
+  });
 
   interface AgentRuntime {
     m: any;
     cid: string;
     name: string;
     fourPc: string;
+    resourceType: "energy" | "adrenaline" | "sharpness";
     bar: AnomalyBarCode;
     erPerSec: number;
     dazeMult: number;
     anomMult: number;
+    estAtk: number;
+    estAp: number;
     nonDiluting: boolean;
     decibelCap: number;
     energy: number;
@@ -1440,11 +1634,16 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     covRinaMv: number;
     covHormoneMv: number;
     covFrostbiteMv: number;
+    covWindContamMv: number;
     catMv: Record<string, number>;
   }
 
   const decibelSync = env?.swapConfig?.decibelSync || "aligned";
   const initDecibelBase = decibelSync === "double_ult" ? 2350 : decibelSync === "sequential" ? 1550 : 1950;
+  const velinaMember = activeMembers.find((m) => m.ch.id === "1561") || null;
+  const velinaBuildupResShred = velinaMember
+    ? (0.14 + (velinaMember.aa?.active ? 0.07 : 0))
+    : 0;
 
   const agentStates = new Map<string, AgentRuntime>();
   activeMembers.forEach((m, idx) => {
@@ -1452,11 +1651,32 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     const st = m.sheet;
     const fp = m.fourPc || m.cfg?.fourPc || ch.def4pc || "啄木";
     const twoPc = m.twoPc || m.cfg?.twoPc || ch.def2pc || "";
-    const erBonus2pc = fp === "月光" || fp === "摇摆" || fp === "赤翼" || twoPc === "月光" || twoPc === "摇摆" || twoPc === "赤翼" ? 0.20 : 0;
-    const d6Er = m.cfg?.d6 === "ER" ? 0.60 : 0;
-    const erPerSec = st
-      ? (st.init_er + (st.eff?.c_er_flat || 0)) * (1 + (st.eff?.c_er_rate || 0))
-      : (ch.er || 1.2) * (1 + erBonus2pc + d6Er);
+
+    // Authentic ZZZ specialty resource dispatch: Rupture Adrenaline (2.0/s) & Armorer Sharpness are ER%-immune!
+    let resourceType: "energy" | "adrenaline" | "sharpness" = "energy";
+    let erPerSec = 1.2;
+    if (ch.wt === "Rupture") {
+      resourceType = "adrenaline";
+      erPerSec = 2.0;
+    } else if (ch.wt === "Armorer") {
+      resourceType = "sharpness";
+      erPerSec = 1.2;
+    } else {
+      const erBonus2pc =
+        fp === "月光" || fp === "摇摆" || fp === "赤翼" || twoPc === "月光" || twoPc === "摇摆" || twoPc === "赤翼"
+          ? 0.20
+          : 0;
+      const d6Er = m.cfg?.d6 === "ER" ? 0.60 : 0;
+      erPerSec = st
+        ? (st.init_er + (st.eff?.c_er_flat || 0)) * (1 + (st.eff?.c_er_rate || 0))
+        : (ch.er || 1.2) * (1 + erBonus2pc + d6Er);
+    }
+
+    const elemRes =
+      env?.elemResMap && env.elemResMap[ch.eb] !== undefined
+        ? Number(env.elemResMap[ch.eb]) || 0
+        : Number(env?.enemyRes) || 0;
+    const dazeResM = calcDazeResMult(elemRes);
 
     const impVal = st ? st.init_imp : (ch.imp || 100) * (fp === "震星" ? 1.06 : 1.0);
     const dazeBonus =
@@ -1464,13 +1684,25 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
       (st?.f4?.daze_pct || (fp === "震星" ? 0.20 : 0)) +
       (bangboo?.dazeBonus || 0) +
       (ch.wt === "Stun" ? 0.18 : 0);
-    const dazeMult = Math.max(0.5, (impVal / 118.0) * (1 + dazeBonus));
+    const dazeMult = Math.max(0.25, (impVal / 118.0) * (1 + dazeBonus) * dazeResM);
 
-    const amVal = st ? st.init_am + (st.eff?.c_am_flat || 0) : ch.am || 100;
-    const buildupBonus = (st?.eff?.buildup || 0) + (fp === "自由" ? 0.20 : 0);
-    const anomMult = Math.max(0.45, (amVal / 115.0) * (1 + buildupBonus));
+    const coreLv = Math.max(0, Math.min(6, Math.round(Number(m.cfg?.coreLv ?? 6))));
+    const coreScale = 0.45 + (coreLv / 6.0) * 0.55;
+    const initErForAm = st?.init_er ?? erPerSec;
+    let amVal = st ? st.init_am + (st.eff?.c_am_flat || 0) : ch.am || 100;
+    if (ch.id === "1561" && initErForAm > 1.2) {
+      amVal += Math.min(84, (initErForAm - 1.2) * 50) * coreScale;
+    } else if (ch.id === "1651" && initErForAm > 1.2) {
+      amVal += Math.min(140, ((initErForAm - 1.2) / 0.12) * 10) * coreScale;
+    }
+    const buildupBonus = st?.eff?.buildup || 0;
+    const buildupResShred =
+      (freedomBluesElems.has(ch.eb) ? 0.20 : 0) +
+      (ch.eb !== "Lumiflux" ? velinaBuildupResShred : 0);
+    const buildupResM = calcBuildupResMult(elemRes, buildupResShred);
+    const anomMult = Math.max(0.25, (amVal / 115.0) * (1 + buildupBonus) * buildupResM);
 
-    const initEnergy = Math.min(120, 68 + (erPerSec > 1.8 ? 14 : 0));
+    const initEnergy = resourceType === "adrenaline" ? 72 : Math.min(120, 68 + (erPerSec > 1.8 ? 14 : 0));
     const decibelCap = hasJuFufu || ch.id === "1551" || (ch.id === "1601" && (m.m ?? m.cfg?.m ?? 0) >= 2) ? 4000 : 3000;
     const startDec = idx === 0 ? initDecibelBase : Math.round(initDecibelBase * 0.98);
 
@@ -1479,10 +1711,13 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
       cid: ch.id,
       name: ch.n,
       fourPc: fp,
+      resourceType,
       bar: resolveAgentAnomalyBar(ch),
       erPerSec,
       dazeMult,
       anomMult,
+      estAtk: st?.init_atk || ch.atk * 2.1 || 2800,
+      estAp: (st?.init_ap || ch.ap || 150) + (st?.eff?.c_ap || 0),
       nonDiluting: ch.id === "1411",
       decibelCap,
       energy: initEnergy,
@@ -1495,7 +1730,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
       decibelPeak: startDec,
       decibelDeficits: 0,
       ultsUsed: 0,
-      freeUltTokens: hasDialyn && idx === 0 && isDpsRole(ch.wt) ? 0 : 0,
+      freeUltTokens: 0,
       freeUltsUsed: 0,
       hormoneUntil: -1,
       hormoneReadyAt: 0,
@@ -1508,12 +1743,12 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
       covRinaMv: 0,
       covHormoneMv: 0,
       covFrostbiteMv: 0,
+      covWindContamMv: 0,
       catMv: { basic: 0, dash: 0, ex: 0, chain: 0, ult: 0, aftershock: 0 }
     });
   });
 
-  // Buff Windows & Global Squad Buff Timers
-  const buffWindows: any[] = [];
+  // Global Squad Buff & Physics State (persisted across Cycle 0 -> Cycle 1 periodic wrap!)
   let nicoleUntil = -1;
   let rinaUntil = -1;
   let protoUntil = -1;
@@ -1522,25 +1757,48 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
   let frostbiteUntil = -1;
   let flinchUntil = -1;
   let icefireUntil = -1;
+  let windsweptUntil = -1;
+  let contaminatedBar: AnomalyBarCode | null = null;
+  let contaminatedElem: AnomalyParentElem | null = null;
+  let prismUntil = -1;
   let astralStacks = 0;
   let astralUntil = -1;
 
-  // Boss Daze & Stun State
   let dazeGauge = 0;
   let peakDaze = 0;
   let inStun = false;
   let stunRemSec = 0;
+  let stunPauseRem = 0; // 1.0s critical stun entry pause & 1.0s non-stacking Chain Attack pause
   let autoStunTriggered = false;
   let autoStunStartSec: number | null = null;
   let autoStunEndSec: number | null = null;
   let totalizeTriggered = false;
-  const dazeCurve: Array<{ t: number; dazePct: number; inStun: boolean; stunRemSec: number }> = [];
 
-  // Multi-Element Anomaly & Polarity Disorder State
   const anomGauges: Record<string, number> = {};
   const anomContribs: Record<string, Record<string, number>> = {};
-  const activeAnomalies: Record<string, { start: number; until: number; ownerCid: string }> = {};
+  const barProcCounts: Record<string, number> = {};
+  const activeAnomalies: Record<string, { start: number; until: number; ownerCid: string; ownerAtk: number }> = {};
   let lastDisorderSec = -99;
+
+  const hasSunbringer = activeMembers.some((m) => m.ch.id === "1601");
+  const sunMember = activeMembers.find((m) => m.ch.id === "1601") || null;
+  const sunMLevel = sunMember ? (sunMember.m ?? sunMember.cfg?.m ?? 0) : 0;
+  let sunbringerWishCore = false;
+  let jinhenPoolMv = 0;
+  let sunUltJinhenMv = 0; // Tracks Ult-only Embermark for accurate M6 (+80% of Ult Embermark, NOT full pool!)
+  let jinhenTeammateMv = 0;
+  let jinmieTotalMv = 0;
+
+  const hasRemielle = activeMembers.some((m) => m.ch.id === "1581");
+  const remMember = activeMembers.find((m) => m.ch.id === "1581") || null;
+  const remMLevel = remMember ? (remMember.m ?? remMember.cfg?.m ?? 0) : 0;
+  let refringeNodes = 0;
+  let voidflareQueue: Array<{ bar: AnomalyBarCode; barZh: string; sourceCid: string; tStored: number }> = [];
+  let voidflareCount = 0;
+
+  // Cycle-1 Measurement Outputs
+  const buffWindows: any[] = [];
+  const dazeCurve: Array<{ t: number; dazePct: number; inStun: boolean; stunRemSec: number }> = [];
   const anomEvents: Array<{ t: number; bar: AnomalyBarCode; barZh: string; cid: string; purity: number }> = [];
   const disorderEvents: Array<{
     t: number;
@@ -1554,65 +1812,44 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     actorCid?: string;
     ratioLabel?: string;
   }> = [];
-
-  // Settlement Trackers: Sunbringer 「烬痕 → 烬灭」, Hugo 「决算」, Polarity Disorder
-  const hasSunbringer = activeMembers.some((m) => m.ch.id === "1601");
-  const sunMember = activeMembers.find((m) => m.ch.id === "1601") || null;
-  const sunMLevel = sunMember ? (sunMember.m ?? sunMember.cfg?.m ?? 0) : 0;
-  let sunbringerWishCore = false;
-  let jinhenPoolMv = 0;
-  let jinhenTeammateMv = 0;
-  let jinmieTotalMv = 0;
+  const vortexEvents: Array<{
+    t: number;
+    triggerBar: AnomalyBarCode;
+    underlayBar: AnomalyBarCode;
+    underlayZh: string;
+    underlayElem: AnomalyParentElem;
+    actorCid: string;
+    tRem: number;
+    mvPct: number;
+    triggeredByWind: boolean;
+  }> = [];
+  const refringeEvents: Array<{
+    t: number;
+    bar: AnomalyBarCode;
+    barZh: string;
+    sourceCid: string;
+    nodeIdx: number;
+    voidflareAfter: number;
+  }> = [];
+  const luminizeEvents: Array<{
+    t: number;
+    cid: string;
+    blockId: string;
+    blockLabel: string;
+    consumedCount: number;
+    underlayBar: AnomalyBarCode;
+    underlayZh: string;
+    isDoubleM6: boolean;
+  }> = [];
   const hugoRemSamples: number[] = [];
-  const detonatedJinmieSet = new Set<number>();
-  const polarityTriggeredSet = new Set<number>();
   const settlementEvents: Array<{
     t: number;
-    kind: "jinmie" | "totalize";
+    kind: "jinmie" | "totalize" | "vortex" | "luminize";
     cid: string;
     label: string;
     mvValue: number;
     detail: string;
   }> = [];
-
-  const grantDecibels = (actorCid: string, amount: number) => {
-    if (amount <= 0) return;
-    agentStates.forEach((st, cid) => {
-      const gain = cid === actorCid ? amount : amount * 0.45;
-      st.decibel = Math.min(st.decibelCap, st.decibel + gain);
-      st.decibelEarned += gain;
-      if (st.decibel > st.decibelPeak) st.decibelPeak = st.decibel;
-    });
-  };
-
-  // Pre-initialize per-block tracking fields
-  const startedSet = new Set<number>();
-  sortedBlocks.forEach((b) => {
-    b._energyOk = true;
-    b._decibelOk = true;
-    b._resourceScale = 1.0;
-    b._realStunTicks = 0;
-    b._totalTicks = 0;
-    b._energyAtCast = 0;
-    b._decibelAtCast = 0;
-    b._nicoleTicks = 0;
-    b._rinaTicks = 0;
-    b._hormoneTicks = 0;
-    b._frostbiteTicks = 0;
-    b._protoTicks = 0;
-    b._swingTicks = 0;
-    b._moonlightTicks = 0;
-    b._astralSum = 0;
-    b._forceFullStun = false;
-    b._appliedStunExtSec = 0;
-    b._totalizeRemSec = 0;
-    b._totalizeMvPct = 0;
-    b._totalizeDazeRefundPct = 0;
-    b._jinmieSettledMv = 0;
-    b._jinmieExtraM6Mv = 0;
-    b._jinmieTeammateMv = 0;
-    b._polarityEvent = null;
-  });
 
   let astralStackWeightedSum = 0;
   let protoWeightedSum = 0;
@@ -1620,531 +1857,1135 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
   let moonlightWeightedSum = 0;
   let squadActiveMvSum = 0;
 
-  const totalSteps = Math.max(1, Math.ceil(cycleSec / DT));
-
-  for (let step = 0; step <= totalSteps; step++) {
-    const t = Number((step * DT).toFixed(4));
-
-    // 1. Trigger block-start discrete events (Energy/Decibel spend, Hormone swap-in, QA/Set buffs, Wish Core, Stun Ext, Totalize)
-    sortedBlocks.forEach((b, idx) => {
-      if (startedSet.has(idx) || t + 1e-5 < b._startSec) return;
-      startedSet.add(idx);
-      const st = agentStates.get(b.cid);
-      if (!st) return;
-
-      b._energyAtCast = st.energy;
-      b._decibelAtCast = st.decibel;
-
-      // Hormone Punk 4pc: +25% ATK for 10s upon entering field (20s CD)
-      if (st.fourPc === "激素" && t >= st.hormoneReadyAt) {
-        st.hormoneUntil = t + 10.0;
-        st.hormoneReadyAt = t + 20.0;
-        buffWindows.push({
-          id: `hormone_${st.cid}`,
-          label: `${st.name}·激素朋克10s`,
-          kind: "set",
-          start: t,
-          end: t + 10.0
-        });
-      }
-
-      // Energy expenditure on EX Special
-      if (b._energyCost > 0) {
-        if (st.energy + 1e-4 >= b._energyCost) {
-          st.energy -= b._energyCost;
-          b._energyOk = true;
-        } else {
-          const avail = Math.max(0, st.energy);
-          const deficit = b._energyCost - avail;
-          st.energy = 0;
-          st.energyDeficits += 1;
-          b._energyOk = false;
-          b._resourceScale *= Math.max(0.48, 0.45 + 0.55 * (avail / b._energyCost));
-          if (st.energyDeficits <= 2) {
-            tlDiagnostics.push(
-              `[能量断档] ${st.name} 在 ${t.toFixed(1)}s 释放「${b.label}」时能量仅 ${avail.toFixed(0)}/${b._energyCost} (缺口 ${deficit.toFixed(0)} 点)，动作已按普攻垫刀折算`
-            );
-          }
-        }
-        if (st.energy < st.energyMin) st.energyMin = st.energy;
-      }
-
-      // Dialyn grants 1 Free Upgraded Ultimate token to Slot 0 Attack/Rupture/Armorer carry
-      if (b._grantsFreeUlt) {
-        const carrySt = agentStates.get(activeMembers[0].ch.id);
-        if (carrySt && isDpsRole(carrySt.m.ch.wt) && carrySt.cid !== st.cid) {
-          carrySt.freeUltTokens = Math.min(1, carrySt.freeUltTokens + 1);
-        }
-      }
-
-      // Decibel expenditure on Ultimate (3000 cost, 0 if Sunbringer Wish Core 2nd Ult, or Dialyn Free Ult token)
-      if (b.cat === "ult") {
-        if (b._decibelCost === 0 && b._requiresWishCore) {
-          if (sunbringerWishCore) {
-            sunbringerWishCore = false;
-            b._decibelOk = true;
-          } else {
-            b._decibelOk = false;
-            b._resourceScale *= 0.65;
-            tlDiagnostics.push(
-              `[愿核未就绪] ${st.name} 在 ${t.toFixed(1)}s 释放「${b.label}」前未先通过一段大将「旗令」转化为「愿核」`
-            );
-          }
-        } else {
-          const ultCost = b._decibelCost > 0 ? b._decibelCost : 3000;
-          if (st.freeUltTokens > 0) {
-            st.freeUltTokens -= 1;
-            st.freeUltsUsed += 1;
-            st.ultsUsed += 1;
-            b._decibelOk = true;
-          } else if (st.decibel + 1e-3 >= ultCost) {
-            st.decibel -= ultCost;
-            st.ultsUsed += 1;
-            b._decibelOk = true;
-          } else {
-            const avail = Math.max(0, st.decibel);
-            const deficit = ultCost - avail;
-            st.decibel = 0;
-            st.decibelDeficits += 1;
-            st.ultsUsed += avail / ultCost;
-            b._decibelOk = false;
-            b._resourceScale *= Math.max(0.35, avail / ultCost);
-            if (st.decibelDeficits <= 2) {
-              tlDiagnostics.push(
-                `[喧响不足] ${st.name} 在 ${t.toFixed(1)}s 释放终结技时喧响值仅 ${Math.round(avail)}/${ultCost} (缺口 ${Math.round(deficit)} 点)`
-              );
-            }
-          }
-          // Ju Fufu (1391) refunds +300 Decibels to DPS agents after casting a 3000-Decibel Ultimate!
-          if (hasJuFufu && isDpsRole(st.m.ch.wt)) {
-            st.decibel = Math.min(st.decibelCap, st.decibel + 300);
-            st.decibelEarned += 300;
-          }
-        }
-      }
-
-      // Sunbringer 1st Ult converts Banner into Wish Core for 0-Decibel 2nd Ult
-      if (b._grantsWishCore) {
-        sunbringerWishCore = true;
-      }
-
-      // Dynamic Stun Extension (e.g. Sunbringer 2nd Ult +1.0s Stun Extension)
-      if (b._extendsStunSec > 0 && inStun) {
-        stunRemSec += b._extendsStunSec;
-        if (autoStunEndSec !== null) autoStunEndSec += b._extendsStunSec;
-        b._appliedStunExtSec = b._extendsStunSec;
-        tlDiagnostics.push(
-          `[延失衡结算] ${st.name} 在 ${t.toFixed(1)}s 释放「${b.label}」，延长当前 Boss 失衡持续时间 +${b._extendsStunSec.toFixed(1)}s`
-        );
-      }
-
-      // Team-wide instant energy restore (e.g. Yuzuha Ult +25, Nicole/Rina Ult)
-      if (b._teamEnergyGen > 0) {
-        agentStates.forEach((mate) => {
-          mate.energy = Math.min(120, mate.energy + b._teamEnergyGen);
-        });
-      }
-
-      // Quick Assist & Astral Voice 4pc (+1 stack up to 3, 15s)
-      if (b._triggersQA || b.cat === "qa") {
-        astralStacks = (t <= astralUntil ? Math.min(3, astralStacks + 1) : 1);
-        astralUntil = t + 15.0;
-      }
-
-      // Proto Punk 4pc: +15% DMG for 10s on Parry / Assist
-      if (b._isParry) {
-        protoUntil = t + 10.0;
-      }
-
-      // Swing Jazz 4pc: +15% DMG for 12s on Chain or Ultimate
-      if (st.fourPc === "摇摆" && (b.cat === "chain" || b.cat === "ult")) {
-        swingUntil = t + 12.0;
-        buffWindows.push({ id: "swing", label: "摇摆爵士4(+15%伤)", kind: "set", start: t, end: t + 12.0 });
-      }
-
-      // Moonlight Lullaby 4pc: +18% DMG for 25s when Support casts EX or Ult
-      if (st.fourPc === "月光" && st.m.ch.wt === "Support" && (b.cat === "ex" || b.cat === "ult")) {
-        moonlightUntil = t + 25.0;
-      }
-
-      // Character-specific Buff Windows (Nicole, Rina M0/M1, Astra, Yuzuha, Veil, etc.)
-      if (b.buffTag) {
-        const hitDelay = Math.min(0.35, (b.swapDur || 0.6) * 0.45);
-        const wStart = t + hitDelay;
-        const rinaDur = st.m.m >= 1 ? 11.0 : 5.5;
-        const wDur = b.buffTag.id === "rina" ? rinaDur : (b.buffTag.dur || 4.0);
-        const wEnd = wStart + wDur;
-        buffWindows.push({
-          id: b.buffTag.id,
-          label: b.buffTag.label,
-          kind: "char",
-          start: wStart,
-          end: wEnd
-        });
-        if (b.buffTag.id === "nicole") nicoleUntil = Math.max(nicoleUntil, wEnd);
-        if (b.buffTag.id === "rina") rinaUntil = Math.max(rinaUntil, wEnd);
-      }
-
-      // Hugo (1291) Totalize ("决算"): official dynamic MV (+1000% + 280%×min(5,t) + 100%×max(0,min(10,t-5))) & exact daze refund
-      // At M2+, Ultimate triggers Totalize WITHOUT ending Stun so EX can immediately trigger a 2nd Totalize!
-      if (b._totalizesStun && inStun && stunRemSec > 0.3) {
-        const hugoM = st.m.m ?? st.m.cfg?.m ?? 0;
-        const endsStun = b._totalizesStun === "ex" || hugoM < 2;
-        const settledRem = stunRemSec;
-        const mvBonusPct = Math.round(calcHugoTotalizeMvPct(settledRem));
-        const refundRatio = endsStun ? calcHugoTotalizeDazeRefundRatio(settledRem) : 0;
-        const dazeRefund = refundRatio * dazeThreshold;
-
-        b._forceFullStun = true;
-        b._totalizeRemSec = Number(settledRem.toFixed(2));
-        b._totalizeMvPct = mvBonusPct;
-        b._totalizeDazeRefundPct = Math.round(refundRatio * 100);
-        hugoRemSamples.push(settledRem);
-        totalizeTriggered = true;
-
-        settlementEvents.push({
-          t,
-          kind: "totalize",
-          cid: st.cid,
-          label: endsStun ? `决算 +${mvBonusPct}%` : `M2大招决算 +${mvBonusPct}%`,
-          mvValue: mvBonusPct,
-          detail: endsStun
-            ? `剩余失衡 ${settledRem.toFixed(1)}s，触发【决算】引爆 +${mvBonusPct}% 额外倍率并返还 ${Math.round(refundRatio * 100)}% 失衡值`
-            : `M2 终结技在剩余 ${settledRem.toFixed(1)}s 时触发【决算】(+${mvBonusPct}% 倍率) 且保留失衡状态，可衔接强化E二次决算`
-        });
-
-        if (endsStun) {
-          inStun = false;
-          stunRemSec = 0;
-          autoStunEndSec = t + Math.min(1.0, b.totalDur * 0.6);
-          dazeGauge = dazeRefund;
-          tlDiagnostics.push(
-            `[雨果决算结算] 雨果在失衡剩余 ${settledRem.toFixed(1)}s 时触发【决算】(+${mvBonusPct}% 倍率)，结束失衡并返还 ${Math.round(refundRatio * 100)}% 失衡值`
-          );
-        } else {
-          tlDiagnostics.push(
-            `[雨果M2双决算] 雨果终结技在剩余 ${settledRem.toFixed(1)}s 时触发不结束失衡的【决算】(+${mvBonusPct}% 倍率)`
-          );
-        }
+  const grantDecibels = (actorCid: string, amount: number, record: boolean) => {
+    if (amount <= 0) return;
+    const mateShare = getCompanionDecibelShare(actorCid);
+    agentStates.forEach((st, cid) => {
+      const gain = cid === actorCid ? amount : amount * mateShare;
+      st.decibel = Math.min(st.decibelCap, st.decibel + gain);
+      if (record) {
+        st.decibelEarned += gain;
+        if (st.decibel > st.decibelPeak) st.decibelPeak = st.decibel;
       }
     });
+  };
 
-    // 2. Passive Energy Regeneration over DT
-    agentStates.forEach((st) => {
-      st.energy = Math.min(120, st.energy + st.erPerSec * DT);
-      if (st.energy < st.energyMin) st.energyMin = st.energy;
+  // Pre-build sorted discrete timeline checkpoints in [0, cycleSec]
+  type EvKind = "end" | "buff" | "pol" | "start" | "swap_end";
+  interface TimelineEv {
+    t: number;
+    order: number;
+    kind: EvKind;
+    idx: number;
+  }
+  const evList: TimelineEv[] = [];
+  const timeSet = new Set<number>([0, cycleSec]);
+  sortedBlocks.forEach((b, idx) => {
+    const tS = Math.max(0, Math.min(cycleSec, b._startSec));
+    const tSw = Math.max(0, Math.min(cycleSec, b._swapEndSec));
+    const tE = Math.max(0, Math.min(cycleSec, b._endSec));
+    evList.push({ t: tS, order: 3, kind: "start", idx });
+    evList.push({ t: tSw, order: 1, kind: "swap_end", idx });
+    evList.push({ t: tE, order: 0, kind: "end", idx });
+    timeSet.add(tS);
+    timeSet.add(tSw);
+    timeSet.add(tE);
+    if (b._buffStartSec >= 0) {
+      const tB = Math.max(0, Math.min(cycleSec, b._buffStartSec));
+      evList.push({ t: tB, order: 2, kind: "buff", idx });
+      timeSet.add(tB);
+    }
+    if (b._polTriggerSec >= 0) {
+      const tP = Math.max(0, Math.min(cycleSec, b._polTriggerSec));
+      evList.push({ t: tP, order: 2, kind: "pol", idx });
+      timeSet.add(tP);
+    }
+  });
+  evList.sort((a, b) => a.t - b.t || a.order - b.order);
+  const checkpoints = [...timeSet].sort((a, b) => a - b);
+
+  const runSingleCycle = (record: boolean) => {
+    // Reset per-block accumulators for this pass
+    sortedBlocks.forEach((b) => {
+      b._energyOk = true;
+      b._decibelOk = true;
+      b._resourceScale = 1.0;
+      b._realStunTime = 0;
+      b._totalTime = 0;
+      b._energyAtCast = 0;
+      b._decibelAtCast = 0;
+      b._nicoleTime = 0;
+      b._rinaTime = 0;
+      b._hormoneTime = 0;
+      b._frostbiteTime = 0;
+      b._windContamTime = 0;
+      b._protoTime = 0;
+      b._swingTime = 0;
+      b._moonlightTime = 0;
+      b._astralTimeSum = 0;
+      b._forceFullStun = false;
+      b._appliedStunExtSec = 0;
+      b._totalizeRemSec = 0;
+      b._totalizeMvPct = 0;
+      b._totalizeDazeRefundPct = 0;
+      b._jinmieSettledMv = 0;
+      b._jinmieExtraM6Mv = 0;
+      b._jinmieTeammateMv = 0;
+      b._polarityEvent = null;
+      b._vortexEvent = null;
+      b._luminizeEvent = null;
     });
 
-    // 3. Active Block Continuous Contributions over DT (Energy gen, Decibel gen, Daze, Anomaly, Buff Coverage)
-    if (t > astralUntil) astralStacks = 0;
-    const nicoleActive = t <= nicoleUntil || buffWindows.some((w) => w.id === "nicole" && t >= w.start && t <= w.end);
-    const rinaActive = t <= rinaUntil || buffWindows.some((w) => w.id === "rina" && t >= w.start && t <= w.end);
-    const frostbiteActive = t <= frostbiteUntil;
-    const flinchActive = t <= flinchUntil;
-    const icefireActive = t <= icefireUntil;
-    const protoActive = t <= protoUntil;
-    const swingActive = t <= swingUntil;
-    const moonlightActive = t <= moonlightUntil;
+    if (record) {
+      agentStates.forEach((st) => {
+        st.energyStart = st.energy;
+        st.energyMin = st.energy;
+        st.energyDeficits = 0;
+        st.decibelStart = st.decibel;
+        st.decibelEarned = 0;
+        st.decibelPeak = st.decibel;
+        st.decibelDeficits = 0;
+        st.ultsUsed = 0;
+        st.freeUltsUsed = 0;
+        st.mvTotal = 0;
+        st.mvTruncLost = 0;
+        st.mvRealStun = 0;
+        st.mvTagStun = 0;
+        st.mvWeightedScaleSum = 0;
+        st.covNicoleMv = 0;
+        st.covRinaMv = 0;
+        st.covHormoneMv = 0;
+        st.covFrostbiteMv = 0;
+        st.covWindContamMv = 0;
+        st.catMv = { basic: 0, dash: 0, ex: 0, chain: 0, ult: 0, aftershock: 0 };
+      });
+      peakDaze = inStun ? dazeThreshold : dazeGauge;
+      autoStunTriggered = inStun;
+      autoStunStartSec = inStun ? 0 : null;
+      autoStunEndSec = null;
+      totalizeTriggered = false;
+      jinmieTotalMv = 0;
+      voidflareCount = 0;
+      astralStackWeightedSum = 0;
+      protoWeightedSum = 0;
+      swingWeightedSum = 0;
+      moonlightWeightedSum = 0;
+      squadActiveMvSum = 0;
+    }
 
-    sortedBlocks.forEach((b, idx) => {
-      if (t < b._startSec || t >= b._endSec) return;
-      const st = agentStates.get(b.cid);
-      if (!st) return;
-
-      const dur = Math.max(DT, b._endSec - b._startSec);
-      const fracDt = DT / dur;
-      const effScale = b._effFactor * b._resourceScale;
-
-      // Active hit Energy & Decibels (concentrated during on-field swapDur + 35% off-field linger)
-      const inOnField = t < b._swapEndSec;
-      const genWeight = inOnField
-        ? DT / Math.max(DT, (b._swapEndSec - b._startSec) + 0.35 * b._lingerSec)
-        : (0.35 * DT) / Math.max(DT, (b._swapEndSec - b._startSec) + 0.35 * b._lingerSec);
-
-      if (b._energyGen > 0) {
-        st.energy = Math.min(120, st.energy + b._energyGen * genWeight);
-      }
-      if (b._decibelGen > 0) {
-        grantDecibels(st.cid, b._decibelGen * genWeight * effScale);
-      }
-
-      // Boss Daze accumulation (when out of Stun)
-      if (!inStun) {
-        const flinchMult = flinchActive ? 1.075 : 1.0;
-        const rawDaze = Math.max(0, Number(b.daze) || 120) * effScale * st.dazeMult * flinchMult * fracDt * 1.42;
-        dazeGauge += rawDaze;
-        if (dazeGauge > peakDaze) peakDaze = dazeGauge;
-        if (dazeGauge >= dazeThreshold) {
-          inStun = true;
-          stunRemSec = maxStunDur;
-          dazeGauge = 0;
-          peakDaze = dazeThreshold;
-          if (!autoStunTriggered) {
-            autoStunTriggered = true;
-            autoStunStartSec = t;
-            autoStunEndSec = Math.min(cycleSec + 4.0, t + maxStunDur);
-          }
-          grantDecibels(st.cid, 200);
+    const pushDebuffWin = (id: string, label: string, start: number, end: number) => {
+      for (let i = buffWindows.length - 1; i >= 0; i--) {
+        const prev = buffWindows[i];
+        if (prev.id === id && prev.label === label && prev.end >= start - 0.05) {
+          prev.end = Math.max(prev.end, end);
+          return;
         }
       }
+      buffWindows.push({ id, label, kind: "debuff", start, end });
+    };
 
-      // Anomaly Gauge Buildup & Authentic `t_rem` Disorder Check
-      const icefireMult = icefireActive ? 1.20 : 1.0;
-      const deltaAnom = Math.max(0, Number(b.anom) || 140) * effScale * st.anomMult * icefireMult * fracDt;
-      const bar = st.bar;
-      anomGauges[bar] = (anomGauges[bar] || 0) + deltaAnom;
-      if (!st.nonDiluting) {
-        if (!anomContribs[bar]) anomContribs[bar] = {};
-        anomContribs[bar][st.cid] = (anomContribs[bar][st.cid] || 0) + deltaAnom;
-      }
-
-      const barSpec = ANOMALY_BAR_SPECS[bar];
-      const barThresh = barSpec.baseGauge * anomResScale;
-      if (anomGauges[bar] >= barThresh) {
-        anomGauges[bar] -= barThresh;
-        const contribMap = anomContribs[bar] || {};
-        const totContrib = Object.values(contribMap).reduce((a, v) => a + v, 0);
-        const purity = totContrib > 0 ? (contribMap[st.cid] || 0) / totContrib : 1.0;
-        anomContribs[bar] = {};
-
-        anomEvents.push({ t, bar, barZh: barSpec.zhName, cid: st.cid, purity });
-        grantDecibels(st.cid, 120);
-
-        // Secondary debuff windows
-        const ext = barDurExt[bar] || 0;
-        if (bar === "Ice" || bar === "Frost") {
-          frostbiteUntil = Math.max(frostbiteUntil, t + 10.0 + ext);
-          buffWindows.push({ id: "frostbite", label: "霜寒(+10%暴伤)", kind: "debuff", start: t, end: t + 10.0 + ext });
-        }
-        if (bar === "Physical") {
-          flinchUntil = Math.max(flinchUntil, t + 10.0);
-        }
-        if (bar === "Frost") {
-          icefireUntil = Math.max(icefireUntil, t + 10.0);
-        }
-
-        // Check if ANY OTHER bar currently has an active Anomaly -> Disorder or 3.0s ICD Collision!
-        for (const [otherBarStr, activeInfo] of Object.entries(activeAnomalies)) {
-          const otherBar = otherBarStr as AnomalyBarCode;
-          if (otherBar === bar || activeInfo.until <= t) continue;
-          const tRem = activeInfo.until - t;
-          const otherExt = barDurExt[otherBar] || 0;
-          if (t - lastDisorderSec < DISORDER_ICD_SEC) {
-            disorderEvents.push({
-              t,
-              triggerBar: bar,
-              underlayBar: otherBar,
-              underlayZh: ANOMALY_BAR_SPECS[otherBar].zhName,
-              tRem,
-              mvPct: 0,
-              icdBlocked: true
-            });
-          } else {
-            const disMv = calcAuthenticDisorderMv(otherBar, tRem, otherExt);
-            lastDisorderSec = t;
-            delete activeAnomalies[otherBar];
-            grantDecibels(st.cid, 220);
-            disorderEvents.push({
-              t,
-              triggerBar: bar,
-              underlayBar: otherBar,
-              underlayZh: ANOMALY_BAR_SPECS[otherBar].zhName,
-              tRem,
-              mvPct: Math.round(disMv * 100),
-              icdBlocked: false
-            });
-          }
-          break;
-        }
-
-        activeAnomalies[bar] = { start: t, until: t + 10.0 + ext, ownerCid: st.cid };
-      }
-
-      // Polarity Disorder ("极性紊乱"): Yanagi (1221) / Alice (1401) / Nangong Yu (1511) / Kafka (1651)
-      // Triggers an extra Disorder settlement WITHOUT removing active Anomaly and WITHOUT colliding with the 3.0s regular Disorder ICD!
-      const polTriggerSec = b._startSec + Math.min(dur * 0.60, Math.max(0.25, (b.swapDur || dur) * 0.75));
-      if (b._triggersPolarityDisorder && !polarityTriggeredSet.has(idx) && t >= polTriggerSec) {
-        let bestBar: AnomalyBarCode | null = null;
-        let bestBaseMv = 0;
-        let bestTRem = 0;
-        for (const [aBarStr, activeInfo] of Object.entries(activeAnomalies)) {
-          if (activeInfo.until <= t) continue;
-          const aBar = aBarStr as AnomalyBarCode;
-          const rem = activeInfo.until - t;
-          const aExt = barDurExt[aBar] || 0;
-          const baseMv = calcAuthenticDisorderMv(aBar, rem, aExt);
-          if (baseMv > bestBaseMv) {
-            bestBaseMv = baseMv;
-            bestBar = aBar;
-            bestTRem = rem;
-          }
-        }
-        if (bestBar) {
-          polarityTriggeredSet.add(idx);
-          const pol = calcPolarityDisorderFromBase(st.cid, bestBaseMv, st.m.m ?? st.m.cfg?.m ?? 0);
-          grantDecibels(st.cid, 150);
-          const underlayZh = ANOMALY_BAR_SPECS[bestBar].zhName;
-          disorderEvents.push({
-            t,
-            triggerBar: bar,
-            underlayBar: bestBar,
-            underlayZh,
-            tRem: bestTRem,
-            mvPct: pol.mvPct,
-            icdBlocked: false,
-            isPolarity: true,
-            actorCid: st.cid,
-            ratioLabel: pol.ratioLabel
-          });
-          b._polarityEvent = {
-            t: Number(t.toFixed(2)),
-            underlayBar: bestBar,
-            underlayZh,
-            tRem: Number(bestTRem.toFixed(1)),
-            mvPct: pol.mvPct,
-            ratioLabel: pol.ratioLabel
-          };
-        }
-      }
-
-      // Frame-Accurate Damage & Buff Coverage Integration
-      const rawMvSlice = Math.max(10, Number(b.mv) || 1000) * b._effFactor * fracDt;
-      st.mvTotal += rawMvSlice;
-      st.mvWeightedScaleSum += rawMvSlice * b._resourceScale;
-      st.mvTruncLost += Math.max(10, Number(b.mv) || 1000) * (1 - b._effFactor) * fracDt;
-
-      const isBlockInRealStun = inStun || !!b._forceFullStun;
-      b._totalTicks += 1;
-      if (isBlockInRealStun) {
-        b._realStunTicks += 1;
-        st.mvRealStun += rawMvSlice;
-      }
-      if (b.phase === "stun") {
-        st.mvTagStun += rawMvSlice;
-      }
-
-      // Sunbringer (1601) 「烬痕 → 烬灭」 Snapshot Recording Pool & Detonation
-      // Records 60% of qualifying Sunbringer moves (+30% other moves at M2) & 40% of ALL-squad Armorer Maim (incl. teammates!),
-      // scaled by instantaneous stun multiplier & M2 ×1.35 accumulation; detonates as equal HP-loss true damage on 2nd Ult / Banner EX!
-      if (hasSunbringer) {
-        const instStunMult = isBlockInRealStun ? (Number(env?.stunMultBase) || 1.50) : 1.0;
-        const jinhenBoost = sunMLevel >= 2 ? 1.35 : 1.0;
-        const scaledMvSlice = rawMvSlice * b._resourceScale;
-        if (b.cid === "1601") {
-          const recRate = b._jinmieRecordRate > 0 ? b._jinmieRecordRate : (sunMLevel >= 2 ? 0.30 : 0);
-          const maimFrac = b._triggersMaim ? Math.min(0.6, b._maimMvFrac || 0.25) : 0;
-          const directRec = scaledMvSlice * (1 - maimFrac) * recRate * instStunMult * jinhenBoost;
-          const maimRec = scaledMvSlice * maimFrac * 0.40 * instStunMult * jinhenBoost;
-          jinhenPoolMv += directRec + maimRec;
-        } else if (b._triggersMaim) {
-          const mateRec = scaledMvSlice * Math.min(0.85, b._maimMvFrac || 0.50) * 0.40 * instStunMult * jinhenBoost;
-          jinhenPoolMv += mateRec;
-          jinhenTeammateMv += mateRec;
-        }
-
-        if (b._detonatesJinmie && !detonatedJinmieSet.has(idx) && t >= b._endSec - DT * 1.15) {
-          detonatedJinmieSet.add(idx);
-          if (jinhenPoolMv > 5) {
-            const settled = jinhenPoolMv;
-            const matePart = jinhenTeammateMv;
-            const m6Extra = (b._detonatesJinmie === "ult" && sunMLevel >= 6) ? settled * 0.80 : 0;
-            const totalBurst = settled + m6Extra;
-            jinmieTotalMv += totalBurst;
-            b._jinmieSettledMv = Math.round(settled);
-            b._jinmieExtraM6Mv = Math.round(m6Extra);
-            b._jinmieTeammateMv = Math.round(matePart);
-            const mateNote = matePart > 10 ? `（含队友毁伤跨人录伤 ${Math.round(matePart)} 等效倍率）` : "";
-            const m6Note = m6Extra > 10 ? ` + M6 追加80%(${Math.round(m6Extra)})` : "";
-            settlementEvents.push({
-              t,
-              kind: "jinmie",
-              cid: b.cid,
-              label: m6Extra > 0 ? "烬灭+M6追加80%" : "烬灭扣血结算",
-              mvValue: Math.round(totalBurst),
-              detail: `清空「烬痕」池，引爆 ${Math.round(settled)} 等效真伤倍率${m6Note}${mateNote}`
-            });
-            tlDiagnostics.push(
-              `[挽昼烬灭结算] 在 ${t.toFixed(1)}s 释放「${b.label}」引爆【烬灭】真伤扣血（等效录伤倍率 ${Math.round(totalBurst)}${mateNote}）`
-            );
-            jinhenPoolMv = 0;
-            jinhenTeammateMv = 0;
-          }
-        }
-      }
-
-      if (nicoleActive) {
-        st.covNicoleMv += rawMvSlice;
-        b._nicoleTicks += 1;
-      }
-      if (rinaActive) {
-        st.covRinaMv += rawMvSlice;
-        b._rinaTicks += 1;
-      }
-      if (t <= st.hormoneUntil) {
-        st.covHormoneMv += rawMvSlice;
-        b._hormoneTicks += 1;
-      }
-      if (frostbiteActive) {
-        st.covFrostbiteMv += rawMvSlice;
-        b._frostbiteTicks += 1;
-      }
-
-      const catKey = b.cat === "qa" || b.cat === "parry" ? "dash" : st.catMv[b.cat] !== undefined ? b.cat : "basic";
-      st.catMv[catKey] += rawMvSlice;
-
-      squadActiveMvSum += rawMvSlice;
-      astralStackWeightedSum += rawMvSlice * astralStacks;
-      b._astralSum += astralStacks;
-      if (protoActive) {
-        protoWeightedSum += rawMvSlice;
-        b._protoTicks += 1;
-      }
-      if (swingActive) {
-        swingWeightedSum += rawMvSlice;
-        b._swingTicks += 1;
-      }
-      if (moonlightActive) {
-        moonlightWeightedSum += rawMvSlice;
-        b._moonlightTicks += 1;
-      }
-    });
-
-    // 4. Advance Stun Countdown if in Stun
-    if (inStun) {
-      // Chain Attacks slightly slow real-time stun gauge decay in ZZZ (~0.55x rate during chain cutscenes)
-      const chainRunning = sortedBlocks.some((b) => b.cat === "chain" && t >= b._startSec && t < b._swapEndSec);
-      stunRemSec -= DT * (chainRunning ? 0.55 : 1.0);
-      if (stunRemSec <= 0) {
-        inStun = false;
-        stunRemSec = 0;
-        autoStunEndSec = t;
+    if (record) {
+      // Record carried-over Windswept/Contamination window from Cycle 0 (30s~50s aura spans multiple cycles!)
+      if (windsweptUntil > 0.1) {
+        const contamLabel = contaminatedBar
+          ? `风化·污染(${ANOMALY_BAR_SPECS[contaminatedBar].zhName})`
+          : barDurExt.Wind > 0
+          ? "风化·污染50s"
+          : "风化·污染30s";
+        pushDebuffWin("windswept", contamLabel, 0, windsweptUntil);
       }
     }
 
-    // Record Daze/Stun curve every 0.25s (every 5 steps)
-    if (step % 5 === 0 || step === totalSteps) {
+    const activeIdxSet = new Set<number>();
+    let evCursor = 0;
+    let nextCurveT = 0;
+    const EPS = 1e-6;
+
+    const emitCurveSample = (tSample: number) => {
+      if (!record) return;
       dazeCurve.push({
-        t: Number(t.toFixed(2)),
+        t: Number(tSample.toFixed(2)),
         dazePct: inStun ? 1.0 : Math.min(1.0, dazeGauge / dazeThreshold),
         inStun,
         stunRemSec: Number(stunRemSec.toFixed(2))
       });
+    };
+
+    const fireEventsAt = (tEv: number) => {
+      while (evCursor < evList.length && evList[evCursor].t <= tEv + EPS) {
+        const ev = evList[evCursor++];
+        const b = sortedBlocks[ev.idx];
+        const st = agentStates.get(b.cid);
+        if (!st) continue;
+
+        if (ev.kind === "end") {
+          // Sunbringer Jinmie detonation on 2nd Ult / Banner EX end (exact M6 Ult-only 80%!)
+          if (hasSunbringer && b._detonatesJinmie && jinhenPoolMv > 5) {
+            const settled = jinhenPoolMv;
+            const matePart = jinhenTeammateMv;
+            const m6Extra = b._detonatesJinmie === "ult" && sunMLevel >= 6 ? sunUltJinhenMv * 0.80 : 0;
+            const totalBurst = settled + m6Extra;
+            if (record) {
+              jinmieTotalMv += totalBurst;
+              b._jinmieSettledMv = Math.round(settled);
+              b._jinmieExtraM6Mv = Math.round(m6Extra);
+              b._jinmieTeammateMv = Math.round(matePart);
+              const mateNote = matePart > 10 ? `（含队友毁伤跨人录伤 ${Math.round(matePart)} 等效倍率）` : "";
+              const m6Note = m6Extra > 10 ? ` + M6 大招烬痕追加80%(${Math.round(m6Extra)})` : "";
+              settlementEvents.push({
+                t: tEv,
+                kind: "jinmie",
+                cid: b.cid,
+                label: m6Extra > 0 ? "烬灭+M6追加80%" : "烬灭扣血结算",
+                mvValue: Math.round(totalBurst),
+                detail: `清空「烬痕」池，引爆 ${Math.round(settled)} 等效真伤倍率${m6Note}${mateNote}`
+              });
+              tlDiagnostics.push(
+                `[挽昼烬灭结算] 在 ${tEv.toFixed(1)}s 释放「${b.label}」引爆【烬灭】真伤扣血（等效录伤倍率 ${Math.round(totalBurst)}${mateNote}）`
+              );
+            }
+            jinhenPoolMv = 0;
+            sunUltJinhenMv = 0;
+            jinhenTeammateMv = 0;
+          }
+
+          // Remielle (1581, Lumiflux) Luminize settlement: Basic/EX/Ult finisher consumes stored Voidflares!
+          if (
+            hasRemielle &&
+            b.cid === "1581" &&
+            (b.cat === "basic" || b.cat === "ex" || b.cat === "ult") &&
+            voidflareQueue.length > 0
+          ) {
+            const isDoubleM6 = b.cat === "basic" && remMLevel >= 6;
+            const maxConsume =
+              b.cat === "ult"
+                ? Math.min(3, voidflareQueue.length)
+                : isDoubleM6
+                ? Math.min(2, voidflareQueue.length)
+                : 1;
+            const consumed = voidflareQueue.splice(0, maxConsume);
+            const vf = consumed[consumed.length - 1];
+            const prismDur = remMLevel >= 2 ? 20.0 : 12.0;
+            prismUntil = Math.max(prismUntil, tEv + prismDur);
+            if (record && vf) {
+              const lumEv = {
+                t: tEv,
+                cid: "1581",
+                blockId: b.id || "",
+                blockLabel: b.label || "",
+                consumedCount: consumed.length,
+                underlayBar: vf.bar,
+                underlayZh: vf.barZh,
+                isDoubleM6
+              };
+              luminizeEvents.push(lumEv);
+              b._luminizeEvent = {
+                t: Number(tEv.toFixed(2)),
+                consumedCount: consumed.length,
+                underlayBar: vf.bar,
+                underlayZh: vf.barZh,
+                isDoubleM6
+              };
+              settlementEvents.push({
+                t: tEv,
+                kind: "luminize",
+                cid: "1581",
+                label: isDoubleM6 ? `耀化×2(${vf.barZh})` : `耀化(${vf.barZh}×${consumed.length})`,
+                mvValue: consumed.length * 100,
+                detail: `蕾米埃尔「${b.label}」消耗 ${consumed.length} 枚虚耀引爆【耀化】结算（存储底色：${vf.barZh}），刷新折光棱镜 ${prismDur}s`
+              });
+              pushDebuffWin(
+                "refringe_prism",
+                remMLevel >= 2 ? "折光棱镜20s(-15%防)" : "折光棱镜12s",
+                tEv,
+                tEv + prismDur
+              );
+            }
+          }
+          activeIdxSet.delete(ev.idx);
+        } else if (ev.kind === "buff" && b.buffTag) {
+          // Authentic hitDelay-delayed buff activation!
+          const rinaDur = (st.m.m ?? st.m.cfg?.m ?? 0) >= 1 ? 11.0 : 5.5;
+          const wDur = b.buffTag.id === "rina" ? rinaDur : b.buffTag.dur || 4.0;
+          const wEnd = tEv + wDur;
+          if (record) {
+            buffWindows.push({
+              id: b.buffTag.id,
+              label: b.buffTag.label,
+              kind: "char",
+              start: tEv,
+              end: wEnd
+            });
+          }
+          if (b.buffTag.id === "nicole") nicoleUntil = Math.max(nicoleUntil, wEnd);
+          if (b.buffTag.id === "rina") rinaUntil = Math.max(rinaUntil, wEnd);
+        } else if (ev.kind === "pol" && b._triggersPolarityDisorder) {
+          // Polarity Disorder: non-clearing, ICD-free, authentic Yanagi AP-scaled / Alice 100% / Kafka
+          let bestBar: AnomalyBarCode | null = null;
+          let bestBaseMv = 0;
+          let bestTRem = 0;
+          let bestOwnerAtk = st.estAtk;
+          for (const [aBarStr, activeInfo] of Object.entries(activeAnomalies)) {
+            if (activeInfo.until <= tEv + EPS) continue;
+            const aBar = aBarStr as AnomalyBarCode;
+            const aSpec = ANOMALY_BAR_SPECS[aBar];
+            if (!aSpec || aSpec.canTriggerDisorder === false) continue;
+            const rem = activeInfo.until - tEv;
+            const aExt = barDurExt[aBar] || 0;
+            const baseMv = calcAuthenticDisorderMv(aBar, rem, aExt);
+            if (baseMv > bestBaseMv) {
+              bestBaseMv = baseMv;
+              bestBar = aBar;
+              bestTRem = rem;
+              bestOwnerAtk = activeInfo.ownerAtk || st.estAtk;
+            }
+          }
+          if (bestBar) {
+            const pol = calcPolarityDisorderFromBase(
+              st.cid,
+              bestBaseMv,
+              st.m.m ?? st.m.cfg?.m ?? 0,
+              st.estAp,
+              bestOwnerAtk
+            );
+            grantDecibels(st.cid, 150, record);
+            if (record) {
+              const underlayZh = ANOMALY_BAR_SPECS[bestBar].zhName;
+              disorderEvents.push({
+                t: tEv,
+                triggerBar: st.bar,
+                underlayBar: bestBar,
+                underlayZh,
+                tRem: bestTRem,
+                mvPct: pol.mvPct,
+                icdBlocked: false,
+                isPolarity: true,
+                actorCid: st.cid,
+                ratioLabel: pol.ratioLabel
+              });
+              b._polarityEvent = {
+                t: Number(tEv.toFixed(2)),
+                underlayBar: bestBar,
+                underlayZh,
+                tRem: Number(bestTRem.toFixed(1)),
+                mvPct: pol.mvPct,
+                ratioLabel: pol.ratioLabel
+              };
+            }
+          }
+        } else if (ev.kind === "start") {
+          activeIdxSet.add(ev.idx);
+          b._energyAtCast = st.energy;
+          b._decibelAtCast = st.decibel;
+
+          // Hormone Punk 4pc: +25% ATK for 10s upon entering field (20s CD)
+          if (st.fourPc === "激素" && tEv + EPS >= st.hormoneReadyAt) {
+            st.hormoneUntil = tEv + 10.0;
+            st.hormoneReadyAt = tEv + 20.0;
+            if (record) {
+              buffWindows.push({
+                id: `hormone_${st.cid}`,
+                label: `${st.name}·激素朋克10s`,
+                kind: "set",
+                start: tEv,
+                end: tEv + 10.0
+              });
+            }
+          }
+
+          // Resource expenditure on EX Special (Energy / Adrenaline / Sharpness)
+          if (b._energyCost > 0) {
+            if (st.energy + 1e-4 >= b._energyCost) {
+              st.energy -= b._energyCost;
+              b._energyOk = true;
+            } else {
+              const avail = Math.max(0, st.energy);
+              const deficit = b._energyCost - avail;
+              st.energy = 0;
+              b._energyOk = false;
+              b._resourceScale *= Math.max(0.48, 0.45 + 0.55 * (avail / b._energyCost));
+              if (record) {
+                st.energyDeficits += 1;
+                if (st.energyDeficits <= 2) {
+                  const resLabel =
+                    st.resourceType === "adrenaline" ? "闪能" : st.resourceType === "sharpness" ? "锋芒" : "能量";
+                  tlDiagnostics.push(
+                    `[${resLabel}断档] ${st.name} 在 ${tEv.toFixed(1)}s 释放「${b.label}」时${resLabel}仅 ${avail.toFixed(0)}/${b._energyCost} (缺口 ${deficit.toFixed(0)} 点)，动作已按普攻垫刀折算`
+                  );
+                }
+              }
+            }
+            if (record && st.energy < st.energyMin) st.energyMin = st.energy;
+          }
+
+          // Dialyn grants 1 Free Upgraded Ultimate token to Slot 0 DPS carry
+          if (b._grantsFreeUlt) {
+            const carrySt = agentStates.get(activeMembers[0].ch.id);
+            if (carrySt && isDpsRole(carrySt.m.ch.wt) && carrySt.cid !== st.cid) {
+              carrySt.freeUltTokens = Math.min(1, carrySt.freeUltTokens + 1);
+            }
+          }
+
+          // Decibel expenditure on Ultimate (3000 cost, 0 if Sunbringer Wish Core 2nd Ult, or Dialyn Free Ult token)
+          if (b.cat === "ult") {
+            if (b._decibelCost === 0 && b._requiresWishCore) {
+              if (sunbringerWishCore) {
+                sunbringerWishCore = false;
+                b._decibelOk = true;
+              } else {
+                b._decibelOk = false;
+                b._resourceScale *= 0.65;
+                if (record) {
+                  tlDiagnostics.push(
+                    `[愿核未就绪] ${st.name} 在 ${tEv.toFixed(1)}s 释放「${b.label}」前未先通过一段大将「旗令」转化为「愿核」`
+                  );
+                }
+              }
+            } else {
+              const ultCost = b._decibelCost > 0 ? b._decibelCost : 3000;
+              if (st.freeUltTokens > 0) {
+                st.freeUltTokens -= 1;
+                if (record) {
+                  st.freeUltsUsed += 1;
+                  st.ultsUsed += 1;
+                }
+                b._decibelOk = true;
+              } else if (st.decibel + 1e-3 >= ultCost) {
+                st.decibel -= ultCost;
+                if (record) st.ultsUsed += 1;
+                b._decibelOk = true;
+              } else {
+                const avail = Math.max(0, st.decibel);
+                const deficit = ultCost - avail;
+                st.decibel = 0;
+                b._decibelOk = false;
+                b._resourceScale *= Math.max(0.35, avail / ultCost);
+                if (record) {
+                  st.decibelDeficits += 1;
+                  st.ultsUsed += avail / ultCost;
+                  if (st.decibelDeficits <= 2) {
+                    tlDiagnostics.push(
+                      `[喧响不足] ${st.name} 在 ${tEv.toFixed(1)}s 释放终结技时喧响值仅 ${Math.round(avail)}/${ultCost} (稳态缺口 ${Math.round(deficit)} 点)`
+                    );
+                  }
+                }
+              }
+              if (hasJuFufu && isDpsRole(st.m.ch.wt)) {
+                st.decibel = Math.min(st.decibelCap, st.decibel + 300);
+                if (record) st.decibelEarned += 300;
+              }
+            }
+          }
+
+          if (b._grantsWishCore) sunbringerWishCore = true;
+
+          // Chain Attack grants 1.0s non-stacking Stun recovery pause in ZZZ (#5 M7)
+          if (b.cat === "chain" && inStun) {
+            stunPauseRem = Math.max(stunPauseRem, 1.0);
+          }
+
+          // Dynamic Stun Extension (e.g. Sunbringer 2nd Ult +1.0s)
+          if (b._extendsStunSec > 0 && inStun) {
+            stunRemSec += b._extendsStunSec;
+            if (record && autoStunEndSec !== null) autoStunEndSec += b._extendsStunSec;
+            b._appliedStunExtSec = b._extendsStunSec;
+            if (record) {
+              tlDiagnostics.push(
+                `[延失衡结算] ${st.name} 在 ${tEv.toFixed(1)}s 释放「${b.label}」，延长当前 Boss 失衡持续时间 +${b._extendsStunSec.toFixed(1)}s`
+              );
+            }
+          }
+
+          // Team-wide instant energy restore (ONLY for Energy-using teammates — Rupture/Armorer are ER-immune!)
+          if (b._teamEnergyGen > 0) {
+            agentStates.forEach((mate) => {
+              if (mate.resourceType === "energy") {
+                mate.energy = Math.min(120, mate.energy + b._teamEnergyGen);
+              }
+            });
+          }
+
+          // Quick Assist & Astral Voice 4pc (+1 stack up to 3, 15s)
+          if (b._triggersQA || b.cat === "qa") {
+            astralStacks = tEv <= astralUntil + EPS ? Math.min(3, astralStacks + 1) : 1;
+            astralUntil = tEv + 15.0;
+          }
+
+          // Proto Punk 4pc: +15% DMG for 10s on Parry / Assist
+          if (b._isParry) protoUntil = Math.max(protoUntil, tEv + 10.0);
+
+          // Swing Jazz 4pc: +15% DMG for 12s on Chain or Ultimate
+          if (st.fourPc === "摇摆" && (b.cat === "chain" || b.cat === "ult")) {
+            swingUntil = Math.max(swingUntil, tEv + 12.0);
+            if (record) {
+              buffWindows.push({ id: "swing", label: "摇摆爵士4(+15%伤)", kind: "set", start: tEv, end: tEv + 12.0 });
+            }
+          }
+
+          // Moonlight Lullaby 4pc: +18% DMG for 25s when Support casts EX or Ult
+          if (st.fourPc === "月光" && st.m.ch.wt === "Support" && (b.cat === "ex" || b.cat === "ult")) {
+            moonlightUntil = Math.max(moonlightUntil, tEv + 25.0);
+          }
+
+          // Hugo (1291) Totalize ("决算")
+          if (b._totalizesStun && inStun && stunRemSec > 0.3) {
+            const hugoM = st.m.m ?? st.m.cfg?.m ?? 0;
+            const endsStun = b._totalizesStun === "ex" || hugoM < 2;
+            const settledRem = stunRemSec;
+            const mvBonusPct = Math.round(calcHugoTotalizeMvPct(settledRem));
+            const refundRatio = endsStun ? calcHugoTotalizeDazeRefundRatio(settledRem) : 0;
+            const dazeRefund = refundRatio * dazeThreshold;
+
+            b._forceFullStun = true;
+            b._totalizeRemSec = Number(settledRem.toFixed(2));
+            b._totalizeMvPct = mvBonusPct;
+            b._totalizeDazeRefundPct = Math.round(refundRatio * 100);
+            if (record) {
+              hugoRemSamples.push(settledRem);
+              totalizeTriggered = true;
+              settlementEvents.push({
+                t: tEv,
+                kind: "totalize",
+                cid: st.cid,
+                label: endsStun ? `决算 +${mvBonusPct}%` : `M2大招决算 +${mvBonusPct}%`,
+                mvValue: mvBonusPct,
+                detail: endsStun
+                  ? `剩余失衡 ${settledRem.toFixed(1)}s，触发【决算】引爆 +${mvBonusPct}% 额外倍率并返还 ${Math.round(refundRatio * 100)}% 失衡值`
+                  : `M2 终结技在剩余 ${settledRem.toFixed(1)}s 时触发【决算】(+${mvBonusPct}% 倍率) 且保留失衡状态，可衔接强化E二次决算`
+              });
+            }
+
+            if (endsStun) {
+              inStun = false;
+              stunRemSec = 0;
+              stunPauseRem = 0;
+              if (record) autoStunEndSec = tEv + Math.min(1.0, b.totalDur * 0.6);
+              dazeGauge = dazeRefund;
+              if (record) {
+                tlDiagnostics.push(
+                  `[雨果决算结算] 雨果在失衡剩余 ${settledRem.toFixed(1)}s 时触发【决算】(+${mvBonusPct}% 倍率)，结束失衡并返还 ${Math.round(refundRatio * 100)}% 失衡值`
+                );
+              }
+            } else if (record) {
+              tlDiagnostics.push(
+                `[雨果M2双决算] 雨果终结技在剩余 ${settledRem.toFixed(1)}s 时触发不结束失衡的【决算】(+${mvBonusPct}% 倍率)`
+              );
+            }
+          }
+        }
+      }
+    };
+
+    // Fire t=0 events and record t=0 dazeCurve sample
+    fireEventsAt(0);
+    emitCurveSample(0);
+    nextCurveT = 0.25;
+
+    // Sweep across checkpoint intervals [tA, tB]
+    for (let cp = 0; cp < checkpoints.length - 1; cp++) {
+      let tCur = checkpoints[cp];
+      const tEnd = checkpoints[cp + 1];
+      let subGuard = 0;
+
+      while (tCur < tEnd - EPS && subGuard++ < 64) {
+        if (tCur > astralUntil + EPS) astralStacks = 0;
+        const nicoleActive = tCur < nicoleUntil - EPS;
+        const rinaActive = tCur < rinaUntil - EPS;
+        const frostbiteActive = tCur < frostbiteUntil - EPS;
+        const flinchActive = tCur < flinchUntil - EPS;
+        const icefireActive = tCur < icefireUntil - EPS;
+        const windsweptActive = tCur < windsweptUntil - EPS;
+        const prismActive = tCur < prismUntil - EPS;
+        const protoActive = tCur < protoUntil - EPS;
+        const swingActive = tCur < swingUntil - EPS;
+        const moonlightActive = tCur < moonlightUntil - EPS;
+
+        // Compute aggregate instantaneous Daze rate & per-bar Anomaly rates across currently active blocks
+        let totalDazeRate = 0;
+        let leadDazeCid = activeMembers[0].ch.id;
+        let maxBlockDazeRate = -1;
+        const barRates: Record<string, number> = {};
+        const barLeadCid: Record<string, string> = {};
+        const barLeadBlockIdx: Record<string, number> = {};
+        const barLeadRate: Record<string, number> = {};
+
+        const flinchMult = flinchActive ? 1.075 : 1.0;
+        const icefireMult = icefireActive ? 1.20 : 1.0;
+
+        activeIdxSet.forEach((bIdx) => {
+          const b = sortedBlocks[bIdx];
+          const st = agentStates.get(b.cid);
+          if (!st) return;
+          const effScale = b._effFactor * b._resourceScale;
+          const invDur = 1.0 / b._dur;
+
+          if (!inStun) {
+            const dRate = Math.max(0, Number(b.daze) || 120) * effScale * st.dazeMult * flinchMult * invDur * 1.42;
+            totalDazeRate += dRate;
+            if (dRate > maxBlockDazeRate) {
+              maxBlockDazeRate = dRate;
+              leadDazeCid = st.cid;
+            }
+          }
+
+          const aRate = Math.max(0, Number(b.anom) || 140) * effScale * st.anomMult * icefireMult * invDur;
+          if (aRate > 0) {
+            barRates[st.bar] = (barRates[st.bar] || 0) + aRate;
+            if (aRate > (barLeadRate[st.bar] || -1)) {
+              barLeadRate[st.bar] = aRate;
+              barLeadCid[st.bar] = st.cid;
+              barLeadBlockIdx[st.bar] = bIdx;
+            }
+          }
+        });
+
+        // Determine exact earliest internal breakpoint tNext <= tEnd
+        let tNext = tEnd;
+        const considerBreak = (tCand: number) => {
+          if (tCand > tCur + EPS && tCand < tNext) tNext = tCand;
+        };
+
+        if (nicoleActive) considerBreak(nicoleUntil);
+        if (rinaActive) considerBreak(rinaUntil);
+        if (frostbiteActive) considerBreak(frostbiteUntil);
+        if (flinchActive) considerBreak(flinchUntil);
+        if (icefireActive) considerBreak(icefireUntil);
+        if (windsweptActive) considerBreak(windsweptUntil);
+        if (prismActive) considerBreak(prismUntil);
+        if (protoActive) considerBreak(protoUntil);
+        if (swingActive) considerBreak(swingUntil);
+        if (moonlightActive) considerBreak(moonlightUntil);
+        if (astralStacks > 0) considerBreak(astralUntil);
+        agentStates.forEach((st) => {
+          if (tCur < st.hormoneUntil - EPS) considerBreak(st.hormoneUntil);
+        });
+
+        // Stun pause / Stun end breakpoints
+        if (inStun) {
+          if (stunPauseRem > EPS) considerBreak(tCur + stunPauseRem);
+          else if (stunRemSec > EPS) considerBreak(tCur + stunRemSec);
+        } else if (totalDazeRate > 1e-9 && dazeGauge < dazeThreshold) {
+          considerBreak(tCur + (dazeThreshold - dazeGauge) / totalDazeRate);
+        }
+
+        // Anomaly gauge threshold breakpoints (with per-proc Anomaly Tax!)
+        for (const barStr in barRates) {
+          const bar = barStr as AnomalyBarCode;
+          const spec = ANOMALY_BAR_SPECS[bar];
+          if (!spec || spec.isRefringePool) continue;
+          const rate = barRates[bar];
+          if (rate <= 1e-9) continue;
+          const thresh = spec.baseGauge * anomResScale * calcAnomalyTaxThresholdMult(barProcCounts[bar] || 0);
+          const rem = thresh - (anomGauges[bar] || 0);
+          considerBreak(rem <= EPS ? tCur + EPS : tCur + rem / rate);
+        }
+
+        const segDt = Math.max(0, tNext - tCur);
+        if (segDt <= 1e-9) {
+          tCur = tNext;
+          continue;
+        }
+
+        // Emit 0.25s dazeCurve samples cleanly interpolated along [tCur, tNext]
+        if (record) {
+          while (nextCurveT <= tNext + EPS && nextCurveT <= cycleSec + EPS) {
+            const frac = (nextCurveT - tCur) / segDt;
+            const sampleDaze = inStun ? dazeThreshold : dazeGauge + totalDazeRate * (nextCurveT - tCur);
+            const decayDt = inStun ? Math.max(0, (nextCurveT - tCur) - stunPauseRem) : 0;
+            const sampleRem = inStun ? Math.max(0, stunRemSec - decayDt) : 0;
+            if (frac >= -EPS && frac <= 1 + EPS) {
+              dazeCurve.push({
+                t: Number(nextCurveT.toFixed(2)),
+                dazePct: inStun ? 1.0 : Math.min(1.0, sampleDaze / dazeThreshold),
+                inStun,
+                stunRemSec: Number(sampleRem.toFixed(2))
+              });
+            }
+            nextCurveT = Number((nextCurveT + 0.25).toFixed(4));
+          }
+        }
+
+        // 1. Passive resource regen over segDt
+        agentStates.forEach((st) => {
+          st.energy = Math.min(120, st.energy + st.erPerSec * segDt);
+          if (record && st.energy < st.energyMin) st.energyMin = st.energy;
+        });
+
+        // 2. Continuous active-block integration over segDt
+        activeIdxSet.forEach((bIdx) => {
+          const b = sortedBlocks[bIdx];
+          const st = agentStates.get(b.cid);
+          if (!st) return;
+
+          const fracDt = segDt / b._dur;
+          const effScale = b._effFactor * b._resourceScale;
+          const inOnField = tCur < b._swapEndSec - EPS;
+          const genWeight = (inOnField ? segDt : 0.35 * segDt) / b._genDenom;
+
+          if (b._energyGen > 0) {
+            st.energy = Math.min(120, st.energy + b._energyGen * genWeight);
+          }
+          if (b._decibelGen > 0) {
+            grantDecibels(st.cid, b._decibelGen * genWeight * effScale, record);
+          }
+
+          // Anomaly buildup attribution
+          const deltaAnom = Math.max(0, Number(b.anom) || 140) * effScale * st.anomMult * icefireMult * fracDt;
+          if (deltaAnom > 0 && !ANOMALY_BAR_SPECS[st.bar]?.isRefringePool) {
+            anomGauges[st.bar] = (anomGauges[st.bar] || 0) + deltaAnom;
+            if (!st.nonDiluting) {
+              if (!anomContribs[st.bar]) anomContribs[st.bar] = {};
+              anomContribs[st.bar][st.cid] = (anomContribs[st.bar][st.cid] || 0) + deltaAnom;
+            }
+          }
+
+          const rawMvSlice = Math.max(10, Number(b.mv) || 1000) * b._effFactor * fracDt;
+          const isBlockInRealStun = inStun || !!b._forceFullStun;
+
+          // Sunbringer Jinhen snapshot recording (tracked in both cycles for clean carry-over)
+          if (hasSunbringer) {
+            const instStunMult = isBlockInRealStun ? Number(env?.stunMultBase) || 1.50 : 1.0;
+            const jinhenBoost = sunMLevel >= 2 ? 1.35 : 1.0;
+            const scaledMvSlice = rawMvSlice * b._resourceScale;
+            if (b.cid === "1601") {
+              const recRate = b._jinmieRecordRate > 0 ? b._jinmieRecordRate : sunMLevel >= 2 ? 0.30 : 0;
+              const maimFrac = b._triggersMaim ? Math.min(0.6, b._maimMvFrac || 0.25) : 0;
+              const directRec = scaledMvSlice * (1 - maimFrac) * recRate * instStunMult * jinhenBoost;
+              const maimRec = scaledMvSlice * maimFrac * 0.40 * instStunMult * jinhenBoost;
+              const added = directRec + maimRec;
+              jinhenPoolMv += added;
+              if (b.cat === "ult") sunUltJinhenMv += added;
+            } else if (b._triggersMaim) {
+              const mateRec = scaledMvSlice * Math.min(0.85, b._maimMvFrac || 0.50) * 0.40 * instStunMult * jinhenBoost;
+              jinhenPoolMv += mateRec;
+              jinhenTeammateMv += mateRec;
+            }
+          }
+
+          if (record) {
+            st.mvTotal += rawMvSlice;
+            st.mvWeightedScaleSum += rawMvSlice * b._resourceScale;
+            st.mvTruncLost += Math.max(10, Number(b.mv) || 1000) * (1 - b._effFactor) * fracDt;
+
+            b._totalTime += segDt;
+            if (isBlockInRealStun) {
+              b._realStunTime += segDt;
+              st.mvRealStun += rawMvSlice;
+            }
+            if (b.phase === "stun") st.mvTagStun += rawMvSlice;
+
+            if (nicoleActive) {
+              st.covNicoleMv += rawMvSlice;
+              b._nicoleTime += segDt;
+            }
+            if (rinaActive) {
+              st.covRinaMv += rawMvSlice;
+              b._rinaTime += segDt;
+            }
+            if (tCur < st.hormoneUntil - EPS) {
+              st.covHormoneMv += rawMvSlice;
+              b._hormoneTime += segDt;
+            }
+            if (frostbiteActive) {
+              st.covFrostbiteMv += rawMvSlice;
+              b._frostbiteTime += segDt;
+            }
+            if (windsweptActive && (st.bar === "Wind" || (contaminatedElem && resolveBarParentElem(st.bar) === contaminatedElem))) {
+              st.covWindContamMv += rawMvSlice;
+              b._windContamTime += segDt;
+            }
+
+            const catKey = b.cat === "qa" || b.cat === "parry" ? "dash" : st.catMv[b.cat] !== undefined ? b.cat : "basic";
+            st.catMv[catKey] += rawMvSlice;
+
+            squadActiveMvSum += rawMvSlice;
+            astralStackWeightedSum += rawMvSlice * astralStacks;
+            b._astralTimeSum += segDt * astralStacks;
+            if (protoActive) {
+              protoWeightedSum += rawMvSlice;
+              b._protoTime += segDt;
+            }
+            if (swingActive) {
+              swingWeightedSum += rawMvSlice;
+              b._swingTime += segDt;
+            }
+            if (moonlightActive) {
+              moonlightWeightedSum += rawMvSlice;
+              b._moonlightTime += segDt;
+            }
+          }
+        });
+
+        // 3. Advance Daze / Stun Countdown over segDt (with 1.0s critical & chain pauses!)
+        if (!inStun) {
+          dazeGauge += totalDazeRate * segDt;
+          if (record && dazeGauge > peakDaze) peakDaze = dazeGauge;
+          if (dazeGauge >= dazeThreshold - 1e-4) {
+            inStun = true;
+            stunRemSec = maxStunDur;
+            stunPauseRem = 1.0; // Official ZZZ 1.0s critical stun entry pause!
+            dazeGauge = 0;
+            if (record) {
+              peakDaze = dazeThreshold;
+              if (!autoStunTriggered) {
+                autoStunTriggered = true;
+                autoStunStartSec = tNext;
+                autoStunEndSec = Math.min(cycleSec + 4.0, tNext + maxStunDur + 1.0);
+              }
+            }
+            grantDecibels(leadDazeCid, 200, record);
+          }
+        } else {
+          if (stunPauseRem > EPS) {
+            const consumedPause = Math.min(segDt, stunPauseRem);
+            stunPauseRem = Math.max(0, stunPauseRem - consumedPause);
+            const remDt = segDt - consumedPause;
+            if (remDt > EPS) stunRemSec -= remDt;
+          } else {
+            stunRemSec -= segDt;
+          }
+          if (stunRemSec <= 1e-4) {
+            inStun = false;
+            stunRemSec = 0;
+            stunPauseRem = 0;
+            if (record) autoStunEndSec = tNext;
+          }
+        }
+
+        // 4. Resolve Anomaly Bar Procs & Authentic Disorder / Wind Vortex / Lumiflux Refringe at tNext
+        for (const barStr in barRates) {
+          const bar = barStr as AnomalyBarCode;
+          const barSpec = ANOMALY_BAR_SPECS[bar];
+          if (!barSpec || barSpec.isRefringePool) continue;
+          const priorCount = barProcCounts[bar] || 0;
+          const barThresh = barSpec.baseGauge * anomResScale * calcAnomalyTaxThresholdMult(priorCount);
+          if ((anomGauges[bar] || 0) >= barThresh - 1e-4) {
+            anomGauges[bar] = Math.max(0, (anomGauges[bar] || 0) - barThresh);
+            barProcCounts[bar] = priorCount + 1;
+
+            const actorCid = barLeadCid[bar] || activeMembers[0].ch.id;
+            const actorBlockIdx = barLeadBlockIdx[bar];
+            const actorBlock = actorBlockIdx !== undefined ? sortedBlocks[actorBlockIdx] : null;
+            const actorSt = agentStates.get(actorCid);
+            const contribMap = anomContribs[bar] || {};
+            const totContrib = Object.values(contribMap).reduce((a, v) => a + v, 0);
+            const purity = totContrib > 0 ? (contribMap[actorCid] || 0) / totContrib : 1.0;
+            anomContribs[bar] = {};
+
+            if (record) {
+              anomEvents.push({ t: tNext, bar, barZh: barSpec.zhName, cid: actorCid, purity });
+            }
+            grantDecibels(actorCid, 120, record);
+
+            // Secondary debuffs using authentic barSpec.baseDurSec (Frost = 20s, Wind = 30s, others = 10s!)
+            const ext = barDurExt[bar] || 0;
+            const durSec = barSpec.baseDurSec + ext;
+            if (bar === "Ice" || bar === "Frost") {
+              frostbiteUntil = Math.max(frostbiteUntil, tNext + durSec);
+              if (record) {
+                buffWindows.push({
+                  id: "frostbite",
+                  label: bar === "Frost" ? "霜寒20s(+10%暴伤)" : "霜寒(+10%暴伤)",
+                  kind: "debuff",
+                  start: tNext,
+                  end: tNext + durSec
+                });
+              }
+            }
+            if (bar === "Physical" || bar === "HonedEdge") {
+              flinchUntil = Math.max(flinchUntil, tNext + durSec);
+            }
+            if (bar === "Frost") {
+              icefireUntil = Math.max(icefireUntil, tNext + durSec);
+            }
+
+            let disorderFiredHere = false;
+
+            // Wind (风化/污染/涡流): Windswept sets 30s (+20s Roxy AA) Contamination & triggers Vortex on active non-Wind anomaly!
+            if (bar === "Wind") {
+              windsweptUntil = Math.max(windsweptUntil, tNext + durSec);
+              let bestVortexBar: AnomalyBarCode | null = null;
+              let bestVortexMv = -1;
+              let bestVortexRem = 0;
+              for (const [otherBarStr, activeInfo] of Object.entries(activeAnomalies)) {
+                const otherBar = otherBarStr as AnomalyBarCode;
+                if (otherBar === "Wind" || otherBar === "Lumiflux" || activeInfo.until <= tNext + EPS) continue;
+                const otherSpec = ANOMALY_BAR_SPECS[otherBar];
+                if (!otherSpec || otherSpec.isRefringePool || otherSpec.triggersVortex) continue;
+                const tRem = activeInfo.until - tNext;
+                const otherExt = barDurExt[otherBar] || 0;
+                const mv = calcAuthenticVortexMv(otherBar, tRem, otherExt);
+                if (mv > bestVortexMv) {
+                  bestVortexMv = mv;
+                  bestVortexBar = otherBar;
+                  bestVortexRem = tRem;
+                }
+              }
+              if (bestVortexBar) {
+                const uSpec = ANOMALY_BAR_SPECS[bestVortexBar];
+                const uElem = resolveBarParentElem(bestVortexBar);
+                contaminatedBar = bestVortexBar;
+                contaminatedElem = uElem;
+                delete activeAnomalies[bestVortexBar];
+                grantDecibels(actorCid, 220, record);
+                const mvPct = Math.round(bestVortexMv * 100);
+                if (record) {
+                  vortexEvents.push({
+                    t: tNext,
+                    triggerBar: "Wind",
+                    underlayBar: bestVortexBar,
+                    underlayZh: uSpec.zhName,
+                    underlayElem: uElem,
+                    actorCid,
+                    tRem: bestVortexRem,
+                    mvPct,
+                    triggeredByWind: true
+                  });
+                  if (actorBlock) {
+                    actorBlock._vortexEvent = {
+                      t: Number(tNext.toFixed(2)),
+                      underlayBar: bestVortexBar,
+                      underlayZh: uSpec.zhName,
+                      tRem: Number(bestVortexRem.toFixed(1)),
+                      mvPct,
+                      triggeredByWind: true
+                    };
+                  }
+                  settlementEvents.push({
+                    t: tNext,
+                    kind: "vortex",
+                    cid: actorCid,
+                    label: `涡流·${uSpec.zhName} ${mvPct}%`,
+                    mvValue: mvPct,
+                    detail: `风化引爆底色【${uSpec.zhName}】(余${bestVortexRem.toFixed(1)}s) 触发【风化涡流】AoE结算 (${mvPct}%)，目标进入${uSpec.zhName}污染状态`
+                  });
+                  pushDebuffWin("windswept", `风化·污染(${uSpec.zhName})`, tNext, tNext + durSec);
+                }
+              } else if (record) {
+                pushDebuffWin("windswept", ext > 0 ? "风化·污染50s" : "风化·污染30s", tNext, tNext + durSec);
+              }
+            } else if (barSpec.canTriggerDisorder !== false) {
+              // Regular Disorder check (ONLY between bars with canTriggerDisorder !== false; Wind triggers Vortex!)
+              let bestUnderlay: AnomalyBarCode | null = null;
+              let bestUnderlayMv = -1;
+              let bestUnderlayRem = 0;
+              for (const [otherBarStr, activeInfo] of Object.entries(activeAnomalies)) {
+                const otherBar = otherBarStr as AnomalyBarCode;
+                if (otherBar === bar || activeInfo.until <= tNext + EPS) continue;
+                const otherSpec = ANOMALY_BAR_SPECS[otherBar];
+                if (!otherSpec || otherSpec.canTriggerDisorder === false) continue;
+                const tRem = activeInfo.until - tNext;
+                const otherExt = barDurExt[otherBar] || 0;
+                const mv = calcAuthenticDisorderMv(otherBar, tRem, otherExt);
+                if (mv > bestUnderlayMv) {
+                  bestUnderlayMv = mv;
+                  bestUnderlay = otherBar;
+                  bestUnderlayRem = tRem;
+                }
+              }
+              if (bestUnderlay) {
+                if (tNext - lastDisorderSec < DISORDER_ICD_SEC - EPS) {
+                  if (record) {
+                    disorderEvents.push({
+                      t: tNext,
+                      triggerBar: bar,
+                      underlayBar: bestUnderlay,
+                      underlayZh: ANOMALY_BAR_SPECS[bestUnderlay].zhName,
+                      tRem: bestUnderlayRem,
+                      mvPct: 0,
+                      icdBlocked: true
+                    });
+                  }
+                } else {
+                  disorderFiredHere = true;
+                  lastDisorderSec = tNext;
+                  delete activeAnomalies[bestUnderlay];
+                  grantDecibels(actorCid, 220, record);
+                  if (record) {
+                    disorderEvents.push({
+                      t: tNext,
+                      triggerBar: bar,
+                      underlayBar: bestUnderlay,
+                      underlayZh: ANOMALY_BAR_SPECS[bestUnderlay].zhName,
+                      tRem: bestUnderlayRem,
+                      mvPct: Math.round(bestUnderlayMv * 100),
+                      icdBlocked: false
+                    });
+                  }
+                }
+              }
+
+              // Non-Wind non-Lumiflux Anomaly proc while Windswept is active -> ALSO triggers Vortex & updates Contamination!
+              const windIsActiveNow =
+                tNext < windsweptUntil - EPS ||
+                Boolean(activeAnomalies.Wind && activeAnomalies.Wind.until > tNext + EPS);
+              if (windIsActiveNow) {
+                const uElem = resolveBarParentElem(bar);
+                const prevContam = contaminatedBar;
+                contaminatedBar = bar;
+                contaminatedElem = uElem;
+                const vMv = calcAuthenticVortexMv(bar, durSec, ext);
+                const mvPct = Math.round(vMv * 100);
+                if (!disorderFiredHere) {
+                  grantDecibels(actorCid, 220, record);
+                }
+                if (record) {
+                  vortexEvents.push({
+                    t: tNext,
+                    triggerBar: bar,
+                    underlayBar: bar,
+                    underlayZh: barSpec.zhName,
+                    underlayElem: uElem,
+                    actorCid,
+                    tRem: durSec,
+                    mvPct,
+                    triggeredByWind: false
+                  });
+                  if (actorBlock) {
+                    actorBlock._vortexEvent = {
+                      t: Number(tNext.toFixed(2)),
+                      underlayBar: bar,
+                      underlayZh: barSpec.zhName,
+                      tRem: Number(durSec.toFixed(1)),
+                      mvPct,
+                      triggeredByWind: false
+                    };
+                  }
+                  settlementEvents.push({
+                    t: tNext,
+                    kind: "vortex",
+                    cid: actorCid,
+                    label: `涡流·${barSpec.zhName} ${mvPct}%`,
+                    mvValue: mvPct,
+                    detail: `风化状态下触发【${barSpec.zhName}】引起【风化涡流】AoE结算 (${mvPct}%)，刷新单一污染属性为${barSpec.zhName}`
+                  });
+                  if (prevContam !== bar) {
+                    pushDebuffWin("windswept", `风化·污染(${barSpec.zhName})`, tNext, Math.max(tNext + durSec, windsweptUntil));
+                  }
+                }
+              }
+            }
+
+            // Lumiflux (Remielle 1581): ANY non-Lumiflux Anomaly proc triggers Refringe + stores a Voidflare!
+            if (hasRemielle && bar !== "Lumiflux") {
+              refringeNodes = (refringeNodes % 4) + 1;
+              if (voidflareQueue.length >= 6) voidflareQueue.shift();
+              voidflareQueue.push({
+                bar,
+                barZh: barSpec.zhName,
+                sourceCid: actorCid,
+                tStored: tNext
+              });
+              if (record) {
+                voidflareCount += 1;
+                refringeEvents.push({
+                  t: tNext,
+                  bar,
+                  barZh: barSpec.zhName,
+                  sourceCid: actorCid,
+                  nodeIdx: refringeNodes,
+                  voidflareAfter: voidflareQueue.length
+                });
+              }
+            }
+
+            activeAnomalies[bar] = {
+              start: tNext,
+              until: tNext + durSec,
+              ownerCid: actorCid,
+              ownerAtk: actorSt?.estAtk || 2800
+            };
+          }
+        }
+
+        tCur = tNext;
+      }
+
+      // Trigger discrete events at tEnd
+      fireEventsAt(tEnd);
+    }
+
+    if (record && (dazeCurve.length === 0 || dazeCurve[dazeCurve.length - 1].t < cycleSec - 0.05)) {
+      emitCurveSample(cycleSec);
+    }
+  };
+
+  // === CYCLE 0 (Warm-Up Pass) -> Periodic Wrap -> CYCLE 1 (Steady-State Measurement Pass) ===
+  runSingleCycle(false);
+
+  // Periodic boundary wrap: shift active timers by -cycleSec so Cycle 1 begins in steady state!
+  nicoleUntil = nicoleUntil > cycleSec ? nicoleUntil - cycleSec : -1;
+  rinaUntil = rinaUntil > cycleSec ? rinaUntil - cycleSec : -1;
+  protoUntil = protoUntil > cycleSec ? protoUntil - cycleSec : -1;
+  swingUntil = swingUntil > cycleSec ? swingUntil - cycleSec : -1;
+  moonlightUntil = moonlightUntil > cycleSec ? moonlightUntil - cycleSec : -1;
+  frostbiteUntil = frostbiteUntil > cycleSec ? frostbiteUntil - cycleSec : -1;
+  flinchUntil = flinchUntil > cycleSec ? flinchUntil - cycleSec : -1;
+  icefireUntil = icefireUntil > cycleSec ? icefireUntil - cycleSec : -1;
+  windsweptUntil = windsweptUntil > cycleSec ? windsweptUntil - cycleSec : -1;
+  if (windsweptUntil <= 0) {
+    contaminatedBar = null;
+    contaminatedElem = null;
+  }
+  prismUntil = prismUntil > cycleSec ? prismUntil - cycleSec : -1;
+  if (voidflareQueue.length > 0) {
+    voidflareQueue = voidflareQueue.slice(-3).map((vf) => ({ ...vf, tStored: vf.tStored - cycleSec }));
+  }
+  if (astralUntil > cycleSec) {
+    astralUntil -= cycleSec;
+  } else {
+    astralUntil = -1;
+    astralStacks = 0;
+  }
+  lastDisorderSec -= cycleSec;
+
+  agentStates.forEach((st) => {
+    st.hormoneUntil = st.hormoneUntil > cycleSec ? st.hormoneUntil - cycleSec : -1;
+    st.hormoneReadyAt = Math.max(0, st.hormoneReadyAt - cycleSec);
+    // Keep steady-state carried Energy & Decibels (never reset to fake 68E/1950D!)
+    st.energy = Math.max(0, Math.min(120, st.energy));
+    st.decibel = Math.max(0, Math.min(st.decibelCap, st.decibel));
+  });
+
+  for (const barStr of Object.keys(activeAnomalies)) {
+    const info = activeAnomalies[barStr];
+    if (info.until > cycleSec) {
+      info.start -= cycleSec;
+      info.until -= cycleSec;
+    } else {
+      delete activeAnomalies[barStr];
     }
   }
 
-  // Finalize per-block real stun fraction, buff coverages, MV share & check Stun-phase desyncs
+  // Carry over Daze cleanly (cap partial non-stun carry-over so Cycle 1 models natural stun entry)
+  if (inStun) {
+    // If Cycle 0 ended inside stun, wrap remaining stun duration cleanly or reset for next rotation
+    inStun = false;
+    stunRemSec = 0;
+    stunPauseRem = 0;
+    dazeGauge = 0;
+  } else if (dazeGauge > dazeThreshold * 0.65) {
+    dazeGauge = dazeThreshold * 0.65;
+  }
+
+  runSingleCycle(true);
+
+  // Finalize per-block telemetry & stun-desync diagnostics (on cloned workBlocks ONLY!)
   let stunDesyncBlocks = 0;
+  const blockTelemetryById: Record<string, any> = {};
   sortedBlocks.forEach((b) => {
-    const ticks = Math.max(1, b._totalTicks || 0);
-    b._realStunFrac = b._totalTicks > 0 ? b._realStunTicks / ticks : b.phase === "stun" ? 1 : 0;
-    b._covNicole = b._totalTicks > 0 ? b._nicoleTicks / ticks : 0;
-    b._covRina = b._totalTicks > 0 ? b._rinaTicks / ticks : 0;
-    b._covHormone = b._totalTicks > 0 ? b._hormoneTicks / ticks : 0;
-    b._covFrostbite = b._totalTicks > 0 ? b._frostbiteTicks / ticks : 0;
-    b._covProto = b._totalTicks > 0 ? b._protoTicks / ticks : 0;
-    b._covSwing = b._totalTicks > 0 ? b._swingTicks / ticks : 0;
-    b._covMoonlight = b._totalTicks > 0 ? b._moonlightTicks / ticks : 0;
-    b._avgAstral = b._totalTicks > 0 ? b._astralSum / ticks : 0;
+    const totT = b._totalTime || 0;
+    const invT = totT > 1e-6 ? 1.0 / totT : 0;
+    b._realStunFrac = totT > 1e-6 ? b._realStunTime * invT : b.phase === "stun" ? 1 : 0;
+    b._covNicole = totT > 1e-6 ? b._nicoleTime * invT : 0;
+    b._covRina = totT > 1e-6 ? b._rinaTime * invT : 0;
+    b._covHormone = totT > 1e-6 ? b._hormoneTime * invT : 0;
+    b._covFrostbite = totT > 1e-6 ? b._frostbiteTime * invT : 0;
+    b._covWindContam = totT > 1e-6 ? b._windContamTime * invT : 0;
+    b._covProto = totT > 1e-6 ? b._protoTime * invT : 0;
+    b._covSwing = totT > 1e-6 ? b._swingTime * invT : 0;
+    b._covMoonlight = totT > 1e-6 ? b._moonlightTime * invT : 0;
+    b._avgAstral = totT > 1e-6 ? b._astralTimeSum * invT : 0;
 
     const st = agentStates.get(b.cid);
     const effMv = Math.max(10, Number(b.mv) || 1000) * (b._effFactor ?? 1.0);
@@ -2154,6 +2995,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     if (autoStunTriggered && b.phase === "stun" && b._realStunFrac < 0.25) {
       stunDesyncBlocks += 1;
     }
+    if (b.id) blockTelemetryById[b.id] = b;
   });
 
   const hasStunMember = activeMembers.some((m) => m.ch.wt === "Stun");
@@ -2163,7 +3005,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     );
   }
 
-  // Resolve Effective Stun Window timestamps (prefer physics-driven Stun window when Stun triggers!)
+  // Resolve Effective Stun Window timestamps
   let stunStartSec = tagStunStartSec;
   let stunEndSec = tagStunEndSec;
   if (autoStunTriggered && autoStunStartSec !== null) {
@@ -2179,18 +3021,9 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     ? cycleSec
     : Number(Math.max(cycleSec, cycleSec / Math.max(0.38, dazeFillRatio)).toFixed(2));
 
-  // Compute scale-invariant Reference 1-Rotation MV Budget per Cid (set-neutral so 4pc comparisons stay unbiased)
-  const refMembersNeutral = activeMembers.map((m) => ({
-    ...m,
-    cfg: { ...(m.cfg || {}), fourPc: "啄木" }
-  }));
-  const refStdBlocks = generateSmartTimeline(refMembersNeutral, makeDefaultSwapConfig("standard"), env);
-  const refMvByCid: Record<string, number> = {};
-  refStdBlocks.forEach((rb: any) => {
-    refMvByCid[rb.cid] = (refMvByCid[rb.cid] || 0) + Math.max(10, Number(rb.mv) || 1000);
-  });
+  // Cached scale-invariant Reference 1-Rotation MV Budget per Cid (no repeated generateSmartTimeline!)
+  const refMvByCid = getCachedRefMvByCid(activeMembers, env);
 
-  // Per-Cid Coverages, Shares, Stun Shares, Resource Scaling & MV-Volume Conservation
   const carryCid = activeMembers[0].ch.id;
   const hasNicole = activeMembers.some((m) => m.ch.id === "1031");
   const hasRina = activeMembers.some((m) => m.ch.id === "1211");
@@ -2199,6 +3032,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
   const rinaCovByCid: Record<string, number> = {};
   const hormoneCovByCid: Record<string, number> = {};
   const frostbiteCovByCid: Record<string, number> = {};
+  const windContamCovByCid: Record<string, number> = {};
   const resourceScaleByCid: Record<string, number> = {};
   const mvVolumeByCid: Record<string, number> = {};
   const sharesByCid: Record<string, any> = {};
@@ -2228,11 +3062,13 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     const rCov = hasRina && tot > 0 ? Math.min(1.0, Math.max(0.25, st.covRinaMv / tot)) : 1.0;
     const hCov = st.fourPc === "激素" && tot > 0 ? Math.min(1.0, Math.max(0.15, st.covHormoneMv / tot)) : 1.0;
     const fCov = tot > 0 ? Math.min(1.0, st.covFrostbiteMv / tot) : 0;
+    const wCov = tot > 0 ? Math.min(1.0, st.covWindContamMv / tot) : 0;
 
     nicoleCovByCid[cid] = nCov;
     rinaCovByCid[cid] = rCov;
     hormoneCovByCid[cid] = hCov;
     frostbiteCovByCid[cid] = fCov;
+    windContamCovByCid[cid] = wCov;
 
     if (st.fourPc === "激素" && hCov < 0.62 && i === 0) {
       tlDiagnostics.push(
@@ -2257,7 +3093,6 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
       if (autoStunTriggered) {
         stunShareByCid[cid] = Math.min(0.96, Math.max(0.12, st.mvRealStun / tot));
       } else {
-        // Multi-cycle steady-state stun overlap when single rotation builds partial Daze (<100%)
         const steadyRatio = Math.min(0.65, maxStunDur / Math.max(16.0, bossStunIntervalSec));
         const tagShare = st.mvTagStun / tot;
         stunShareByCid[cid] = Math.min(0.75, Math.max(0.22, steadyRatio * (0.85 + 0.65 * tagShare)));
@@ -2265,7 +3100,10 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     }
 
     slotWeightMult.push(i === 0 ? 1.0 : Math.min(1.35, Math.max(0.45, tot / mainMv / 0.42)));
-    const steadyUlts = Math.max(0.55, Math.min(1.65, st.ultsUsed > 0 ? st.ultsUsed : st.decibelEarned / 2850));
+    const steadyUlts = Math.max(
+      0.50,
+      Math.min(1.65, st.ultsUsed > 0 ? Math.min(st.ultsUsed, st.decibelEarned / 3000 + st.freeUltsUsed + 0.15) : st.decibelEarned / 3000)
+    );
     ultsPerCycle.push(steadyUlts);
 
     agentTelemetry.push({
@@ -2273,29 +3111,34 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
       name: st.name,
       slotIdx: m.slotIdx,
       fourPc: st.fourPc,
+      resourceType: st.resourceType,
       erPerSec: Number(st.erPerSec.toFixed(2)),
       energyStart: Math.round(st.energyStart),
       energyMin: Math.round(st.energyMin),
       energyEnd: Math.round(st.energy),
+      energyNet: Math.round(st.energy - st.energyStart),
       energyDeficits: st.energyDeficits,
       decibelCap: st.decibelCap,
       decibelStart: Math.round(st.decibelStart),
       decibelEarned: Math.round(st.decibelEarned),
       decibelPeak: Math.round(st.decibelPeak),
       decibelEnd: Math.round(st.decibel),
+      decibelNet: Math.round(st.decibel - st.decibelStart),
       decibelDeficits: st.decibelDeficits,
       ultsUsed: Number(st.ultsUsed.toFixed(2)),
+      steadyUltsPerCycle: Number(steadyUlts.toFixed(2)),
       freeUltsUsed: st.freeUltsUsed,
       nicoleCov: hasNicole ? nCov : null,
       rinaCov: hasRina ? rCov : null,
       hormoneCov: st.fourPc === "激素" ? hCov : null,
       frostbiteCov: fCov,
+      windContamCov: wCov,
       resourceScale: Number(resScale.toFixed(3)),
       mvVolume: Number(mvVol.toFixed(3))
     });
   });
 
-  // Aggregate Disorder & Polarity Disorder telemetry
+  // Aggregate Disorder, Polarity Disorder, Wind Vortex & Lumiflux Refringe/Luminize telemetry
   const validDisorders = disorderEvents.filter((d) => !d.icdBlocked);
   const regularDisorders = validDisorders.filter((d) => !d.isPolarity);
   const polarityDisorderCount = validDisorders.filter((d) => d.isPolarity).length;
@@ -2313,6 +3156,14 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
       : disorderCount > 0
       ? validDisorders.reduce((s, d) => s + d.tRem, 0) / disorderCount
       : null;
+
+  const vortexCount = vortexEvents.length;
+  const vortexAvgMv =
+    vortexCount > 0
+      ? vortexEvents.reduce((s, v) => s + v.mvPct / 100.0, 0) / vortexCount
+      : null;
+  const refringeCount = refringeEvents.length;
+  const luminizeCount = luminizeEvents.length;
 
   const hugoTotalizeRemSec =
     hugoRemSamples.length > 0
@@ -2368,6 +3219,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     rinaCovByCid,
     hormoneCovByCid,
     frostbiteCovByCid,
+    windContamCovByCid,
     totalQA: Math.max(0, totalQA),
     parryCount,
     assistEarned,
@@ -2397,10 +3249,20 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     disorderAvgMv,
     disorderAvgRemSec,
     disorderIcdHits,
+    vortexEvents,
+    vortexCount,
+    vortexAvgMv,
+    refringeEvents,
+    refringeCount,
+    voidflareCount,
+    luminizeEvents,
+    luminizeCount,
     settlementEvents,
     hugoTotalizeRemSec,
     hugoTotalizeMvPct,
     jinmieTotalMv: Math.round(jinmieTotalMv),
-    tlDiagnostics
+    tlDiagnostics,
+    annotatedBlocks: sortedBlocks,
+    blockTelemetryById
   };
 }

@@ -42,6 +42,7 @@ const store = await import(pathToFileURL(path.join(REPO_ROOT, "src/data/store.ts
 const simMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/simulator.ts")).href);
 const anomMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/anomalyEngine.ts")).href);
 const dilMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/dilutionEngine.ts")).href);
+const formMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/formulas.ts")).href);
 const swapMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/swapTimeline.ts")).href);
 const appMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/ui/appState.ts")).href);
 const constMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/constants.ts")).href);
@@ -49,7 +50,8 @@ const constMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/con
 const { CHAR_MAP, SC_CHARS, SC_WEPS, PRESET_TEAMS, STAGE_BUFFS, deepClone } = store;
 const { simulateTeamV2, autoOptimizeTeamDiscs, findViableTeams } = simMod;
 const { ANOMALY_BAR_SPECS, calcAuthenticDisorderMv } = anomMod;
-const { BOSS_ARCHETYPES, exactDefMult, lockSolvedSlotsForMarginal } = dilMod;
+const { BOSS_ARCHETYPES, STAGE_SHORT_META, exactDefMult, getWhiteBaseVal, lockSolvedSlotsForMarginal } = dilMod;
+const { DEFAULT_MIASMA_DEF_BONUS, calcDefMult } = formMod;
 const { makeDefaultSlot, makeDefaultElemResMap } = appMod;
 const { DISC_MAIN_ZH, ALL_ELEMENTS, ALL_SPECIALTIES } = constMod;
 
@@ -148,16 +150,6 @@ function evalMarginal(lockedSlots, targetIdx, env, mutateFn, baseSimCached = nul
   return { selfGain, teamGain };
 }
 
-function getWhiteBaseVal(ch, w) {
-  if (ch.wt === "Rupture") {
-    return Math.floor(0.1 * ch.hp) + Math.floor(0.3 * (ch.atk + (w?.batk || 0)));
-  }
-  if (ch.wt === "Armorer") {
-    return ch.def + (w?.bdef || 0);
-  }
-  return ch.atk + (w?.batk || 0);
-}
-
 function compareSlot5Mains(optSlots, targetIdx, env) {
   const ch = CHAR_MAP[optSlots[targetIdx].cid];
   const statMain = ch.wt === "Rupture" ? "HP%" : ch.wt === "Armorer" ? "DEF%" : "ATK%";
@@ -202,7 +194,7 @@ function diagnoseCharDilution(ch, sr, mGains, d5Info, baseExpand) {
     if (bd.dmgM >= 2.55) issues.push(`增伤高饱和(${bd.dmgM.toFixed(2)}×)`);
     if (bd.critM >= 3.35) issues.push(`双暴饱和(${bd.critM.toFixed(2)}×)`);
     if (!issues.length) issues.push("乘区均衡(无视防1.00×)");
-    return `${issues.join("+")}；天生无视防御/秽盾，5号选【${d5Info.best5Zh}】(胜${d5Info.second5Zh} ${(d5Info.gapSecond * 100).toFixed(1)}%)`;
+    return `${issues.join("+")}；无视防御与秽盾+80%加防(仍受-25%通用减伤)，5号选【${d5Info.best5Zh}】(胜${d5Info.second5Zh} ${(d5Info.gapSecond * 100).toFixed(1)}%)`;
   }
   if (wt === "Armorer") {
     return `二次撕裂池(${(bd.c_cr * 100).toFixed(0)}%暴/${bd.critM.toFixed(2)}×)；暴击上限200%平方反稀释，5号选【${d5Info.best5Zh}】`;
@@ -361,15 +353,9 @@ charRowsData.sort((a, b) => {
   return b.selfWeightedDps - a.selfWeightedDps;
 });
 
-console.log(`[2/5] Computing ${PRESET_TEAMS.length} Meta Squads across 6 v3.4 Stage Environments...`);
-const STAGE_KEYS = ["none", "da_34_armorer", "da_34_elec_anom", "da_34_anom_ab", "shiyu_33_3", "da_veil", "tower_high"];
-const STAGE_SHORT_MAP = {
-  da_34_armorer: "锋御危局",
-  da_34_elec_anom: "感电危局",
-  da_34_anom_ab: "紊乱异放",
-  shiyu_33_3: "式舆剧变",
-  da_veil: "危局帷幕"
-};
+console.log(`[2/5] Computing ${PRESET_TEAMS.length} Meta Squads across ${STAGE_SHORT_META.length - 1} v3.4 Stage Environments...`);
+const STAGE_KEYS = STAGE_SHORT_META.map((s) => s.id);
+const STAGE_SHORT_MAP = Object.fromEntries(STAGE_SHORT_META.map((s) => [s.id, s.shortName]));
 const stageMatrixRows = [];
 
 for (const item of presetCache) {
@@ -450,30 +436,36 @@ for (const item of presetCache) {
   });
 }
 
-console.log("[4/5] Computing 2D DEF Shred × PEN Cross-Dilution Matrix...");
+console.log("[4/5] Computing 2D DEF Shred × PEN Cross-Dilution Matrix (incl. Miasma +80% DEF)...");
 const SHRED_STEPS = [
   { shred: 0.00, label: "0% 减防 (无减防常规队)" },
   { shred: 0.20, label: "20% 减防/无视防 (挽昼核心 / 星之碑4 / 知更鸟M1)" },
-  { shred: 0.25, label: "25% 减防 (v3.4感电危局 / 扳机专武R1)" },
+  { shred: 0.25, label: "25% 减防 (扳机专武R1 / 追击队常规减防)" },
   { shred: 0.40, label: "40% 减防/无视防 (挽昼+星之碑4 / 满星妮可核心)" },
   { shred: 0.60, label: "60% 减防/无视防 (挽昼+星碑4+知更鸟M1 / 妮可+20%)" },
   { shred: 0.65, label: "65% 减防 (妮可40% + 扳机专武25%)" },
   { shred: 0.82, label: "82% 减防 (妮可40% + 叶瞬光2影42%)" },
   { shred: 1.00, label: "100% 满额无视 (命破天生 / 减防叠满)" }
 ];
+const DEF_TIERS = [
+  { enemyDef: 953, defBonusPct: 0, tag: "标准首领(953防)" },
+  { enemyDef: 953, defBonusPct: DEFAULT_MIASMA_DEF_BONUS, tag: "秽盾首领(953防+80%加防)" },
+  { enemyDef: 1588, defBonusPct: 0, tag: "重甲首领(1588防)" },
+  { enemyDef: 600, defBonusPct: 0, tag: "脆皮首领(600防)" }
+];
 const defCrossRows = [];
-for (const enemyDef of [953, 1588, 600]) {
+for (const tier of DEF_TIERS) {
   for (const st of SHRED_STEPS) {
-    const m0 = exactDefMult(enemyDef, st.shred, 0);
-    const mPen24 = exactDefMult(enemyDef, st.shred, 0.24);
-    const mPen30 = exactDefMult(enemyDef, st.shred, 0.30);
-    const mPen54 = exactDefMult(enemyDef, st.shred, 0.54);
-    const mNextShred20 = exactDefMult(enemyDef, st.shred + 0.20, 0);
-    const mNextShred20WithPen24 = exactDefMult(enemyDef, st.shred + 0.20, 0.24);
+    const m0 = calcDefMult({ enemyDef: tier.enemyDef, defShred: st.shred, penRatio: 0, defBonusPct: tier.defBonusPct });
+    const mPen24 = calcDefMult({ enemyDef: tier.enemyDef, defShred: st.shred, penRatio: 0.24, defBonusPct: tier.defBonusPct });
+    const mPen30 = calcDefMult({ enemyDef: tier.enemyDef, defShred: st.shred, penRatio: 0.30, defBonusPct: tier.defBonusPct });
+    const mPen54 = calcDefMult({ enemyDef: tier.enemyDef, defShred: st.shred, penRatio: 0.54, defBonusPct: tier.defBonusPct });
+    const mNextShred20 = calcDefMult({ enemyDef: tier.enemyDef, defShred: st.shred + 0.20, penRatio: 0, defBonusPct: tier.defBonusPct });
+    const mNextShred20WithPen24 = calcDefMult({ enemyDef: tier.enemyDef, defShred: st.shred + 0.20, penRatio: 0.24, defBonusPct: tier.defBonusPct });
     const gainPen24 = mPen24 / m0 - 1;
     const breakEven = gainPen24 > 0.001 ? 0.30 / gainPen24 - 1.0 : 99.9;
     defCrossRows.push({
-      bossTag: enemyDef === 953 ? "标准首领(953防)" : enemyDef === 1588 ? "重甲首领(1588防)" : "脆皮首领(600防)",
+      bossTag: tier.tag,
       shredLabel: st.label,
       defM0: round(m0, 4),
       defM24: round(mPen24, 4),
@@ -488,7 +480,7 @@ for (const enemyDef of [953, 1588, 600]) {
   }
 }
 
-console.log("[5/5] Computing Anomaly Snapshot Dilution & 8 Anomaly Bars Disorder Table...");
+console.log("[5/5] Computing Anomaly Snapshot Dilution & 10 Anomaly Bars Reaction Table...");
 const ANOMALY_TEST_PAIRINGS = [
   { group: "电感电·卡芙卡", desc: "异色三异常极性紊乱 (0染色基准)", slots: ["1651", "1331", "1581"], bb: "b_prism" },
   { group: "电感电·卡芙卡", desc: "双异常+柚叶 (甜吓免稀释)", slots: ["1651", "1331", "1411"], bb: "b_pompom" },
@@ -548,15 +540,26 @@ const anomDilutionRows = ANOMALY_TEST_PAIRINGS.map((item) => {
 const anomBarSpecRows = Object.values(ANOMALY_BAR_SPECS).map((sp) => ({
   bar: sp.bar,
   zhName: sp.zhName,
-  kindZh: sp.kind === "instant" ? "瞬发直爆" : `持续DoT(${sp.tickIntervalSec}s/跳)`,
-  baseGauge: sp.baseGauge,
+  kindZh: sp.isRefringePool
+    ? "4节点折光池"
+    : sp.triggersVortex
+    ? "瞬爆·涡流(非紊乱)"
+    : sp.kind === "instant"
+    ? `瞬发直爆(${sp.baseDurSec}s)`
+    : `持续DoT(${sp.tickIntervalSec}s/跳)`,
+  baseGauge: sp.isRefringePool ? 0 : sp.baseGauge,
   baseTotalMvPct: Math.round(sp.baseTotalMv * 100),
   debuffZh: sp.debuffZh,
-  mv3: Math.round(calcAuthenticDisorderMv(sp.bar, 3.0, 0) * 100),
-  mv5: Math.round(calcAuthenticDisorderMv(sp.bar, 5.0, 0) * 100),
-  mv7: Math.round(calcAuthenticDisorderMv(sp.bar, 7.0, 0) * 100),
-  mv9: Math.round(calcAuthenticDisorderMv(sp.bar, 9.0, 0) * 100),
-  mvExt10: ["Fire", "Electric", "Ether", "Ice"].includes(sp.bar)
+  canTriggerDisorder: sp.canTriggerDisorder,
+  mv3: sp.canTriggerDisorder ? Math.round(calcAuthenticDisorderMv(sp.bar, 3.0, 0) * 100) : 0,
+  mv5: sp.canTriggerDisorder ? Math.round(calcAuthenticDisorderMv(sp.bar, 5.0, 0) * 100) : 0,
+  mv7: sp.canTriggerDisorder ? Math.round(calcAuthenticDisorderMv(sp.bar, 7.0, 0) * 100) : 0,
+  mv9: sp.canTriggerDisorder ? Math.round(calcAuthenticDisorderMv(sp.bar, 9.0, 0) * 100) : 0,
+  mvExt10: !sp.canTriggerDisorder
+    ? 0
+    : sp.bar === "Frost"
+    ? Math.round(calcAuthenticDisorderMv(sp.bar, 20.0, 0) * 100)
+    : ["Fire", "Electric", "Ether", "Ice"].includes(sp.bar)
     ? Math.round(calcAuthenticDisorderMv(sp.bar, 10.0, 3.0) * 100)
     : Math.round(calcAuthenticDisorderMv(sp.bar, 9.5, 0) * 100)
 }));
@@ -591,7 +594,7 @@ fs.writeFileSync(
 const md = [];
 md.push(`# 绝区零 v3.4 全环境 · 首领 Boss · 全 ${SC_CHARS.length} 角色乘区伤害稀释与边际收益精算报告`);
 md.push("");
-md.push("> 📐 **计算口径**：基于 v3.4 正式服（`2026/12/02` 长日终尽）解包数值，由本仓库实轴物理引擎（`dt=0.05s` 合轴状态机 + `anomalyEngine.ts` 真实 `t_rem` 紊乱与同属性染色模型）通过 `npm run calc:dilution` 自动生成。S 级默认 `0+1`、A 级默认 `6+5`、潜能激发 Lv.6、28 有效副词条自动寻优配平。");
+md.push("> 📐 **计算口径**：基于 v3.4 正式服（`2026/12/02` 长日终尽）解包数值，由本仓库实轴物理引擎（`formulas.ts` 独立乘区内核 + `dt=0.05s` 周期稳态合轴状态机 + `anomalyEngine.ts` 虚拟代理人/20s烈霜/风涡流/流明折光模型）通过 `npm run calc:dilution` 自动生成。S 级默认 `0+1`、A 级默认 `6+5`、潜能激发 Lv.6、28 有效副词条 6 盘合法性自动寻优配平。");
 md.push("> 📊 **离线 Excel 完整 6 分页表格（含热力色阶与可视化柱状图）**：[`docs/reports/zzz-v3.4-dilution-analysis.xlsx`](./reports/zzz-v3.4-dilution-analysis.xlsx)");
 md.push("> 🌐 **在线实时自定义精算（03 伤害分析 → 实时乘区稀释体检）**：<https://h-void.github.io/zzz-dmg-calculator/>");
 md.push("");
@@ -610,11 +613,11 @@ md.push("| 乘区维度 | 核心机制 / 饱和触发源 | 实测边际收益变
 md.push("| :--- | :--- | :--- | :--- |");
 md.push("| **1. 攻击 / 防御 / 贯穿基础区** | 嘉音/柚叶(+1200攻)、千夏(+1050攻)、知更鸟(+1000防)、卢西娅(+900贯穿) | `+1` 大攻/大防词条从 2.2% 降至 1.2%~1.6% | 5/6号盘【局外百分比】可吃局内%二次放大；**耀妮队 40% 减防压低穿透后，5 号【攻击%】常反超属伤与穿透** |");
 md.push("| **2. 双暴区 vs 二次撕裂** | 山大王4(+30%CD)、嘉音(+25%CD)、霜寒(+10%CD) | `+40%` 暴伤由单人 +22% 跌至入队 `+9.3%~11.4%` | 常规暴击超 100% 即 0 收益；**唯独【锋御·挽昼 / 克拉蕾】暴击上限 200% 触发二次撕裂平方反稀释收益** |");
-md.push("| **3. 增伤乘区** | 莱特(+75%)、知更鸟+雪兔4(+55%)、静听4+月光4(+42%)、琉音/照(+40%) | `+30%` 增伤普遍被稀释至 **`+8.5%~13.5%`** | 全游头号拥挤乘区！无减防队伍入队增伤常达 `2.6×~3.6×`，5 号盘换【穿透 24%】通常净赚 `1.5%~4.8%` |");
-md.push("| **4. 防御区（减防 × 穿透）** | 挽昼+星之碑4(40%无视防)、知更鸟M1(20%减防)、妮可(40%减防) × 5 号穿透盘 | 0 减防下 24% 穿透 `+15.1%`；40% 无视防下骤降至 `+11.0%`，60% 下仅 `+8.4%` | **同区单堆递增反稀释，减防 × 穿透混搭必互稀释**；挽昼自带 40% 无视防时 5 号盘避开穿透，命破天生 100% 无视防御与秽盾 |");
-md.push("| **5. 抗性乘区** | 顺弱点首领(-20%抗→1.20×) vs 逆抗首领(+20%抗→0.80×) | `+15%` 减抗：顺弱 `+12.5%` → 逆抗 **`+18.8%`** | 跨属性硬打 `+20%` 逆抗首领时，减抗（挽昼M1/知更鸟M2/卡芙卡M1）含金量暴涨 **+50%** |");
+md.push("| **3. 通用增伤 vs 独立乘区** | 莱特(+75%)、知更鸟+雪兔4(+55%)、静听4+月光4(+42%)；贯穿/异常/紊乱/污染直伤为独立乘区 | `+30%` 通用增伤被稀释至 **`+8.5%~13.5%`**；独立乘区全额生效 | 无减防队伍入队增伤常达 `2.6×~3.6×`，5 号盘换【穿透 24%】通常净赚 `1.5%~4.8%`；命破四专武贯穿增伤与洛克茜污染直伤均享独立乘算 |");
+md.push("| **4. 防御区（秽盾+80%防 / 减防 × 穿透）** | 挽昼+星之碑4(40%无视防)、妮可(40%减防) × 5 号穿透盘 × 秽盾+80%加防 | 0 减防下 24% 穿透 `+15.1%`（秽盾下更高）；40% 无视防下骤降至 `+11.0%` | **减防与秽盾+80%加防加算抵消、与穿透率乘算稀释**；命破无视基础防御与秽盾+80%加防，但仍受秽盾 -25% 通用减伤 |");
+md.push("| **5. 抗性乘区（伤害/失衡/积蓄三通道）** | 顺弱点首领(-20%抗→1.20×) vs 逆抗首领(+20%抗→0.80×) | `+15%` 减抗：顺弱 `+12.5%` → 逆抗 **`+18.8%`** | 元素抗性同时缩放伤害、失衡值与异常积蓄；逆抗首领减抗含金量暴涨 **+50%** |");
 md.push("| **6. 失衡易伤与实轴覆盖** | 5800 韧性疯狗首领 + 8s 短失衡窗口大幅压缩 `sShare` | 纯失衡拐收益缩水 `25%~35%` | 短失衡环境优先上【以太帷幕（叶瞬光常驻 2.05×）】、【扳机常驻 35% 易伤】或【卡薇蕾/蕾菲维三异常轮椅】 |");
-md.push("| **7. 异常染色 & 紊乱底色** | 低精通同色队友分摊积蓄条；单色 DoT 高频覆写 | 三同色染色亏损 **`-14%~-23%`**，覆写再丢 **`45%~62%`** | 避开低精通同色工具人（**柚叶甜吓**与**雅独立霜灼条**免疫染色）；优先选流明/感电/侵蚀/灼烧作高倍率紊乱底色 |");
+md.push("| **7. 虚拟代理人快照 & 反应体系** | 低精通/低增伤/0穿透同色队友分摊积蓄条；风触发涡流、流明走折光虚芒 | 同条染色按完整虚拟代理人比例折损，同条连爆递增 +2% 积蓄税 | 避开低精通同色工具人（**柚叶甜吓**与**雅/仪玄/叶瞬光独立条**免疫染色）；优先选感电/侵蚀/灼烧/20s烈霜作紊乱底色 |");
 md.push("");
 
 md.push(`## 二、全 ${SC_CHARS.length} 角色入队乘区饱和度、词条边际收益与 5 号盘最优解`);
@@ -630,20 +633,20 @@ md.push("");
 
 md.push("## 三、6 大 v3.4 危局 / 式舆 / 高塔天气环境稀释与 5 号盘变阵矩阵");
 md.push("");
-md.push("| 体系分类 | 预设队伍 | 无Buff基准DPS | 基准5号盘 | 3.4锋御危局 | 3.4感电危局 | 3.4紊乱异放 | 3.4式舆剧变 | 危局帷幕 | 高塔高压(安全轴) | 感电危局+24%穿透余量 | 跨天气 5 号盘变阵 |");
+md.push("| 体系分类 | 预设队伍 | 无Buff基准DPS | 基准5号盘 | 危局·淬火 | 危局·环缭 | 危局·炽灭 | 式舆·炎霆 | 帷幕/命破 | 鏖战高塔(安全轴) | 危局·环缭+24%穿透余量 | 跨天气 5 号盘变阵 |");
 md.push("| :--- | :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |");
 for (const s of stageMatrixRows) {
   md.push(
-    `| ${s.cat} | **${s.name}** | ${fmtInt(s.baseDps)} | ${s.baseD5} | ${fmtSignedPct(s.perStage.da_34_armorer.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_elec_anom.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_anom_ab.gainVsNone)} | ${fmtSignedPct(s.perStage.shiyu_33_3.gainVsNone)} | ${fmtSignedPct(s.perStage.da_veil.gainVsNone)} | ${fmtSignedPct(s.perStage.tower_high.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_elec_anom.remPen24)} | ${s.shiftNote} |`
+    `| ${s.cat} | **${s.name}** | ${fmtInt(s.baseDps)} | ${s.baseD5} | ${fmtSignedPct(s.perStage.da_34_armorer.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_encircle.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_blazing.gainVsNone)} | ${fmtSignedPct(s.perStage.shiyu_333_r2.gainVsNone)} | ${fmtSignedPct(s.perStage.da_veil.gainVsNone)} | ${fmtSignedPct(s.perStage.tower_high.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_encircle.remPen24)} | ${s.shiftNote} |`
   );
 }
 md.push("");
 
 md.push("## 四、8 类首领 Boss 防御 / 抗性 / 失衡 / 秽盾 / 积蓄抗压制表");
 md.push("");
-md.push("> 说明：以 **B1 标准首领（953防 / 0%抗 / 4200韧 / 12s失衡）= 100.0%** 为基准，衡量各强队在不同高压 Boss 机制下的真实输出保持率。");
+md.push("> 说明：以 **B1 标准首领（953防 / 0%抗 / 4200韧 / 12s失衡）= 100.0%** 为基准，衡量各强队在不同高压 Boss 机制下的真实输出保持率。B7 秽盾按正式服机制施加 `+80%防御`（命破无视）与 `-25%通用减伤`（含命破全职业生效）。");
 md.push("");
-md.push("| 体系分类 | 预设队伍 | B1标准DPS | B2顺弱(-20%抗) | B3逆抗(+20%抗) | B4重甲(1588防) | B5脆皮(600防/200%易伤) | B6疯狗(5800韧/8s) | B7秽盾(0.75x) | B8防异常(1.4x) | 失衡占比(标准→疯狗) |");
+md.push("| 体系分类 | 预设队伍 | B1标准DPS | B2顺弱(-20%抗) | B3逆抗(+20%抗) | B4重甲(1588防) | B5脆皮(600防/200%易伤) | B6疯狗(5800韧/8s) | B7秽盾(+80%防/-25%伤) | B8防异常(1.4x) | 失衡占比(标准→疯狗) |");
 md.push("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |");
 for (const b of bossMatrixRows) {
   md.push(
@@ -676,13 +679,14 @@ for (const a of anomDilutionRows) {
 }
 md.push("");
 
-md.push("### 6.2 全 8 种异常条基础倍率与不同剩余时间 (`t_rem`) 真实紊乱引爆倍率");
+md.push(`### 6.2 全 ${anomBarSpecRows.length} 种异常条基础倍率与不同剩余时间 (\`t_rem\`) 真实紊乱引爆倍率`);
 md.push("");
-md.push("| 异常条 | 中文名 | 结算形态 | 积蓄阈值 | 打满总倍率 | 附带次级 Debuff | 剩3s引爆 | 剩5s引爆 | 剩7s标准 | 剩9s瞬爆 | +3s延长满额 |");
+md.push("| 异常条 | 中文名 | 结算形态 | 积蓄阈值 | 打满总倍率 | 附带次级 Debuff | 剩3s引爆 | 剩5s引爆 | 剩7s标准 | 剩9s瞬爆 | 延长/满额 |");
 md.push("| :--- | :---: | :---: | ---: | ---: | :--- | ---: | ---: | ---: | ---: | ---: |");
 for (const sp of anomBarSpecRows) {
+  const mvCell = (v) => (sp.canTriggerDisorder ? `${v}%` : "-");
   md.push(
-    `| \`${sp.bar}\` | **${sp.zhName}** | ${sp.kindZh} | ${sp.baseGauge} | ${sp.baseTotalMvPct}% | ${sp.debuffZh} | ${sp.mv3}% | ${sp.mv5}% | ${sp.mv7}% | ${sp.mv9}% | ${sp.mvExt10}% |`
+    `| \`${sp.bar}\` | **${sp.zhName}** | ${sp.kindZh} | ${sp.baseGauge || "4节点"} | ${sp.baseTotalMvPct ? `${sp.baseTotalMvPct}%` : "折光继承"} | ${sp.debuffZh} | ${mvCell(sp.mv3)} | ${mvCell(sp.mv5)} | ${mvCell(sp.mv7)} | ${mvCell(sp.mv9)} | ${mvCell(sp.mvExt10)} |`
   );
 }
 md.push("");
