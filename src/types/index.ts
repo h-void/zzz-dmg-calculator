@@ -594,6 +594,41 @@ export interface EnkaVaultState {
 
 /* ---------------- Web Worker RPC Types ---------------- */
 
+export interface GlobalBuildOptOptions {
+  /** Also optimize W-Engines jointly with Drive Discs (default false for legacy disc-only callers). */
+  includeWeapons?: boolean;
+  /** When includeWeapons is true, restrict W-Engine search pool to 4-star (A-rank) W-Engines only. */
+  onlyFourStarWeapons?: boolean;
+}
+
+export interface WeaponOptOptions {
+  /** When true, restrict W-Engine search pool to 4-star (A-rank) W-Engines only; false = all S+A W-Engines. */
+  onlyFourStar?: boolean;
+}
+
+export interface SlotWeaponOptResult {
+  slotIdx: number;
+  cid: string;
+  name: string;
+  onlyFourStar: boolean;
+  metricMode: "dps" | "dpr";
+  beforeWid: string;
+  beforeRef: number;
+  beforeWepName: string;
+  beforeWepRank: string;
+  afterWid: string;
+  afterRef: number;
+  afterWepName: string;
+  afterWepRank: string;
+  beforeMetric: number;
+  afterMetric: number;
+  gainPct: number;
+  evaluatedCount: number;
+  alreadyOptimal: boolean;
+  switchedForConstraint: boolean;
+  noCandidates: boolean;
+}
+
 export interface GlobalDiscOptSlotDiff {
   slotIdx: number;
   cid: string;
@@ -601,6 +636,15 @@ export interface GlobalDiscOptSlotDiff {
   eb: string;
   beforeBuildMode: "auto" | "pieces" | "panel";
   afterBuildMode: "auto" | "pieces" | "panel";
+  beforeWid: string;
+  afterWid: string;
+  beforeRef: number;
+  afterRef: number;
+  beforeWepName: string;
+  afterWepName: string;
+  beforeWepRank: string;
+  afterWepRank: string;
+  wepChanged: boolean;
   beforeFourPc: string;
   afterFourPc: string;
   beforeTwoPc: string;
@@ -613,6 +657,9 @@ export interface GlobalDiscOptSlotDiff {
 export interface GlobalDiscOptResult {
   optimizedSlots: Array<SlotConfig | null>;
   metricMode: "dps" | "dpr";
+  includeWeapons: boolean;
+  onlyFourStarWeapons: boolean;
+  switchedForConstraint: boolean;
   beforeMetric: number;
   afterMetric: number;
   beforeTeamDps: number;
@@ -670,6 +717,22 @@ export type WorkerRequest =
       payload: {
         slots: Array<SlotConfig | null>;
         env: EnvConfig;
+        options?: GlobalBuildOptOptions;
+        chars: Record<string, AgentDef>;
+        weps: Record<string, WEngineDef>;
+        discSets: Record<string, DiscSetDef>;
+        bangboos: Record<string, BangbooDef>;
+        stageBuffs: Record<string, StageBuffDef>;
+      };
+    }
+  | {
+      id: number;
+      type: "OPTIMIZE_SLOT_WEAPON";
+      payload: {
+        slots: Array<SlotConfig | null>;
+        targetSlotIdx: number;
+        env: EnvConfig;
+        options?: WeaponOptOptions;
         chars: Record<string, AgentDef>;
         weps: Record<string, WEngineDef>;
         discSets: Record<string, DiscSetDef>;

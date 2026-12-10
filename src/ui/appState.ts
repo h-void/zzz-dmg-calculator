@@ -143,6 +143,8 @@ export interface WorkbenchAppState {
   rankElemFilter?: string;
   rankSearch?: string;
   rankSortBy?: "dps" | "dpr" | "efficiency";
+  optIncludeWeapon?: boolean;
+  optWeaponFourStarOnly?: boolean;
   autoSnapTimeline: boolean;
   selectedBlockId: string | null;
   timelineBlocks: any[];
@@ -204,6 +206,8 @@ export function makeInitialState(): WorkbenchAppState {
     rankElemFilter: "ALL",
     rankSearch: "",
     rankSortBy: "dps",
+    optIncludeWeapon: true,
+    optWeaponFourStarOnly: false,
     autoSnapTimeline: true,
     selectedBlockId: null,
     timelineBlocks: [],
@@ -465,6 +469,8 @@ export function normalizeWorkspaceState(parsed: any): WorkbenchAppState {
     knownRosterIds: allRosterIds,
     outputRailPinned: Boolean(parsed.outputRailPinned),
     onboardingDismissed: Boolean(parsed.onboardingDismissed),
+    optIncludeWeapon: parsed.optIncludeWeapon !== undefined ? Boolean(parsed.optIncludeWeapon) : true,
+    optWeaponFourStarOnly: Boolean(parsed.optWeaponFourStarOnly),
     timelineDirty: Boolean(parsed.timelineDirty),
     timelineStale: Boolean(parsed.timelineStale),
     slotSheetOpen: Array.isArray(parsed.slotSheetOpen)

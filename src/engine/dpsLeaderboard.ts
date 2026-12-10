@@ -23,7 +23,7 @@ import {
   analyzeTeamGoldCost
 } from "./goldCost";
 import { deduplicateSquadAuraSets as deduplicateSquadAuraSetsShared } from "./formulas";
-import { getDefaultBangbooStar, simulateTeamV2 } from "./simulator";
+import { deduplicateSquadUniqueWeapons, getDefaultBangbooStar, simulateTeamV2 } from "./simulator";
 import type { AgentDef, BangbooDef, EnvConfig, SlotConfig, WEngineDef } from "../types";
 
 export type GoldBucketId = "all" | "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7-8" | "9-12" | "13+";
@@ -482,7 +482,11 @@ function expandTemplateCandidates(
         : [f2pAnnivEligible[0] ?? annivCids[0] ?? null];
 
     for (const chosenBeneficiary of beneficiaryChoices) {
-      const slots = [0, 1, 2].map((i) => makeSlotWithMode(i, sp.modes[i], chosenBeneficiary));
+      const slots = deduplicateSquadUniqueWeapons(
+        [0, 1, 2].map((i) => makeSlotWithMode(i, sp.modes[i], chosenBeneficiary)),
+        charMap,
+        wepMap
+      );
       const tag =
         f2pAnnivEligible.length >= 2 && chosenBeneficiary && charMap[chosenBeneficiary]
           ? `${sp.tag}·选${charMap[chosenBeneficiary].n}`

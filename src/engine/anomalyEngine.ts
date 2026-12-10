@@ -700,6 +700,12 @@ export interface TeamAnomalyContext {
   frostbiteUptime: number; // +10% CRIT DMG taken (Ice 10s / Frost 20s)
   flinchUptime: number;    // +7.5% Daze taken (Physical / HonedEdge 10s + 5s Jane)
   icefireUptime: number;   // +20% Anomaly Buildup (Frost - Miyabi)
+  /** Combined probability [0..0.98] that the target is afflicted by at least one Attribute Anomaly */
+  anyAnomalyUptime: number;
+  /** Estimated total Attribute Anomaly triggers across all active bars per rotation cycle */
+  totalAnomProcsPerCycle: number;
+  /** Expected average stack count [0..3.85] for Weeping Gemini (13008) between Stun recoveries */
+  geminiAvgStacks: number;
   estDisordersPerCycle: number;
   icdClamped: boolean;
   icdClampMult: number;
@@ -1056,13 +1062,44 @@ export function computeTeamAnomalyContext(
     }
   }
 
-  // Per-bar average Anomaly Tax escalation over `fightDurSec`
+  // Per-bar average Anomaly Tax escalation over `fightDurSec`, plus squad-wide Anomaly uptime & Weeping Gemini stack ramp
   const barAvgTax: Record<string, number> = {};
+  let noAnomalyProb = 1.0;
+  let totalAnomProcsPerCycle = 0;
   for (const [bKey, totVal] of Object.entries(barTotals)) {
     const sp = ANOMALY_BAR_SPECS[bKey as AnomalyBarCode];
     const gaugeRatio = (sp?.baseGauge || 1000) / 1000.0;
-    const estProcsPerCycle = Math.max(0.2, (totVal / (gaugeRatio * anomResScale)) * (cycleSec / 16.0));
+    const realProcs = totVal > 0.05 ? (totVal / (gaugeRatio * anomResScale)) * (cycleSec / 16.0) : 0;
+    const estProcsPerCycle = Math.max(0.2, realProcs);
     barAvgTax[bKey] = calcAvgFightAnomalyTax(estProcsPerCycle, cycleSec, fightDurSec);
+    if (realProcs > 0) {
+      totalAnomProcsPerCycle += realProcs;
+      const barDur = (sp?.baseDurSec || 10.0) + (barDurExt[bKey as AnomalyBarCode] || 0);
+      const barUp = Math.min(0.96, (realProcs * barDur) / Math.max(10.0, cycleSec));
+      noAnomalyProb *= (1 - barUp);
+    }
+  }
+  const anyAnomalyUptime = Math.min(0.98, Math.max(0, 1 - noAnomalyProb));
+  // Weeping Gemini (13008): +1 stack per squad Attribute Anomaly proc (max 4), resets when enemy recovers from Stun.
+  // Non-Stunner squads recover from Stun significantly less frequently (~1.65x cycle window vs ~1.15x with a Stunner).
+  const hasStunnerInSquad = activeMembers.some((m) => m.ch?.wt === "Stun");
+  const procsBetweenStunResets = totalAnomProcsPerCycle * (hasStunnerInSquad ? 1.15 : 1.65);
+  let geminiAvgStacks = 0;
+  if (procsBetweenStunResets > 0.05) {
+    const n = procsBetweenStunResets;
+    // Exact continuous step-function average: 0 stacks on [0, 0.5], k stacks on [k-0.5, k+0.5], 4 stacks on [3.5, n]
+    if (n >= 3.5) {
+      geminiAvgStacks = 4.0 - 8.0 / n;
+    } else if (n > 0.5) {
+      const u = n - 0.5;
+      const k = Math.floor(u);
+      const rem = u - k;
+      const area = (k * (k + 1)) / 2 + (k + 1) * rem;
+      geminiAvgStacks = area / n;
+    } else {
+      geminiAvgStacks = 0.35;
+    }
+    geminiAvgStacks = Math.min(3.85, Math.max(0.35, geminiAvgStacks));
   }
 
   // 2. Secondary Anomaly Debuff Uptimes (Frostbite +10% CD, Flinch +7.5% Daze, Icefire +20% Buildup, Windswept/Contamination)
@@ -1878,6 +1915,9 @@ export function computeTeamAnomalyContext(
     frostbiteUptime,
     flinchUptime,
     icefireUptime,
+    anyAnomalyUptime,
+    totalAnomProcsPerCycle,
+    geminiAvgStacks,
     estDisordersPerCycle,
     icdClamped,
     icdClampMult,

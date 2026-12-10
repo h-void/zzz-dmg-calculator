@@ -54,13 +54,14 @@ import {
   formatTeamGoldTooltip,
   getDefaultBangbooStar,
   optimizeTeamDiscsGlobal,
+  optimizeWeaponForSlot,
   rankDiscSetsForSlot,
   rankWeaponsForSlot,
   resolveScaledBangboo,
   resolveSubAllocMode,
   simulateTeamV2
 } from "../engine/simulator";
-import type { GlobalDiscOptResult, SlotConfig } from "../types";
+import type { GlobalDiscOptResult, SlotConfig, SlotWeaponOptResult } from "../types";
 import {
   ARCHETYPE_LABELS,
   SAFETY_LABELS,
@@ -96,6 +97,7 @@ import { syncedRecordToSlotConfig } from "../enka/parser";
 import { type LangCode, localizeDOM, translateText } from "../i18n";
 import {
   runWorkerFindViableTeams,
+  runWorkerOptimizeSlotWeapon,
   runWorkerOptimizeTeamDiscsGlobal,
   updatePerfBadge
 } from "../worker/workerClient";
@@ -294,6 +296,7 @@ let imeDeferredPickerRerender: (() => void) | null = null;
 let physicsDrawerOpen = false;
 const EVAL_WEP_TOP_N = 8;
 let evalWepShowAll = false;
+let evalWepFourStarOnly = false;
 let dilutionTargetSlotIdx = 0;
 let dilutionEnvTab: "stage" | "boss" = "stage";
 let diagInspectorSlotIdx = 0;
@@ -306,24 +309,106 @@ let drawerPrevFocus: HTMLElement | null = null;
 let drawerDetachTrap: (() => void) | null = null;
 let autoDiscRunning = false;
 let lastAutoDiscUndoSlots: Array<SlotConfig | null> | null = null;
+const slotWepOptBusy = new Set<number>();
 
-function setAutoDiscButtonsBusy(busy: boolean): void {
-  const label = busy ? "全局寻优中..." : "一键优盘";
+function getOptIncludeWeapon(): boolean {
+  return appStore.state.optIncludeWeapon !== false;
+}
+
+function getOptFourStarOnly(): boolean {
+  return Boolean(appStore.state.optWeaponFourStarOnly);
+}
+
+function getGlobalAutoOptLabelZh(busy: boolean): string {
+  if (busy) return "全局寻优中...";
+  return getOptIncludeWeapon() ? "一键寻优" : "一键优盘";
+}
+
+function getGlobalAutoOptTipZh(): string {
+  if (!getOptIncludeWeapon()) {
+    return "全队3人联合全局寻优：保持当前音擎不变，仅匹配最高伤 4件套 + 2件套 + [4][5][6]主词条 + 精确副词条（光环不撞车）";
+  }
+  return getOptFourStarOnly()
+    ? "全队3人联合全局寻优：仅在四星(A级)满精音擎中匹配最高伤音擎 + 4件套 + 2件套 + [4][5][6]主词条 + 精确副词条（光环不撞车）"
+    : "全队3人联合全局寻优：在全部音擎(S级R1 / A级R5)中匹配最高伤音擎 + 4件套 + 2件套 + [4][5][6]主词条 + 精确副词条（光环不撞车）";
+}
+
+function getSlotWepOptLabelZh(busy: boolean, onlyFourStar: boolean): string {
+  if (busy) return "寻优中...";
+  return onlyFourStar ? "✦ 四星寻优" : "✦ 自动寻优";
+}
+
+function getSlotWepOptTipZh(onlyFourStar: boolean): string {
+  return onlyFourStar
+    ? "仅在四星(A级)满精音擎中为本角色自动挑选最高伤音擎"
+    : "在全部同职业音擎(S级R1 / A级R5)中为本角色自动挑选最高伤音擎";
+}
+
+function syncGlobalOptControls(): void {
+  const includeWep = getOptIncludeWeapon();
+  const fourStar = getOptFourStarOnly();
+  const lang: LangCode = appStore.state.lang || "zh";
+  const t = (zh: string) => (lang === "zh" ? zh : translateText(zh, lang));
+
+  const syncChk = (id: string, checked: boolean, disabled = false) => {
+    const el = document.getElementById(id) as HTMLInputElement | null;
+    if (!el) return;
+    el.checked = checked;
+    el.disabled = disabled;
+    const lbl = el.closest("label");
+    if (lbl) {
+      lbl.classList.toggle("is-checked", checked);
+      lbl.classList.toggle("is-disabled", disabled);
+    }
+  };
+
+  syncChk("compactOptWepChk", includeWep, autoDiscRunning);
+  syncChk("railOptWepChk", includeWep, autoDiscRunning);
+  syncChk("compactOptFourStarChk", fourStar, autoDiscRunning || !includeWep);
+  syncChk("railOptFourStarChk", fourStar, autoDiscRunning || !includeWep);
+
+  const label = t(getGlobalAutoOptLabelZh(autoDiscRunning));
+  const tip = t(getGlobalAutoOptTipZh());
+
   const railBtn = document.getElementById("autoDiscBtn") as HTMLButtonElement | null;
   if (railBtn) {
-    railBtn.disabled = busy;
+    railBtn.disabled = autoDiscRunning;
     railBtn.textContent = label;
-    if (appStore.state.lang !== "zh") localizeDOM(railBtn, appStore.state.lang);
+    railBtn.title = tip;
   }
   const compactBtn = document.getElementById("compactAutoDiscBtn") as HTMLButtonElement | null;
   if (compactBtn) {
-    compactBtn.disabled = busy;
+    compactBtn.disabled = autoDiscRunning;
+    compactBtn.title = tip;
     const txt = compactBtn.querySelector<HTMLElement>(".compact-auto-txt");
     if (txt) {
       txt.textContent = label;
-      if (appStore.state.lang !== "zh") localizeDOM(txt, appStore.state.lang);
     }
   }
+
+  document.querySelectorAll<HTMLInputElement>("[data-slot-wep-4star]").forEach((chk) => {
+    const idx = Number(chk.dataset.slotWep4star);
+    const busy = slotWepOptBusy.has(idx);
+    chk.checked = fourStar;
+    chk.disabled = busy;
+    const lbl = chk.closest("label");
+    if (lbl) {
+      lbl.classList.toggle("is-checked", fourStar);
+      lbl.classList.toggle("is-disabled", busy);
+    }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-slot-opt-wep]").forEach((btn) => {
+    const idx = Number(btn.dataset.slotOptWep);
+    const busy = slotWepOptBusy.has(idx);
+    btn.disabled = busy;
+    btn.textContent = t(getSlotWepOptLabelZh(busy, fourStar));
+    btn.title = t(getSlotWepOptTipZh(fourStar));
+  });
+}
+
+function setAutoDiscButtonsBusy(_busy: boolean): void {
+  syncGlobalOptControls();
 }
 
 function closeDiscOptResultBanner(): void {
@@ -347,6 +432,7 @@ function renderDiscOptResultBanner(result: GlobalDiscOptResult, elapsedMs: numbe
   const gainStr = result.alreadyOptimal
     ? "已是最高伤"
     : `${metricLabel} ${gainPctNum >= 0 ? "+" : ""}${gainPctNum.toFixed(2)}%`;
+  const gainToneCls = result.alreadyOptimal ? "is-flat" : gainPctNum < -0.005 ? "is-down" : "";
 
   const banner = document.createElement("aside");
   banner.id = "discOptResultBanner";
@@ -361,6 +447,8 @@ function renderDiscOptResultBanner(result: GlobalDiscOptResult, elapsedMs: numbe
       const setChanged = d.beforeFourPc !== d.afterFourPc || d.beforeTwoPc !== d.afterTwoPc;
       const mainChanged = d.beforeDisc !== d.afterDisc;
       const modeSwitched = d.beforeBuildMode === "pieces" && d.afterBuildMode === "auto";
+      const beforeWepLbl = `[${d.beforeWepRank}·R${d.beforeRef}] ${d.beforeWepName}`;
+      const afterWepLbl = `[${d.afterWepRank}·R${d.afterRef}] ${d.afterWepName}`;
       return `
         <div class="disc-opt-row ${d.changed ? "is-changed" : ""}">
           ${renderAgentAvatar(d.cid, d.name, d.eb, "av-xs")}
@@ -371,6 +459,17 @@ function renderDiscOptResultBanner(result: GlobalDiscOptResult, elapsedMs: numbe
                 modeSwitched ? "逐盘→最优" : d.changed ? "已优化" : "保持不变"
               }</span>
             </div>
+            ${
+              result.includeWeapons
+                ? `<div class="disc-opt-diff-line diff-wep">
+                    ${
+                      d.wepChanged
+                        ? `音擎: <span class="diff-old">${escHtml(beforeWepLbl)}</span> → <span class="diff-new">${escHtml(afterWepLbl)}</span>`
+                        : `音擎: <span>${escHtml(afterWepLbl)}</span>`
+                    }
+                  </div>`
+                : ""
+            }
             <div class="disc-opt-diff-line">
               ${
                 setChanged
@@ -393,11 +492,27 @@ function renderDiscOptResultBanner(result: GlobalDiscOptResult, elapsedMs: numbe
     })
     .join("");
 
+  const titleZh = result.alreadyOptimal
+    ? result.onlyFourStarWeapons
+      ? "当前已是四星全局最优"
+      : "当前已是全局最优"
+    : result.includeWeapons
+      ? result.onlyFourStarWeapons
+        ? "一键全局寻优完成 · 仅四星"
+        : "一键全局寻优完成"
+      : "一键全局优盘完成";
+
+  const scopeMetaZh = result.includeWeapons
+    ? result.onlyFourStarWeapons
+      ? "四星(A级)音擎+4件套+2件套+主词条+1词精算"
+      : "全音擎(S+A)+4件套+2件套+主词条+1词精算"
+    : "4件套+2件套+主词条+1词精算";
+
   banner.innerHTML = `
     <div class="disc-opt-head">
       <div class="disc-opt-head-left">
-        <span class="disc-opt-title">${result.alreadyOptimal ? "当前已是全局最优" : "一键全局优盘完成"}</span>
-        <span class="disc-opt-gain mono ${result.alreadyOptimal ? "is-flat" : ""}">${escHtml(gainStr)}</span>
+        <span class="disc-opt-title">${titleZh}</span>
+        <span class="disc-opt-gain mono ${gainToneCls}">${escHtml(gainStr)}</span>
       </div>
       <button type="button" class="disc-opt-close" id="discOptCloseBtn" aria-label="关闭优盘结果">×</button>
     </div>
@@ -412,7 +527,12 @@ function renderDiscOptResultBanner(result: GlobalDiscOptResult, elapsedMs: numbe
                <span class="muted" style="font-size:11.5px;">(${metricLabel})</span>`
         }
       </div>
-      <div class="disc-opt-meta mono">已联合检索 ${result.evaluatedCount} 套组合 · 4件套+2件套+主词条+1词精算 · ${Math.round(elapsedMs)} ms</div>
+      <div class="disc-opt-meta mono">已联合检索 ${result.evaluatedCount} 套组合 · ${scopeMetaZh} · ${Math.round(elapsedMs)} ms</div>
+      ${
+        result.switchedForConstraint
+          ? `<div class="disc-opt-note">已按「仅四星(A级)音擎」限制切换为四星最高伤方案，点下方「撤销还原」可恢复原配装</div>`
+          : ""
+      }
       ${
         result.switchedFromPieces
           ? `<div class="disc-opt-note">已从「逐盘精调」切换为「自动最优」测算理论最高伤，点下方「撤销还原」可恢复真盘</div>`
@@ -445,7 +565,7 @@ function renderDiscOptResultBanner(result: GlobalDiscOptResult, elapsedMs: numbe
     lastAutoDiscUndoSlots = null;
     closeDiscOptResultBanner();
     refreshAllUI();
-    showStudioToast(translateText("✓ 已撤销本次一键优盘，还原至优化前配装", appStore.state.lang));
+    showStudioToast(translateText("✓ 已撤销本次一键寻优，还原至优化前配装", appStore.state.lang));
   });
 }
 
@@ -453,9 +573,13 @@ async function handleGlobalAutoDiscOptimize(): Promise<void> {
   if (autoDiscRunning) return;
   const hasAnyAgent = appStore.state.slots.some((s) => s && s.cid && CHAR_MAP[s.cid]);
   if (!hasAnyAgent) {
-    showStudioToast("请先至少上阵 1 名代理人再执行一键优盘", { tone: "warn" });
+    showStudioToast("请先至少上阵 1 名代理人再执行一键寻优", { tone: "warn" });
     return;
   }
+
+  const includeWeapons = getOptIncludeWeapon();
+  const onlyFourStarWeapons = includeWeapons && getOptFourStarOnly();
+  const optOptions = { includeWeapons, onlyFourStarWeapons };
 
   autoDiscRunning = true;
   setAutoDiscButtonsBusy(true);
@@ -471,18 +595,23 @@ async function handleGlobalAutoDiscOptimize(): Promise<void> {
     let elapsedMs: number;
     let usedFallback = false;
     try {
-      const resp = await runWorkerOptimizeTeamDiscsGlobal(snapshotBefore, optEnv);
+      const resp = await runWorkerOptimizeTeamDiscsGlobal(snapshotBefore, optEnv, optOptions);
       result = resp.result;
       elapsedMs = resp.elapsedMs;
     } catch (workerErr: any) {
       usedFallback = true;
       showStudioToast(`后台线程不可用 (${workerErr?.message || "已切换主线程计算"})，请稍候...`, { tone: "warn", durationMs: 2500 });
-      result = optimizeTeamDiscsGlobal(snapshotBefore, optEnv, CHAR_MAP, SC_WEPS, DISC_SETS);
+      result = optimizeTeamDiscsGlobal(snapshotBefore, optEnv, CHAR_MAP, SC_WEPS, DISC_SETS, optOptions);
       elapsedMs = performance.now() - t0;
     }
 
     if (!result.alreadyOptimal) {
-      pushUndoSnapshot("一键优盘");
+      const undoTag = includeWeapons
+        ? onlyFourStarWeapons
+          ? "一键寻优(仅四星)"
+          : "一键寻优"
+        : "一键优盘";
+      pushUndoSnapshot(undoTag);
       lastAutoDiscUndoSlots = snapshotBefore;
       appStore.state.slots = result.optimizedSlots;
       refreshAllUI();
@@ -491,13 +620,75 @@ async function handleGlobalAutoDiscOptimize(): Promise<void> {
     }
     renderDiscOptResultBanner(result, elapsedMs);
     if (usedFallback) {
-      updatePerfBadge(`主线程优盘: ${Math.round(elapsedMs)} ms`);
+      updatePerfBadge(`主线程寻优: ${Math.round(elapsedMs)} ms`);
     }
   } catch (err: any) {
-    showStudioToast(`一键优盘失败：${err?.message || "未知错误"}`, { tone: "error" });
+    showStudioToast(`一键寻优失败：${err?.message || "未知错误"}`, { tone: "error" });
   } finally {
     autoDiscRunning = false;
     setAutoDiscButtonsBusy(false);
+  }
+}
+
+async function handleSlotWeaponOptimize(slotIdx: number): Promise<void> {
+  if (slotWepOptBusy.has(slotIdx)) return;
+  const sl = appStore.state.slots[slotIdx];
+  const ch = sl?.cid ? CHAR_MAP[sl.cid] : null;
+  if (!sl || !ch) return;
+
+  const onlyFourStar = getOptFourStarOnly();
+  const snapshotBefore = deepClone(appStore.state.slots);
+  const optEnv = {
+    ...appStore.state.env,
+    timelineAutoManaged: !appStore.state.timelineDirty
+  };
+
+  slotWepOptBusy.add(slotIdx);
+  syncGlobalOptControls();
+
+  try {
+    let result: SlotWeaponOptResult;
+    try {
+      const resp = await runWorkerOptimizeSlotWeapon(snapshotBefore, slotIdx, optEnv, { onlyFourStar });
+      result = resp.result;
+    } catch {
+      result = optimizeWeaponForSlot(snapshotBefore, slotIdx, optEnv, CHAR_MAP, SC_WEPS, { onlyFourStar });
+    }
+
+    if (result.noCandidates) {
+      showStudioToast(`【${ch.n}】当前职业暂无可选${onlyFourStar ? "四星(A级)" : ""}音擎`, { tone: "warn" });
+      return;
+    }
+
+    if (result.alreadyOptimal) {
+      showStudioToast(
+        `【${ch.n}】当前已是${onlyFourStar ? "四星(A级)" : "全部"}音擎最优解（[${result.afterWepRank}·R${result.afterRef}] ${result.afterWepName}）`,
+        { tone: "ok" }
+      );
+      return;
+    }
+
+    const curTarget = appStore.state.slots[slotIdx];
+    if (!curTarget || curTarget.cid !== ch.id) return;
+
+    pushUndoSnapshot(`${slotIdx + 1}号位${onlyFourStar ? "四星" : ""}音擎寻优`);
+    curTarget.wid = result.afterWid;
+    curTarget.ref = result.afterRef;
+    refreshAllUI();
+
+    const metricLbl = result.metricMode === "dpr" ? "DPR" : "DPS";
+    const pctNum = result.gainPct * 100;
+    const pctStr = `${pctNum >= 0 ? "+" : ""}${pctNum.toFixed(2)}%`;
+    const scopeTag = onlyFourStar ? "仅四星 · " : "";
+    showUndoableToast(
+      `✓ ${slotIdx + 1}号位【${ch.n}】音擎寻优：[${result.beforeWepRank}·R${result.beforeRef}] ${result.beforeWepName} → [${result.afterWepRank}·R${result.afterRef}] ${result.afterWepName}（${scopeTag}${metricLbl} ${pctStr}）`,
+      "ok"
+    );
+  } catch (err: any) {
+    showStudioToast(`音擎寻优失败：${err?.message || "未知错误"}`, { tone: "error" });
+  } finally {
+    slotWepOptBusy.delete(slotIdx);
+    syncGlobalOptControls();
   }
 }
 
@@ -625,8 +816,8 @@ function renderOnboardingBanner(): void {
         <div class="onboard-step">
           <span class="onboard-num" data-no-i18n>02</span>
           <div>
-            <strong>调练度 &amp; 一键优盘</strong>
-            <p class="muted">切换影画 M0~M6、音擎与套装；点击顶部黄色栏「一键优盘」自动匹配全队最高伤驱动盘。</p>
+            <strong>调练度 &amp; 一键寻优</strong>
+            <p class="muted">切换影画 M0~M6、音擎与套装；点击顶部黄色栏「一键寻优」自动匹配全队最高伤音擎与驱动盘（可勾选仅四星音擎）。</p>
           </div>
         </div>
         <div class="onboard-step">
@@ -781,6 +972,7 @@ export function refreshAllUI() {
       localizeDOM(document.body, curLang);
       lastLocalizedDocLang = curLang;
     }
+    syncGlobalOptControls();
     const renderMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - r0;
     const totalMs = simMs + renderMs;
     updatePerfBadge(`TS精算: ${totalMs.toFixed(1)} ms`);
@@ -948,9 +1140,19 @@ function renderCompactTelemetryBar(sim: any) {
       </button>
 
       <div class="compact-actions">
-        <button type="button" class="compact-act-btn compact-auto-btn has-icon ico-spark" id="compactAutoDiscBtn" ${autoDiscRunning ? "disabled" : ""} title="全队3人联合全局寻优：匹配最高伤 4件套 + 2件套 + [4][5][6]主词条 + 精确副词条（光环不撞车）">
-          <span class="compact-auto-txt">${autoDiscRunning ? "全局寻优中..." : "一键优盘"}</span>
-        </button>
+        <div class="compact-opt-group" role="group" aria-label="自动寻优选项">
+          <label class="compact-opt-chk ${getOptIncludeWeapon() ? "is-checked" : ""}" title="开启后，一键寻优会同时为全队挑选最高伤音擎与驱动盘；取消勾选则仅优化驱动盘">
+            <input type="checkbox" id="compactOptWepChk" ${getOptIncludeWeapon() ? "checked" : ""} ${autoDiscRunning ? "disabled" : ""}>
+            <span>含音擎</span>
+          </label>
+          <label class="compact-opt-chk ${getOptFourStarOnly() ? "is-checked" : ""} ${!getOptIncludeWeapon() ? "is-disabled" : ""}" title="勾选后仅在四星(A级)满精音擎中寻优；不勾选则在全部音擎(S+A)中寻优">
+            <input type="checkbox" id="compactOptFourStarChk" ${getOptFourStarOnly() ? "checked" : ""} ${autoDiscRunning || !getOptIncludeWeapon() ? "disabled" : ""}>
+            <span>仅四星</span>
+          </label>
+          <button type="button" class="compact-act-btn compact-auto-btn has-icon ico-spark" id="compactAutoDiscBtn" ${autoDiscRunning ? "disabled" : ""} title="${escHtml(getGlobalAutoOptTipZh())}">
+            <span class="compact-auto-txt">${getGlobalAutoOptLabelZh(autoDiscRunning)}</span>
+          </button>
+        </div>
         <button type="button" class="compact-act-btn compact-expand-btn" id="compactExpandBtn" data-open-drawer aria-controls="outputRail" aria-expanded="${outputDrawerOpen ? "true" : "false"}" title="展开完整队伍总输出面板">
           <span class="compact-expand-txt">展开总览</span>
           <span class="compact-expand-arrow" aria-hidden="true">▸</span>
@@ -974,6 +1176,18 @@ function renderCompactTelemetryBar(sim: any) {
         refreshAllUI();
       }
     });
+  });
+
+  bar.querySelector<HTMLInputElement>("#compactOptWepChk")?.addEventListener("change", (e) => {
+    appStore.state.optIncludeWeapon = (e.currentTarget as HTMLInputElement).checked;
+    saveWorkspaceToStorage();
+    syncGlobalOptControls();
+  });
+
+  bar.querySelector<HTMLInputElement>("#compactOptFourStarChk")?.addEventListener("change", (e) => {
+    appStore.state.optWeaponFourStarOnly = (e.currentTarget as HTMLInputElement).checked;
+    saveWorkspaceToStorage();
+    syncGlobalOptControls();
   });
 
   bar.querySelector("#compactAutoDiscBtn")?.addEventListener("click", () => {
@@ -4100,6 +4314,80 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
               </div>
               <span class="wep-stat-chip mono">${curWep?.bdef && !curWep?.batk ? `基防${curWep.bdef}` : `基础${curWep?.batk || 0}`}${wepSubShort ? ` · ${escHtml(wepSubShort)}` : ""}</span>
             </div>
+            ${(() => {
+              const eff = st?.eff;
+              const anomCtx = sim?.ctx?.anomCtx;
+              const pills: Array<{ cls: string; text: string; tip: string }> = [];
+              if (eff?.cross) {
+                pills.push({
+                  cls: "is-warn",
+                  text: "⚠ 跨职业 · 特效未生效",
+                  tip: "当前音擎与代理人特性不符，仅白值与副属性生效（可在下方高阶调参中强开特效测试）"
+                });
+              } else {
+                if (eff?.dupAuraSuppressed) {
+                  const ownerCid = sim?.ctx?.teamWepAuraOwnerByWid?.[sl.wid]?.cid;
+                  const ownerName = ownerCid && CHAR_MAP[ownerCid]?.n;
+                  pills.push({
+                    cls: "is-danger",
+                    text: ownerName ? `⚠ 光环撞车 · 仅${ownerName}生效` : "⚠ 光环撞车 · 未叠加",
+                    tip: "同名团队被动全队仅生效最强一席；点击「自动寻优」或顶部「一键寻优」可自动分流"
+                  });
+                }
+                if ((sl.wepUptime ?? 1) < 0.999) {
+                  pills.push({
+                    cls: "is-warn",
+                    text: `覆盖率 ${Math.round((sl.wepUptime ?? 1) * 100)}%`,
+                    tip: "已在高阶调参中手动调整音擎特效覆盖率"
+                  });
+                }
+                if (sl.wid === "13008" && anomCtx?.geminiAvgStacks != null) {
+                  pills.push({
+                    cls: "is-info",
+                    text: `双生均 ${anomCtx.geminiAvgStacks.toFixed(1)} 层`,
+                    tip: "基于当前全队异常积蓄效率与失衡重置周期实时推演的双生泣星平均层数"
+                  });
+                } else if (["13009", "13015", "13018"].includes(sl.wid) && anomCtx?.anyAnomalyUptime != null) {
+                  pills.push({
+                    cls: "is-info",
+                    text: `异常覆盖 ${Math.round(anomCtx.anyAnomalyUptime * 100)}%`,
+                    tip: "基于当前全队异常积蓄与敌方异常阈值实时推演的异常态覆盖率"
+                  });
+                }
+                if (sl.wid === "14002" && (sim?.ctx?.enemyElemResByElem?.[ch.eb] ?? 0) > -0.15) {
+                  pills.push({
+                    cls: "is-warn",
+                    text: "无属性弱点 · 暴击未触发",
+                    tip: "逍遥游球团队暴击被动仅在克制敌方弱点（抗性≤-15%）时触发"
+                  });
+                }
+                if (sl.wid === "14143" && !ch.prof?.has_ether_veil) {
+                  pills.push({
+                    cls: "is-warn",
+                    text: "无以太帷幕 · 增暴未触发",
+                    tip: "白云栖霞的增伤与暴伤被动仅装备者自身开启以太帷幕时触发"
+                  });
+                }
+                if (sl.wid === "14116" && !(sim?.slotResults || []).some((x: any) => x.ch?.eb === "Ice" || x.ch?.eb === "Fire")) {
+                  pills.push({
+                    cls: "is-warn",
+                    text: "无冰/火队友 · 暴伤未触发",
+                    tip: "焰心桂冠的团队暴伤被动仅对冰/火属性伤害生效"
+                  });
+                }
+              }
+              if (pills.length === 0) return "";
+              return `<div class="equip-wep-status">${pills
+                .map((p) => `<span class="wep-pill ${p.cls}" title="${escHtml(p.tip)}">${escHtml(p.text)}</span>`)
+                .join("")}</div>`;
+            })()}
+            <div class="equip-wep-opt-bar">
+              <label class="wep-opt-chk ${getOptFourStarOnly() ? "is-checked" : ""}" title="勾选后仅在四星(A级)满精音擎中寻优；不勾选则在全部音擎(S+A)中寻优">
+                <input type="checkbox" data-slot-wep-4star="${slotIdx}" ${getOptFourStarOnly() ? "checked" : ""} ${slotWepOptBusy.has(slotIdx) ? "disabled" : ""}>
+                <span>仅四星(A级)寻优</span>
+              </label>
+              <button type="button" class="socket-mini-btn is-opt" data-slot-opt-wep="${slotIdx}" ${slotWepOptBusy.has(slotIdx) ? "disabled" : ""} title="${escHtml(getSlotWepOptTipZh(getOptFourStarOnly()))}">${getSlotWepOptLabelZh(slotWepOptBusy.has(slotIdx), getOptFourStarOnly())}</button>
+            </div>
           </div>
         </div>
 
@@ -4354,6 +4642,18 @@ function bindSlotCardEvents(grid: HTMLElement, sim: any) {
   });
   grid.querySelectorAll<any>("[data-ws-edit-wep]").forEach(btn => {
     btn.addEventListener("click", () => openCustomWorkshop("weps", btn.dataset.wsEditWep));
+  });
+  grid.querySelectorAll<HTMLInputElement>("[data-slot-wep-4star]").forEach(chk => {
+    chk.addEventListener("change", () => {
+      appStore.state.optWeaponFourStarOnly = chk.checked;
+      saveWorkspaceToStorage();
+      syncGlobalOptControls();
+    });
+  });
+  grid.querySelectorAll<HTMLButtonElement>("[data-slot-opt-wep]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      void handleSlotWeaponOptimize(Number(btn.dataset.slotOptWep));
+    });
   });
   grid.querySelectorAll<HTMLButtonElement>("[data-slot-mpip]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -5963,18 +6263,32 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
 
   let tableHtml = "";
   if (appStore.state.evalTab === "weapons") {
-    const list = rankWeaponsForSlot(appStore.state.slots, tSlot, appStore.state.env, CHAR_MAP, SC_WEPS, appStore.state.evalARef);
+    const list = rankWeaponsForSlot(
+      appStore.state.slots,
+      tSlot,
+      appStore.state.env,
+      CHAR_MAP,
+      SC_WEPS,
+      appStore.state.evalARef,
+      { onlyFourStar: evalWepFourStarOnly }
+    );
     const maxVal = Math.max(1, list[0]?.teamDps || 1);
+    const sigBaseRef = ch.sig === "14155" ? "R5" : "R1";
     tableHtml = `
-      <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-        <span class="muted" style="font-size:12px;">以【${escHtml(ch.n)}】专属音擎 R1 为 100% 基准，同时评估个人伤害与全队总指标贡献：</span>
-        <div class="row" style="gap:8px;">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+        <span class="muted" style="font-size:12px;">以【${escHtml(ch.n)}】专属音擎 ${sigBaseRef} 为 100% 基准，同时评估个人伤害与全队总指标贡献：</span>
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">
+          <label class="wep-opt-chk ${evalWepFourStarOnly ? "is-checked" : ""}" for="evalWep4StarChk" title="仅对比当前特性的四星(A级)音擎">
+            <input type="checkbox" id="evalWep4StarChk" ${evalWepFourStarOnly ? "checked" : ""}>
+            <span>仅四星(A级)</span>
+          </label>
           <label style="font-size:12px;">A级音擎默认精炼:
             <select id="evalARefSel" style="width:90px;"><option value="5" ${appStore.state.evalARef === 5 ? "selected" : ""}>满精 R5</option><option value="1" ${appStore.state.evalARef === 1 ? "selected" : ""}>精1 R1</option></select>
           </label>
           <button class="btn btn-xs" id="evalNewWepBtn">+ 工坊新建自定义音擎</button>
         </div>
       </div>
+      ${list.length === 0 ? `<div class="muted" style="padding:14px 4px;font-size:12px;">当前职业暂无四星(A级)音擎可对比</div>` : `
       <div class="rank-list">
         ${list.map((it, idx) => (evalWepShowAll || idx < EVAL_WEP_TOP_N || it.isCur) ? `
           <div class="rank-row has-thumb ${it.isCur ? "cur" : ""}">
@@ -5986,6 +6300,7 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
                 ${it.isSig ? `<span class="badge b-info">专属音擎</span>` : ""}
                 ${it.isFree ? `<span class="badge b-ok">平民0限定金</span>` : ""}
                 ${it.isCur ? `<span class="badge b-warn">当前装备</span>` : ""}
+                ${it.dupAuraSuppressed ? `<span class="badge b-danger" title="同名团队被动全队不叠加，当前已由${escHtml(it.clashOwnerName || "队友")}生效">${it.clashOwnerName ? `⚠ 光环撞车·${escHtml(it.clashOwnerName)}已带` : "⚠ 光环撞车"}</span>` : ""}
                 <span class="muted" style="font-size:11px;">${escHtml(it.statTxt)}</span>
               </div>
               <div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${Math.min(100, (it.teamDps / maxVal) * 100).toFixed(1)}%;"></div></div>
@@ -6002,7 +6317,7 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
         <button type="button" class="btn btn-ghost rank-more-btn" id="evalWepMoreBtn">
           ${evalWepShowAll ? "收起，仅看前 8 名 ▲" : `展开全部 ${list.length} 把音擎 ▼`}
         </button>
-      ` : ""}
+      ` : ""}`}
     `;
   } else if (appStore.state.evalTab === "mindscapes") {
     const ladder = computeMindscapeLadder(appStore.state.slots, tSlot, appStore.state.env, CHAR_MAP, SC_WEPS);
@@ -6216,6 +6531,10 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
     );
   };
 
+  contentEl.querySelector("#evalWep4StarChk")?.addEventListener("change", (e: any) => {
+    evalWepFourStarOnly = Boolean(e.target.checked);
+    rerenderContentStable(e.target);
+  });
   contentEl.querySelector("#evalARefSel")?.addEventListener("change", (e: any) => {
     appStore.state.evalARef = Number(e.target.value);
     rerenderContentStable(e.target);
@@ -7024,6 +7343,18 @@ export function initApp() {
     } catch {
       window.location.reload();
     }
+  });
+
+  document.getElementById("railOptWepChk")?.addEventListener("change", (e) => {
+    appStore.state.optIncludeWeapon = (e.currentTarget as HTMLInputElement).checked;
+    saveWorkspaceToStorage();
+    syncGlobalOptControls();
+  });
+
+  document.getElementById("railOptFourStarChk")?.addEventListener("change", (e) => {
+    appStore.state.optWeaponFourStarOnly = (e.currentTarget as HTMLInputElement).checked;
+    saveWorkspaceToStorage();
+    syncGlobalOptControls();
   });
 
   document.getElementById("autoDiscBtn")?.addEventListener("click", () => {

@@ -239,7 +239,19 @@
         </div>
         <div class="telemetry-primary" id="liveTelemetryBar"></div>
         <div class="telemetry-memory" id="snapshotBar"></div>
-        <button class="btn rail-cta has-icon ico-spark" id="autoDiscBtn" type="button" title="全队3人联合全局寻优：匹配最高伤 4件套 + 2件套 + [4][5][6]主词条 + 精确副词条（光环不撞车）">一键优盘</button>
+        <div class="rail-opt-dock">
+          <div class="rail-opt-opts" role="group" aria-label="全局自动寻优选项">
+            <label class="rail-opt-chk" title="开启后，一键寻优会同时为全队挑选最高伤音擎与驱动盘；取消勾选则仅优化驱动盘">
+              <input type="checkbox" id="railOptWepChk" checked>
+              <span>含音擎寻优</span>
+            </label>
+            <label class="rail-opt-chk" id="railOptFourStarLabel" title="勾选后仅在四星(A级)满精音擎中寻优；不勾选则在全部音擎(S+A)中寻优">
+              <input type="checkbox" id="railOptFourStarChk">
+              <span>仅四星(A级)</span>
+            </label>
+          </div>
+          <button class="btn rail-cta has-icon ico-spark" id="autoDiscBtn" type="button" title="全队3人联合全局寻优：同时匹配最高伤音擎 + 4件套 + 2件套 + [4][5][6]主词条 + 精确副词条（光环不撞车）">一键寻优</button>
+        </div>
       </div>
     </aside>
   </div>

@@ -592,6 +592,70 @@ html.dark {
   flex-shrink: 0;
   margin-left: auto;
 }
+.compact-opt-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.compact-opt-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 7px;
+  border: 1.5px solid rgba(17, 17, 17, 0.55);
+  background: rgba(255, 255, 255, 0.42);
+  color: #111;
+  font-family: var(--font-cjk-heavy);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+.compact-opt-chk:hover {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: #111;
+}
+.compact-opt-chk input[type="checkbox"] {
+  accent-color: #111;
+  inline-size: 1.1em;
+  aspect-ratio: 1;
+  margin: 0;
+  cursor: pointer;
+}
+.compact-opt-chk input[type="checkbox"]:focus-visible {
+  outline: 2px solid #111;
+  outline-offset: 2px;
+}
+.compact-opt-chk:has(input:checked) {
+  background: #111;
+  border-color: #111;
+  color: var(--zzz-yellow);
+}
+.compact-opt-chk:has(input:checked) input[type="checkbox"] {
+  accent-color: var(--zzz-yellow);
+}
+.compact-opt-chk:has(input:disabled) {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.compact-opt-chk:has(input:disabled) input[type="checkbox"] {
+  cursor: not-allowed;
+}
+@supports not selector(:has(*)) {
+  .compact-opt-chk.is-checked {
+    background: #111;
+    border-color: #111;
+    color: var(--zzz-yellow);
+  }
+  .compact-opt-chk.is-disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+}
 .compact-act-btn {
   display: inline-flex;
   align-items: center;
@@ -643,8 +707,11 @@ html.dark {
   padding: 0;
 }
 
-@container compactbar (max-width: 1020px) {
+@container compactbar (max-width: 1120px) {
   .compact-stat-da { display: none; }
+}
+@container compactbar (max-width: 960px) {
+  .compact-opt-chk { display: none; }
 }
 @container compactbar (max-width: 860px) {
   .compact-meta-badge { display: none; }
@@ -1612,16 +1679,91 @@ html.dark .sec-header {
 .snap-del:hover { background: var(--zzz-red); color: #fff; }
 .qp-avatar-stack { display: inline-flex; }
 
-/* Black slanted CTA pinned to the bottom of the rail */
-.output-rail .rail-cta {
+/* Sticky optimizer dock (options + black slanted CTA) pinned to bottom of the rail */
+.rail-opt-dock {
   position: sticky;
   bottom: 0;
   z-index: 4;
   margin: auto -22px 0;
   width: calc(100% + 44px);
-  padding: 18px 22px 20px;
-  border: 0;
   border-top: 3px solid #111;
+  background: var(--zzz-yellow);
+  display: flex;
+  flex-direction: column;
+}
+.rail-opt-opts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 22px 0;
+  flex-wrap: wrap;
+}
+.rail-opt-chk {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 1.5px solid rgba(17, 17, 17, 0.55);
+  background: rgba(255, 255, 255, 0.42);
+  color: #111;
+  font-family: var(--font-cjk-heavy);
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+.rail-opt-chk:hover {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: #111;
+}
+.rail-opt-chk input[type="checkbox"] {
+  accent-color: #111;
+  inline-size: 1.15em;
+  aspect-ratio: 1;
+  margin: 0;
+  cursor: pointer;
+}
+.rail-opt-chk input[type="checkbox"]:focus-visible {
+  outline: 2px solid #111;
+  outline-offset: 2px;
+}
+.rail-opt-chk:has(input:checked) {
+  background: #111;
+  border-color: #111;
+  color: var(--zzz-yellow);
+}
+.rail-opt-chk:has(input:checked) input[type="checkbox"] {
+  accent-color: var(--zzz-yellow);
+}
+.rail-opt-chk:has(input:disabled) {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.rail-opt-chk:has(input:disabled) input[type="checkbox"] {
+  cursor: not-allowed;
+}
+@supports not selector(:has(*)) {
+  .rail-opt-chk.is-checked {
+    background: #111;
+    border-color: #111;
+    color: var(--zzz-yellow);
+  }
+  .rail-opt-chk.is-disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+}
+.output-rail .rail-cta {
+  position: relative;
+  margin: 0;
+  width: 100%;
+  padding: 13px 22px 17px;
+  border: 0;
   border-radius: 0;
   background: var(--zzz-yellow);
   box-shadow: none;
@@ -1631,7 +1773,7 @@ html.dark .sec-header {
 .rail-cta::after {
   content: "";
   position: absolute;
-  inset: 14px 22px 16px;
+  inset: 8px 22px 12px;
   z-index: -1;
   background: #111;
   clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
@@ -2859,15 +3001,20 @@ html.light .enka-agent-title {
   .rail-head-bar { grid-area: head; }
   .telemetry-primary { grid-area: tele; }
   .telemetry-memory { grid-area: memory; }
-  .output-rail .rail-cta {
+  .rail-opt-dock {
     grid-area: cta;
     position: relative;
     bottom: auto;
     margin: 0;
     width: 100%;
     border-top: 0;
-    padding: 10px 0;
     align-self: end;
+  }
+  .rail-opt-opts {
+    padding: 0 0 4px;
+  }
+  .output-rail .rail-cta {
+    padding: 10px 0;
   }
   .output-rail .rail-cta::after { inset: 4px 0; }
   .tele-hero-val { font-size: 56px; }
@@ -2886,6 +3033,13 @@ html.light .enka-agent-title {
   }
   .rail-inner {
     padding: 20px 18px 0;
+  }
+  .rail-opt-dock {
+    margin: auto -18px 0;
+    width: calc(100% + 36px);
+  }
+  .rail-opt-opts {
+    padding: 9px 18px 0;
   }
   .tele-hero-val { font-size: 62px; }
 }
@@ -2976,7 +3130,7 @@ html.light .enka-agent-title {
     box-shadow: none;
   }
   .output-compact-bar::before { display: none; }
-  .output-rail .rail-cta { order: 0; }
+  .rail-opt-dock { order: 0; }
   .tele-hero-val { font-size: 58px; }
   .app-shell { padding: 20px 14px 60px; }
   .sec-num { font-size: 42px; padding-right: 20px; }

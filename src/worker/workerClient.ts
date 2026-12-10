@@ -9,7 +9,15 @@ import {
 import type { TeamDilutionAnalysis } from "../engine/dilutionEngine";
 import type { LeaderboardComputeResult } from "../engine/dpsLeaderboard";
 import type { GoldMatrixResult } from "../engine/goldMatrix";
-import type { DiscPiece, EnvConfig, GlobalDiscOptResult, SlotConfig } from "../types";
+import type {
+  DiscPiece,
+  EnvConfig,
+  GlobalBuildOptOptions,
+  GlobalDiscOptResult,
+  SlotConfig,
+  SlotWeaponOptResult,
+  WeaponOptOptions
+} from "../types";
 import type { ExtendedWorkerMessage, ExtendedWorkerRequest } from "./calc.worker";
 
 const DEFAULT_WORKER_TIMEOUT_MS = 30_000;
@@ -301,6 +309,7 @@ export function runWorkerOptimizeSlotFromPool(
 export function runWorkerOptimizeTeamDiscsGlobal(
   slots: Array<SlotConfig | null>,
   env: EnvConfig,
+  options?: GlobalBuildOptOptions,
   callOpts?: WorkerCallOptions
 ): Promise<{ result: GlobalDiscOptResult; elapsedMs: number }> {
   const id = seqId++;
@@ -310,10 +319,33 @@ export function runWorkerOptimizeTeamDiscsGlobal(
     channel: "global_disc_opt",
     payload: {
       slots,
-      env
+      env,
+      options
     }
   };
   return postWorkerRequest<GlobalDiscOptResult>(req, "global_disc_opt", { latestWins: true, ...callOpts });
+}
+
+export function runWorkerOptimizeSlotWeapon(
+  slots: Array<SlotConfig | null>,
+  targetSlotIdx: number,
+  env: EnvConfig,
+  options?: WeaponOptOptions,
+  callOpts?: WorkerCallOptions
+): Promise<{ result: SlotWeaponOptResult; elapsedMs: number }> {
+  const id = seqId++;
+  const req: ExtendedWorkerRequest = {
+    id,
+    type: "OPTIMIZE_SLOT_WEAPON",
+    channel: `slot_wep_opt_${targetSlotIdx}`,
+    payload: {
+      slots,
+      targetSlotIdx,
+      env,
+      options
+    }
+  };
+  return postWorkerRequest<SlotWeaponOptResult>(req, `slot_wep_opt_${targetSlotIdx}`, { latestWins: true, ...callOpts });
 }
 
 export function runWorkerComputeDpsLeaderboard(

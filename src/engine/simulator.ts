@@ -94,12 +94,18 @@ import {
   optimizeSubstatsCompiled
 } from "./substatOptimizer";
 import type {
+  AgentDef,
   BangbooDef,
   ConvergedMemberCombatStats,
   DiscSubKey,
+  GlobalBuildOptOptions,
   GlobalDiscOptResult,
   GlobalDiscOptSlotDiff,
-  TeammateSensitivities
+  SlotConfig,
+  SlotWeaponOptResult,
+  TeammateSensitivities,
+  WEngineDef,
+  WeaponOptOptions
 } from "../types";
 
 export { analyzeTeamGoldCost, formatTeamGoldTooltip };
@@ -179,6 +185,159 @@ export function resolveScaledBangboo(
   return out;
 }
 
+/**
+ * W-Engines whose squad-wide team passive explicitly states
+ * "Passive effects of the same name do not stack" / "Only one instance of this effect can exist in the same squad".
+ */
+export const SQUAD_UNIQUE_TEAM_WEPS = new Set<string>([
+  "12004", "12005", "12006",
+  "13002", "13103", "13113", "13115", "14002",
+  "14107", "14116", "14121", "14125", "14131", "14134",
+  "14136", "14139", "14141", "14145", "14148", "14149",
+  "14151", "14156", "14157", "14162", "14166"
+]);
+
+export function isSquadUniqueTeamWep(w?: WEngineDef | null): boolean {
+  if (!w) return false;
+  if (SQUAD_UNIQUE_TEAM_WEPS.has(w.id)) return true;
+  if (w.customMods && w.customMods.enabled) {
+    const cm = w.customMods;
+    return Boolean(
+      cm.t_atk_pct || cm.t_hp_pct || cm.t_dmg || cm.t_cr || cm.t_cd ||
+      cm.t_def_shred || cm.t_ap || cm.t_daze || cm.t_anom_dmg || cm.t_lac_dmg
+    );
+  }
+  return false;
+}
+
+function computeTeamWepAuraStrength(eff: any, uptime = 1.0): number {
+  if (!eff || eff.cross) return 0;
+  const raw =
+    (eff.t_dmg || 0) +
+    (eff.t_atk_pct || 0) * 0.9 +
+    (eff.t_hp_pct || 0) * 0.6 +
+    (eff.t_cr || 0) * 1.4 +
+    (eff.t_cd || 0) * 0.55 +
+    (eff.t_ice_fire_cd || 0) * 0.55 +
+    (eff.t_def_shred || 0) * 1.15 +
+    (eff.t_ap || 0) / 400 +
+    (eff.t_daze || 0) * 0.7 +
+    (eff.t_anom_dmg || 0) +
+    (eff.t_lac_dmg || 0) * 1.1 +
+    (eff.t_decibel ? 0.035 * (eff.scale || 1) : 0);
+  return raw * uptime;
+}
+
+/**
+ * Picks the best non-limited / F2P (A-rank R5, or free story sig 14155 R5) W-Engine for an agent,
+ * respecting element gates (e.g., 13103 Vault only triggers on Ether Supports) and avoiding colliding IDs.
+ */
+export function pickBestF2PWeaponForAgent(
+  ch: AgentDef,
+  wepMap: Record<string, WEngineDef> = SC_WEPS,
+  avoidWids?: Set<string>
+): { wid: string; ref: number } {
+  const isOk = (wid: string) => Boolean(wepMap[wid] && !(avoidWids && avoidWids.has(wid)));
+  // Free story M6+R5 S-rank signature (Pyrois 1551 -> 14155 日冕遗蜕)
+  if (ch.id === "1551" && isOk("14155")) return { wid: "14155", ref: 5 };
+  // A-rank agents prefer their own A-rank signature R5 unless it collides
+  if (ch.r === "A" && ch.sig && wepMap[ch.sig]?.r === "A" && isOk(ch.sig)) {
+    return { wid: ch.sig, ref: 5 };
+  }
+  // Specific Defense scaling matches
+  if (ch.id === "1661" && isOk("13010")) return { wid: "13010", ref: 5 };
+  if (ch.id === "1341" && isOk("13007")) return { wid: "13007", ref: 5 };
+  if (ch.id === "1071" && isOk("13016")) return { wid: "13016", ref: 5 };
+
+  let prefs: string[];
+  if (ch.wt === "Support") {
+    prefs = ch.eb === "Ether"
+      ? ["13103", "13115", "13113", "13002"]
+      : ch.eb === "Ice"
+      ? ["13113", "13115", "13002"]
+      : ["13115", "13113", "13002"];
+  } else if (ch.wt === "Attack") {
+    prefs = ["13015", "13004", "14001", "13013", "13001"];
+  } else if (ch.wt === "Anomaly") {
+    prefs = ["13008", "13009", "13128", "13003"];
+  } else if (ch.wt === "Rupture") {
+    prefs = ["13019", "13144", "13014", "13012"];
+  } else if (ch.wt === "Armorer") {
+    prefs = ["13022", "13021", "13017"];
+  } else if (ch.wt === "Stun") {
+    prefs = ["13005", "13006", "13020", "13101"];
+  } else {
+    prefs = ["13010", "13007", "13016", "13112", "13127"];
+  }
+
+  for (const wid of prefs) {
+    if (isOk(wid)) return { wid, ref: 5 };
+  }
+  const anyA = Object.values(wepMap).find((w) => w.wt === ch.wt && w.r === "A" && isOk(w.id));
+  if (anyA) return { wid: anyA.id, ref: 5 };
+  const fallbackA = Object.values(wepMap).find((w) => w.wt === ch.wt && w.r === "A");
+  if (fallbackA) return { wid: fallbackA.id, ref: 5 };
+  const sig = wepMap[ch.sig];
+  return { wid: sig ? sig.id : Object.keys(wepMap)[0], ref: sig?.r === "S" ? (sig.id === "14155" ? 5 : 1) : 5 };
+}
+
+/**
+ * Deduplicates non-stacking squad-unique team-aura W-Engines across active slots
+ * (parallel to deduplicateSquadAuraSets for 4pc sets), keeping the strongest/signature holder
+ * and moving duplicate secondary holders to the best non-colliding A-rank alternative.
+ */
+export function deduplicateSquadUniqueWeapons<T extends Partial<SlotConfig> | null>(
+  slots: T[],
+  charMap: Record<string, AgentDef> = CHAR_MAP,
+  wepMap: Record<string, WEngineDef> = SC_WEPS
+): T[] {
+  const out = slots.map((s) => (s ? { ...s } : s)) as T[];
+  const groups = new Map<string, Array<{ idx: number; sl: Partial<SlotConfig>; ch: AgentDef; w: WEngineDef }>>();
+  const usedUniqueWids = new Set<string>();
+
+  for (let i = 0; i < out.length; i++) {
+    const sl = out[i];
+    if (!sl || !sl.cid || !charMap[sl.cid] || !sl.wid || !wepMap[sl.wid]) continue;
+    const ch = charMap[sl.cid];
+    const w = wepMap[sl.wid];
+    if (!isSquadUniqueTeamWep(w)) continue;
+    if (w.wt !== ch.wt && !sl.allowCrossWep) continue;
+    usedUniqueWids.add(w.id);
+    const list = groups.get(w.id) || [];
+    list.push({ idx: i, sl, ch, w });
+    groups.set(w.id, list);
+  }
+
+  groups.forEach((holders) => {
+    if (holders.length < 2) return;
+    const scored = holders.map((h) => {
+      const ref = h.sl.ref || (h.w.r === "S" ? (h.w.id === "14155" ? 5 : 1) : 5);
+      const rawEff = getWeaponEffects(h.ch, h.w, ref, {}, h.sl as any);
+      return {
+        ...h,
+        strength: computeTeamWepAuraStrength(rawEff, h.sl.uptime ?? 1.0),
+        isSig: h.w.id === h.ch.sig ? 1 : 0
+      };
+    });
+    scored.sort((a, b) => {
+      if (Math.abs(b.strength - a.strength) > 1e-6) return b.strength - a.strength;
+      if (b.isSig !== a.isSig) return b.isSig - a.isSig;
+      return a.idx - b.idx;
+    });
+    for (let k = 1; k < scored.length; k++) {
+      const dup = scored[k];
+      const rep = pickBestF2PWeaponForAgent(dup.ch, wepMap, usedUniqueWids);
+      if (rep.wid && rep.wid !== dup.w.id) {
+        (out[dup.idx] as Partial<SlotConfig>).wid = rep.wid;
+        (out[dup.idx] as Partial<SlotConfig>).ref = rep.ref;
+        if (isSquadUniqueTeamWep(wepMap[rep.wid])) usedUniqueWids.add(rep.wid);
+      }
+    }
+  });
+
+  return out;
+}
+
 export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = null) {
   const allowCross = !!(slotCfg && slotCfg.allowCrossWep);
   const cross = (w.wt !== ch.wt) && !allowCross;
@@ -188,6 +347,11 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   const wepLvMult = safeWepLv !== 60 ? calcBaseStatLvMult(safeWepLv) : 1.0;
   const passiveUptime = safeFiniteNum(slotCfg?.wepUptime, 0, 1.0, 1.0);
   const scale = (w.r === "S" ? (1.0 + (rClamped - 1) * 0.15) : (0.625 + (rClamped - 1) * (0.375 / 4)));
+
+  // Squad-unique team-aura ownership check: when 2+ teammates wear the same squad-unique team-buff W-Engine,
+  // only the strongest holder activates the squad-wide aura (preventing double-counting on both teammates & self).
+  const auraOwner = ctx?.teamWepAuraOwnerByWid?.[w.id];
+  const auraActive = !auraOwner || auraOwner.cid === ch.id;
 
   const eff = {
     base_atk: (w.batk || 0) * wepLvMult,
@@ -201,11 +365,11 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
     dmg_all: 0, dmg_basic: 0, dmg_dash: 0, dmg_ex: 0, dmg_ult: 0,
     dmg_sheer: 0, dmg_sheer_ex: 0, dmg_sheer_ult: 0,
     dmg_anom: 0, dmg_disorder: 0, wep_dmg_disorder: 0, dmg_abloom: 0, dmg_vortex: 0, dmg_sharp_mult: 0,
-    bloodmarrow_rate: 0, big_cylinder_mult: 0,
+    bloodmarrow_rate: 0, big_cylinder_mult: 0, cannon_proc_bonus: 0,
     def_ign: 0, def_ign_bu: 0, res_ign: 0, res_ign_cu: 0, daze_pct: 0, buildup: 0, buildup_res_shred: 0,
     t_atk_pct: 0, t_hp_pct: 0, t_dmg: 0, t_cr: 0, t_cd: 0, t_def_shred: 0,
     t_ap: 0, t_daze: 0, t_anom_dmg: 0, t_ice_fire_cd: 0, t_lac_dmg: 0, t_decibel: false,
-    cross, scale
+    cross, scale, dupAuraSuppressed: !auraActive
   };
 
   const sn = w.sn, sv = (w.sv || 0) * wepLvMult;
@@ -261,6 +425,7 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
     };
     for (const [k, val] of Object.entries(cm)) {
       if (k === "enabled" || k === "replaceBuiltin" || typeof val !== "number") continue;
+      if (!auraActive && k.startsWith("t_")) continue;
       const targetKey = initToCombatMap[k] || k;
       if ((eff as any)[targetKey] !== undefined) {
         (eff as any)[targetKey] += initToCombatMap[k] ? val * scale : s(val);
@@ -275,6 +440,8 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   const losesHp = !!prof.loses_hp;
   const sh = prof.shares || {};
   const elemResSelf = ctx.enemyElemResByElem?.[elem] ?? 0;
+  const squadAnomUp = ctx.anomCtx?.anyAnomalyUptime;
+  const squadGeminiStacks = ctx.anomCtx?.geminiAvgStacks;
 
   // --- Attack S-rank ---
   if (wid === "14102") { if (elem === "Physical") eff.dmg_all += s2x(0.20, false); eff.dmg_all += s2x(prof.back_hit ? 0.25 : 0.125); }
@@ -297,11 +464,11 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (wid === "13001") { eff.dmg_ult += s(0.72); }
   else if (wid === "13004") { eff.c_atk += s(0.192 * (prof.dodge_qa ? 1.0 : 0.85)); }
   else if (wid === "13013") { eff.c_atk += s(0.096); eff.dmg_ex += s(0.24); }
-  else if (wid === "13015") { eff.c_atk += s(0.096 + 0.048); }
+  else if (wid === "13015") { const anomUp = squadAnomUp ?? 0.50; eff.c_atk += s(0.096 + 0.096 * anomUp); }
   else if (wid === "13106") { eff.c_er_flat += s(0.72); if (elem === "Physical") eff.dmg_all += s(0.45 * (cid === "1061" ? 0.65 : 0.20)); }
   else if (wid === "13108") { if (elem === "Physical") eff.dmg_all += s(0.575 * (prof.ranged_6m ? 0.90 : 0.15)); }
   else if (wid === "13111") { if (elem === "Electric") { eff.dmg_basic += s(0.80 * 0.67); eff.dmg_dash += s(0.80 * 0.67); } }
-  else if (wid === "14001") { eff.c_atk += s(0.12); }
+  else if (wid === "14001") { eff.c_atk += s(0.12); eff.cannon_proc_bonus = lerpR(0.018, 0.024); }
   // --- Anomaly S-rank ---
   else if (wid === "14109") { eff.c_cd += lerpR(0.50, 0.80, false); if (elem === "Ice") eff.dmg_all += lerpR(0.40, 0.64); }
   else if (wid === "14117") { eff.c_er_flat += s2x(0.60); eff.dmg_all += s2x(cid === "1171" || cid === "1581" ? 0.35 : (cid === "1331" ? 0.35 * 0.65 : 0.175)); eff.c_ap += s2x(50); }
@@ -312,15 +479,15 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (wid === "14140") { eff.c_am_flat += lerpR(60, 96, false); if (elem === "Physical") eff.dmg_all += lerpR(0.40, 0.64); }
   else if (wid === "14150") { eff.c_ap += lerpR(90, 144, false); if (elem === "Ether") { const up = cid === "1501" ? 0.95 : 0.30; eff.dmg_all += lerpR(0.20, 0.32) * up; eff.dmg_anom += lerpR(0.10, 0.16) * up; eff.dmg_disorder += lerpR(0.10, 0.16) * up; } }
   else if (wid === "14154") { if (elem === "Ice") { eff.dmg_all += lerpR(0.40, 0.64); if (prof.triggers_abloom) eff.dmg_abloom += lerpR(0.35, 0.50); } }
-  else if (wid === "14156") { eff.c_ap += lerpR(70, 110, false); if (elem === "Wind") { eff.dmg_vortex += lerpR(0.14, 0.22); eff.t_ap += lerpR(60, 96); eff.c_ap += lerpR(60, 96); } }
+  else if (wid === "14156") { eff.c_ap += lerpR(70, 110, false); if (elem === "Wind") { eff.dmg_vortex += lerpR(0.14, 0.22); if (auraActive) { eff.t_ap += lerpR(60, 96); eff.c_ap += lerpR(60, 96); } } }
   else if (wid === "14158") { eff.c_ap += lerpR(96, 135, false); if (prof.triggers_refringe || cid === "1581") { eff.dmg_anom += lerpR(0.20, 0.32); eff.t_dmg += lerpR(0.30, 0.48); eff.dmg_all += lerpR(0.30, 0.48); } }
   else if (wid === "14164") { eff.c_ap += lerpR(90, 126, false); if (elem === "Fire" && (prof.phoenix_crit || cid === "1641" || ctx.teamHasPhoenix || ctx.teamHasJane)) eff.dmg_all += lerpR(0.40, 0.56); }
   else if (wid === "14165") { if (elem === "Electric") { eff.c_ap += lerpR(90, 144); eff.dmg_all += lerpR(0.35, 0.56); eff.dmg_disorder += lerpR(0.15, 0.24); } }
   // --- Anomaly A-rank ---
   else if (wid === "13003") { eff.c_atk += s(0.04 * (["1221","1281","1561","1651"].includes(cid) ? 7.0 : 5.0)); }
-  else if (wid === "13008") { eff.c_ap += s(144); }
-  else if (wid === "13009") { eff.c_atk += s(0.16); eff.dmg_all += s(0.25); }
-  else if (wid === "13018") { eff.dmg_all += s(0.184); }
+  else if (wid === "13008") { const gemSt = squadGeminiStacks ?? 3.0; eff.c_ap += s(48 * gemSt); }
+  else if (wid === "13009") { const anomUp = squadAnomUp ?? 0.90; eff.c_atk += s(0.16 * anomUp); eff.dmg_all += s(0.25 * anomUp); }
+  else if (wid === "13018") { const anomUp = squadAnomUp ?? 0.90; eff.dmg_all += s(0.184 * anomUp); }
   else if (wid === "13128") { const up = ["1281","1171","1181","1561","1651"].includes(cid) ? 0.85 : 0.55; eff.c_atk += s(0.128 * up); eff.c_ap += s(64 * up); eff.buildup += s(0.40 * up); }
   // --- Rupture S-rank (ALL 4 use authentic multiplicative Sheer DMG% in sheerIndepM!) ---
   else if (wid === "14105") { if (elem === "Ice" && losesHp) eff.dmg_sheer += lerpR(0.18, 0.30); if (losesHp) eff.c_cr += lerpR(0.20, 0.32) * (cid === "1051" ? 0.85 : 0.40); }
@@ -342,15 +509,15 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   // --- Stun S-rank ---
   else if (wid === "14110") { eff.c_er_flat += s2x(0.60); eff.c_imp_pct += s2x(0.20); }
   else if (wid === "14114") { eff.dmg_basic += s2x(0.30); eff.daze_pct += s2x(0.30 * (sh.basic || 0.3)); }
-  else if (wid === "14116") { eff.c_imp_pct += lerpR(0.25, 0.40); eff.t_ice_fire_cd += lerpR(0.30, 0.48); if (elem === "Ice" || elem === "Fire") eff.c_cd += lerpR(0.30, 0.48); }
-  else if (wid === "14125") { eff.c_imp_pct += s2x(0.21); eff.t_dmg += s2x(0.20); eff.dmg_all += s2x(0.20); }
-  else if (wid === "14136") { if (elem === "Electric" && hasAs) { eff.t_def_shred += lerpR(0.25, 0.40); eff.def_ign += lerpR(0.25, 0.40); eff.c_imp_pct += lerpR(0.20, 0.32); } }
-  else if (wid === "14139") { eff.daze_pct += lerpR(0.28, 0.448) * ((sh.ex || 0.3) + (sh.chain || 0.1) + (sh.ult || 0.15)); if (elem === "Fire") { eff.t_dmg += lerpR(0.20, 0.32); eff.dmg_all += lerpR(0.20, 0.32); } }
-  else if (wid === "14148") { eff.c_er_flat += lerpR(1.50, 2.30); if (elem === "Physical") { eff.daze_pct += lerpR(0.27, 0.42); eff.t_cd += lerpR(0.30, 0.48); eff.c_cd += lerpR(0.30, 0.48); } }
-  else if (wid === "14151") { eff.c_ap += lerpR(90, 145, false); if (elem === "Ether") { eff.t_dmg += lerpR(0.30, 0.48); eff.dmg_all += lerpR(0.30, 0.48); eff.c_ap += lerpR(60, 96); } }
-  else if (wid === "14157") { eff.c_imp_flat += lerpR(30, 42, false); eff.c_er_flat += lerpR(0.40, 0.64); if (elem === "Fire") { const up157 = cid === "1571" ? 1.0 : 0.65; eff.res_ign += lerpR(0.15, 0.24) * up157; eff.t_dmg += lerpR(0.25, 0.40) * up157; eff.dmg_all += lerpR(0.25, 0.40) * up157; } }
+  else if (wid === "14116") { eff.c_imp_pct += lerpR(0.25, 0.40); if (auraActive) { eff.t_ice_fire_cd += lerpR(0.30, 0.48); if (elem === "Ice" || elem === "Fire") eff.c_cd += lerpR(0.30, 0.48); } }
+  else if (wid === "14125") { eff.c_imp_pct += s2x(0.21); if (auraActive) { eff.t_dmg += s2x(0.20); eff.dmg_all += s2x(0.20); } }
+  else if (wid === "14136") { if (elem === "Electric" && hasAs) { eff.c_imp_pct += lerpR(0.20, 0.32); if (auraActive) { eff.t_def_shred += lerpR(0.25, 0.40); eff.def_ign += lerpR(0.25, 0.40); } } }
+  else if (wid === "14139") { eff.daze_pct += lerpR(0.28, 0.448) * ((sh.ex || 0.3) + (sh.chain || 0.1) + (sh.ult || 0.15)); if (elem === "Fire" && auraActive) { eff.t_dmg += lerpR(0.20, 0.32); eff.dmg_all += lerpR(0.20, 0.32); } }
+  else if (wid === "14148") { eff.c_er_flat += lerpR(1.50, 2.30); if (elem === "Physical") { eff.daze_pct += lerpR(0.27, 0.42); if (auraActive) { eff.t_cd += lerpR(0.30, 0.48); eff.c_cd += lerpR(0.30, 0.48); } } }
+  else if (wid === "14151") { eff.c_ap += lerpR(90, 145, false); if (elem === "Ether" && auraActive) { eff.t_dmg += lerpR(0.30, 0.48); eff.dmg_all += lerpR(0.30, 0.48); eff.c_ap += lerpR(60, 96); } }
+  else if (wid === "14157") { eff.c_imp_flat += lerpR(30, 42, false); eff.c_er_flat += lerpR(0.40, 0.64); if (elem === "Fire") { const up157 = cid === "1571" ? 1.0 : 0.65; eff.res_ign += lerpR(0.15, 0.24) * up157; if (auraActive) { eff.t_dmg += lerpR(0.25, 0.40) * up157; eff.dmg_all += lerpR(0.25, 0.40) * up157; } } }
   // 14162 Crimson Moon Casket (Roxy sig): +20% DMG applies to ALL OTHER squad members (NOT self!)
-  else if (wid === "14162") { eff.c_cr += lerpR(0.24, 0.32, false); if (elem === "Wind") { eff.res_ign += lerpR(0.15, 0.24, false); eff.daze_pct += lerpR(0.16, 0.256); eff.t_dmg += lerpR(0.20, 0.32); } }
+  else if (wid === "14162") { eff.c_cr += lerpR(0.24, 0.32, false); if (elem === "Wind") { eff.res_ign += lerpR(0.15, 0.24, false); eff.daze_pct += lerpR(0.16, 0.256); if (auraActive) eff.t_dmg += lerpR(0.20, 0.32); } }
   // --- Stun A-rank ---
   else if (wid === "13005") { eff.c_imp_pct += s(0.192); }
   else if (wid === "13006") { eff.daze_pct += s(0.24); }
@@ -359,22 +526,22 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (wid === "13135") { if (hasAs) { if (elem === "Physical") eff.dmg_all += s(0.24); eff.daze_pct += s(0.16); } }
   else if (wid === "14003") { eff.daze_pct += s(0.384 * (sh.ex || 0.30)); }
   // --- Support S/A-rank ---
-  else if (wid === "14121") { eff.c_er_flat += s2x(0.60); eff.t_dmg += s2x(0.185); eff.dmg_all += s2x(0.185); }
-  else if (wid === "14131") { eff.c_er_flat += lerpR(0.55, 0.77); eff.t_dmg += lerpR(0.20, 0.32); eff.dmg_all += lerpR(0.20, 0.32); }
-  else if (wid === "14141") { if (elem === "Physical") eff.c_am_flat += lerpR(30, 48); if (hasAs) eff.t_ap += lerpR(60, 96); }
-  else if (wid === "14145") { eff.c_er_flat += lerpR(0.40, 0.64); if (selfHasEv) { eff.t_dmg += lerpR(0.25, 0.40); eff.t_hp_pct += lerpR(0.15, 0.24); eff.dmg_all += lerpR(0.25, 0.40); } }
-  else if (wid === "14149") { eff.c_er_flat += lerpR(0.60, 0.96); if (elem === "Physical") { eff.t_dmg += lerpR(0.25, 0.40); eff.t_atk_pct += lerpR(0.10, 0.16); eff.dmg_all += lerpR(0.25, 0.40); eff.c_atk += lerpR(0.10, 0.16); } }
-  else if (wid === "13002") { eff.t_decibel = true; }
-  else if (wid === "13103") { if (elem === "Ether") { const up = cid === "1031" ? 0.75 : (cid === "1311" ? 0.70 : 0.50); eff.t_dmg += s(0.24 * up); eff.dmg_all += s(0.24 * up); eff.c_er_flat += s(0.80 * up); } }
-  else if (wid === "13113") { const bdSt = cid === "1131" ? 3.8 : 2.0; if (elem === "Ice") eff.dmg_all += s(0.24); eff.t_atk_pct += s(0.032 * bdSt); eff.c_atk += s(0.032 * bdSt); }
-  else if (wid === "13115") { const st = ["1151","1411"].includes(cid) ? 3.8 : 2.3; eff.t_atk_pct += s(0.04 * st); eff.c_atk += s(0.04 * st); }
+  else if (wid === "14121") { eff.c_er_flat += s2x(0.60); if (auraActive) { eff.t_dmg += s2x(0.185); eff.dmg_all += s2x(0.185); } }
+  else if (wid === "14131") { eff.c_er_flat += lerpR(0.55, 0.77); if (auraActive) { eff.t_dmg += lerpR(0.20, 0.32); eff.dmg_all += lerpR(0.20, 0.32); } }
+  else if (wid === "14141") { if (elem === "Physical") eff.c_am_flat += lerpR(30, 48); if (hasAs && auraActive) eff.t_ap += lerpR(60, 96); }
+  else if (wid === "14145") { eff.c_er_flat += lerpR(0.40, 0.64); if (selfHasEv && auraActive) { eff.t_dmg += lerpR(0.25, 0.40); eff.t_hp_pct += lerpR(0.15, 0.24); eff.dmg_all += lerpR(0.25, 0.40); } }
+  else if (wid === "14149") { eff.c_er_flat += lerpR(0.60, 0.96); if (elem === "Physical" && auraActive) { eff.t_dmg += lerpR(0.25, 0.40); eff.t_atk_pct += lerpR(0.10, 0.16); eff.dmg_all += lerpR(0.25, 0.40); eff.c_atk += lerpR(0.10, 0.16); } }
+  else if (wid === "13002") { if (auraActive) eff.t_decibel = true; }
+  else if (wid === "13103") { if (elem === "Ether") { const up = cid === "1031" ? 0.75 : (cid === "1311" ? 0.70 : 0.50); eff.c_er_flat += s(0.80 * up); if (auraActive) { eff.t_dmg += s(0.24 * up); eff.dmg_all += s(0.24 * up); } } }
+  else if (wid === "13113") { const bdSt = cid === "1131" ? 3.8 : 2.0; if (elem === "Ice") eff.dmg_all += s(0.24); if (auraActive) { eff.t_atk_pct += s(0.032 * bdSt); eff.c_atk += s(0.032 * bdSt); } }
+  else if (wid === "13115") { const st = ["1151","1411"].includes(cid) ? 3.8 : 2.3; if (auraActive) { eff.t_atk_pct += s(0.04 * st); eff.c_atk += s(0.04 * st); } }
   // 14002 Unfettered Game Ball: +12%~20% CR ONLY on Attribute Counter (enemy weak to equipper's element, res <= -0.15)
-  else if (wid === "14002") { if (elemResSelf <= -0.15) { const gbCr = lerpR(0.12, 0.20); eff.t_cr += gbCr; eff.c_cr += gbCr; } }
+  else if (wid === "14002") { if (elemResSelf <= -0.15 && auraActive) { const gbCr = lerpR(0.12, 0.20); eff.t_cr += gbCr; eff.c_cr += gbCr; } }
   // --- Defense S/A-rank ---
   // 14107 Tusks of Fury (Caesar sig): t_daze already feeds teamDazeBuff for everyone incl. self (no duplicate daze_pct!)
-  else if (wid === "14107") { eff.t_dmg += s2x(0.18); eff.t_daze += s2x(0.12); eff.dmg_all += s2x(0.18); }
-  else if (wid === "14134") { eff.c_er_flat += lerpR(0.46, 0.74); eff.t_atk_pct += lerpR(0.10, 0.16); eff.t_hp_pct += lerpR(0.10, 0.16); eff.c_atk += lerpR(0.10, 0.16); if (selfHasEv) { eff.t_cd += lerpR(0.30, 0.48); eff.c_cd += lerpR(0.30, 0.48); } }
-  else if (wid === "14166") { eff.t_lac_dmg += lerpR(0.15, 0.24, false); if (hasAs || cid === "1661") { eff.t_dmg += lerpR(0.17, 0.272); eff.dmg_all += lerpR(0.17, 0.272); } }
+  else if (wid === "14107") { if (auraActive) { eff.t_dmg += s2x(0.18); eff.t_daze += s2x(0.12); eff.dmg_all += s2x(0.18); } }
+  else if (wid === "14134") { eff.c_er_flat += lerpR(0.46, 0.74); if (auraActive) { eff.t_atk_pct += lerpR(0.10, 0.16); eff.t_hp_pct += lerpR(0.10, 0.16); eff.c_atk += lerpR(0.10, 0.16); if (selfHasEv) { eff.t_cd += lerpR(0.30, 0.48); eff.c_cd += lerpR(0.30, 0.48); } } }
+  else if (wid === "14166") { if (auraActive) { eff.t_lac_dmg += lerpR(0.15, 0.24, false); if (hasAs || cid === "1661") { eff.t_dmg += lerpR(0.17, 0.272); eff.dmg_all += lerpR(0.17, 0.272); } } }
   else if (wid === "13007") { eff.c_hp_pct += lerpR(0.08, 0.125, false); eff.c_imp_pct += lerpR(0.10, 0.16); }
   else if (wid === "13010") { eff.c_hp_pct += lerpR(0.08, 0.128, false); eff.c_atk += lerpR(0.10, 0.16); }
   else if (wid === "13011") { eff.c_er_rate += s(0.08); }
@@ -386,9 +553,9 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (wid === "12001") { eff.dmg_basic += s(0.12); eff.dmg_dash += s(0.12); }
   else if (wid === "12002") { eff.dmg_ult += s(0.15); eff.dmg_all += s(0.15 * (sh.chain || 0.10)); }
   else if (wid === "12003") { eff.c_er_flat += s(0.25); eff.dmg_ex += s(0.10); }
-  else if (wid === "12004") { eff.c_imp_pct += s(0.08); eff.t_daze += s(0.06); }
-  else if (wid === "12005") { eff.t_ap += s(10); eff.c_ap += s(10); eff.c_am_flat += s(10); }
-  else if (wid === "12006") { eff.t_atk_pct += s(0.08); eff.c_atk += s(0.08); }
+  else if (wid === "12004") { eff.c_imp_pct += s(0.08); if (auraActive) eff.t_daze += s(0.06); }
+  else if (wid === "12005") { eff.c_am_flat += s(10); if (auraActive) { eff.t_ap += s(10); eff.c_ap += s(10); } }
+  else if (wid === "12006") { if (auraActive) { eff.t_atk_pct += s(0.08); eff.c_atk += s(0.08); } }
   else if (wid === "12007") { eff.daze_pct += s(0.10 * (sh.ex || 0.35)); }
   else if (wid === "12008") { eff.daze_pct += s(0.08); }
   else if (wid === "12009") { eff.c_imp_pct += s(0.08); }
@@ -2281,7 +2448,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     rawDmg = baseDirectStat * critM * dmgM * defM * resM * stunMult * mods.skill_lv_mult * mods.proc_mult * aa_proc;
     if (cid === "1301" || cid === "1521") rawDmg *= Math.pow(Math.min(4.0, Math.max(1.8, eff_er)) / 2.6, 0.14);
     if (cid === "1031") rawDmg *= Math.pow(Math.min(4.8, Math.max(1.4, eff_er)) / 2.80, 0.28);
-    if (w.id === "14001") rawDmg *= 1.02;
+    if (eff.cannon_proc_bonus > 0) rawDmg *= (1 + eff.cannon_proc_bonus);
     // Big Cylinder (13112): guaranteed-CRIT 600%~960% DEF additional DMG proc (scales properly with CD/DMG%/DEF/RES/Stun!) (#8 H5)
     if (w.id === "13112" && eff.big_cylinder_mult > 0) {
       rawDmg += combat_def * 0.22 * eff.big_cylinder_mult * (1.0 + Math.max(0, c_cd) * cdResM) * dmgM * defM * resM * stunMult * mods.proc_mult * aa_proc;
@@ -3416,7 +3583,7 @@ export function buildCompiledSlotKernel(
     const effEr = bd.eff_er ?? st.init_er;
     if (cid === "1301" || cid === "1521") directExtraMult *= Math.pow(Math.min(4.0, Math.max(1.8, effEr)) / 2.6, 0.14);
     if (cid === "1031") directExtraMult *= Math.pow(Math.min(4.8, Math.max(1.4, effEr)) / 2.80, 0.28);
-    if (w.id === "14001") directExtraMult *= 1.02;
+    if (eff.cannon_proc_bonus > 0) directExtraMult *= (1 + eff.cannon_proc_bonus);
     if (w.id === "13112" && eff.big_cylinder_mult > 0) {
       bigCylinderDefScale = 0.22 * eff.big_cylinder_mult * mods.proc_mult * aaProcBase;
     }
@@ -4962,11 +5129,51 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     effStunShare, freedomBluesElems, teamDazeBuff: 0,
     kotsOwnerCid: null as string | null,
     redwingOwnerCid: null as string | null,
+    teamWepAuraOwnerByWid: {} as Record<string, { cid: string; idx: number }>,
+    dupTeamWepNotes: [] as string[],
     slotMvMult: Object.fromEntries(activeMembers.map(m => [m.ch.id, safeFiniteNum(m.cfg.mvMult, 0.2, 3.0, 1.0)])),
     potAwakening: env.potAwakening !== false,
     er2pcCountsInit: env.er2pcCountsInit !== false,
     anomCtx: null
   };
+
+  // Squad-unique team-aura W-Engine deduplication:
+  // When 2+ active members equip the same non-stacking team-aura W-Engine,
+  // only the single strongest active holder activates the squad-wide aura.
+  const squadWepGroups = new Map<string, any[]>();
+  activeMembers.forEach(m => {
+    if (!m.w || !isSquadUniqueTeamWep(m.w)) return;
+    const isCross = (m.w.wt !== m.ch.wt) && !m.cfg?.allowCrossWep;
+    if (isCross) return;
+    const list = squadWepGroups.get(m.w.id) || [];
+    list.push(m);
+    squadWepGroups.set(m.w.id, list);
+  });
+  squadWepGroups.forEach((holders, wid) => {
+    if (holders.length < 2) return;
+    const scored = holders.map(m => {
+      const rawEff = getWeaponEffects(m.ch, m.w, m.ref, ctx, m.cfg);
+      return {
+        m,
+        strength: computeTeamWepAuraStrength(rawEff, m.uptime),
+        isSig: m.w.id === m.ch.sig ? 1 : 0
+      };
+    });
+    const activeHolders = scored.filter(x => x.strength > 1e-6);
+    if (activeHolders.length === 0) return;
+    scored.sort((a, b) => {
+      if (Math.abs(b.strength - a.strength) > 1e-6) return b.strength - a.strength;
+      if (b.isSig !== a.isSig) return b.isSig - a.isSig;
+      return a.m.idx - b.m.idx;
+    });
+    const winner = scored[0].m;
+    ctx.teamWepAuraOwnerByWid[wid] = { cid: winner.ch.id, idx: winner.idx };
+    if (activeHolders.length >= 2) {
+      ctx.dupTeamWepNotes.push(
+        `[音擎撞车] 队伍存在重复【${winner.w.n}】（同名团队被动不叠加，仅生效最高一席：${winner.ch.n}），建议点击顶部「一键寻优」自动分流`
+      );
+    }
+  });
 
   activeMembers.forEach(m => {
     const weff = getWeaponEffects(m.ch, m.w, m.ref, ctx, m.cfg);
@@ -5170,6 +5377,10 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       }
     });
 
+    if (emitNotes && ctx.dupTeamWepNotes?.length > 0) {
+      ctx.dupTeamWepNotes.forEach((n: string) => ctxNotes.push(n));
+    }
+
     return { anomCtx, squadSetBuff, ctxNotes, qaSwap: localQa };
   };
 
@@ -5189,9 +5400,10 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     const lumSig = m.ch.id === "1581" && anomCtxArg?.luminizeContext?.active
       ? `${Math.round(anomCtxArg.luminizeContext.storedUnderlayBaseNoDefRes || 0)}:${Math.round((anomCtxArg.luminizeContext.refringeCadenceFactor || 1) * 1e4)}`
       : "0";
+    const sqAnomSig = `${Math.round((anomCtxArg?.anyAnomalyUptime ?? 0) * 1e4)}:${Math.round((anomCtxArg?.geminiAvgStacks ?? 0) * 1e3)}`;
     const caSig = charAnom
-      ? `${charAnom.reactionKind || ""}:${Math.round((charAnom.dilutionMult || 1) * 1e4)}:${Math.round((charAnom.disorderScaleMult || 1) * 1e4)}:${Math.round(charAnom.abloomUnderlay?.mateWeightedPower || 0)}:${Math.round(charAnom.vortexUnderlay?.underlayBaseNoDefRes || 0)}:${Math.round(windDirectB * 1e4)}:${lumSig}`
-      : `${Math.round(windDirectB * 1e4)}:${lumSig}`;
+      ? `${charAnom.reactionKind || ""}:${Math.round((charAnom.dilutionMult || 1) * 1e4)}:${Math.round((charAnom.disorderScaleMult || 1) * 1e4)}:${Math.round(charAnom.abloomUnderlay?.mateWeightedPower || 0)}:${Math.round(charAnom.vortexUnderlay?.underlayBaseNoDefRes || 0)}:${Math.round(windDirectB * 1e4)}:${lumSig}:${sqAnomSig}`
+      : `${Math.round(windDirectB * 1e4)}:${lumSig}:${sqAnomSig}`;
     return `${Math.round(tbOther.atk_flat)}|${Math.round(tbOther.atk_pct * 1e4)}|${Math.round(tbOther.hp_pct * 1e4)}|${Math.round(tbOther.def_flat)}|${Math.round(tbOther.sheer)}|${Math.round((tbOther.sheer_dmg || 0) * 1e4)}|${Math.round(tbOther.dmg * 1e4)}|${Math.round(tbOther.cr * 1e4)}|${Math.round(tbOther.cd * 1e4)}|${Math.round(tbOther.def_shred * 1e4)}|${Math.round(tbOther.pen * 1e4)}|${Math.round(tbOther.res_shred * 1e4)}|${Math.round(tbOther.stun_mult * 1e4)}|${Math.round(tbOther.ap)}|${Math.round(tbOther.anom_dmg * 1e4)}|${Math.round(tbOther.disorder_dmg * 1e4)}|${Math.round(tbOther.buildup * 1e4)}|${Math.round((tbOther.buildup_res_shred || 0) * 1e4)}|${Math.round(tbOther.lac_dmg * 1e4)}|${Math.round(tbOther.sharp_mult * 1e4)}|${Math.round(tbOther.refringe_mult * 1e4)}|${Math.round(tbOther.extra_mult * 1e4)}|${Math.round(estRef)}|${Math.round(sShareVal * 1e4)}|${gSig}|${caSig}`;
   };
 
@@ -5827,13 +6039,267 @@ export function rankDiscSetsForSlot(slots, targetSlotIdx, env, charMap = CHAR_MA
   return results;
 }
 
+/**
+ * Resolves the refinement level used during W-Engine auto-optimization:
+ * - S-rank: R1 by default (free event signature 14155 日冕遗蜕 defaults to R5)
+ * - A-rank (4-star): R5 by default
+ * - If the slot already equips the same W-Engine at a higher refinement, preserve the higher refinement.
+ */
+export function resolveOptWeaponRef(w: WEngineDef, curSlot?: Partial<SlotConfig> | null): number {
+  const baseRef = w.r === "S" ? (w.id === "14155" ? 5 : 1) : 5;
+  if (curSlot && curSlot.wid === w.id && typeof curSlot.ref === "number" && Number.isFinite(curSlot.ref)) {
+    return Math.min(5, Math.max(baseRef, Math.round(curSlot.ref)));
+  }
+  return baseRef;
+}
+
+/**
+ * Returns all valid W-Engine candidates for an agent during auto-optimization.
+ * - onlyFourStar = true: A-rank (4-star) same-specialty W-Engines only.
+ * - onlyFourStar = false: all S-rank + A-rank same-specialty W-Engines (excludes B-rank).
+ */
+export function getOptWeaponCandidatesForAgent(
+  ch: AgentDef,
+  curSlot?: Partial<SlotConfig> | null,
+  wepMap: Record<string, WEngineDef> = SC_WEPS,
+  onlyFourStar = false
+): Array<{ wid: string; ref: number; w: WEngineDef }> {
+  const matchesRarity = (w?: WEngineDef | null): w is WEngineDef => {
+    if (!w) return false;
+    if (onlyFourStar) return w.r === "A";
+    return w.r === "S" || w.r === "A";
+  };
+  const sameWt = Object.values(wepMap).filter((w) => w.wt === ch.wt && matchesRarity(w));
+  const customIds = Object.keys(customDB.weps || {}).filter((id) => {
+    const w = wepMap[id];
+    return Boolean(w && w.wt === ch.wt && matchesRarity(w));
+  });
+  const orderedIds: string[] = [];
+  const seen = new Set<string>();
+  const pushIfValid = (id?: string | null, allowAnyWt = false) => {
+    if (!id || seen.has(id)) return;
+    const w = wepMap[id];
+    if (!matchesRarity(w)) return;
+    if (!allowAnyWt && w.wt !== ch.wt) return;
+    seen.add(id);
+    orderedIds.push(id);
+  };
+  if (curSlot?.wid) pushIfValid(curSlot.wid, Boolean(curSlot.allowCrossWep));
+  pushIfValid(ch.sig);
+  customIds.forEach((id) => pushIfValid(id));
+  (ch.cands || []).forEach((id) => pushIfValid(id));
+  sameWt.forEach((w) => pushIfValid(w.id));
+  return orderedIds.map((wid) => {
+    const w = wepMap[wid];
+    return { wid, ref: resolveOptWeaponRef(w, curSlot), w };
+  });
+}
+
+export function optimizeWeaponForSlot(
+  slots: Array<SlotConfig | null>,
+  targetSlotIdx: number,
+  env: any,
+  charMap = CHAR_MAP,
+  wepMap = SC_WEPS,
+  opts: WeaponOptOptions = {}
+): SlotWeaponOptResult {
+  const onlyFourStar = Boolean(opts?.onlyFourStar);
+  const metricMode: "dps" | "dpr" = env?.metricMode === "dpr" ? "dpr" : "dps";
+  const sl = slots[targetSlotIdx];
+  const ch = sl?.cid ? charMap[sl.cid] : null;
+  if (!sl || !ch) {
+    return {
+      slotIdx: targetSlotIdx,
+      cid: "",
+      name: "",
+      onlyFourStar,
+      metricMode,
+      beforeWid: "",
+      beforeRef: 1,
+      beforeWepName: "",
+      beforeWepRank: "S",
+      afterWid: "",
+      afterRef: 1,
+      afterWepName: "",
+      afterWepRank: "S",
+      beforeMetric: 0,
+      afterMetric: 0,
+      gainPct: 0,
+      evaluatedCount: 0,
+      alreadyOptimal: true,
+      switchedForConstraint: false,
+      noCandidates: true
+    };
+  }
+
+  const origSlots = deepClone(slots);
+  const origWid = sl.wid;
+  const origW = wepMap[origWid] || wepMap[ch.sig] || Object.values(wepMap)[0];
+  const origRef = sl.ref || (origW?.r === "S" ? 1 : 5);
+  const beforeSim = simulateTeamV2(origSlots, env, charMap, wepMap, {
+    skipSoloBaseline: true,
+    keepTimeline: Boolean(env?.timelineCoupled)
+  });
+  const beforeMetric = getMetricScore(beforeSim, env);
+
+  const cands = getOptWeaponCandidatesForAgent(ch, sl, wepMap, onlyFourStar);
+  if (cands.length === 0) {
+    return {
+      slotIdx: targetSlotIdx,
+      cid: ch.id,
+      name: ch.n,
+      onlyFourStar,
+      metricMode,
+      beforeWid: origWid,
+      beforeRef: origRef,
+      beforeWepName: origW?.n || origWid,
+      beforeWepRank: origW?.r || "S",
+      afterWid: origWid,
+      afterRef: origRef,
+      afterWepName: origW?.n || origWid,
+      afterWepRank: origW?.r || "S",
+      beforeMetric,
+      afterMetric: beforeMetric,
+      gainPct: 0,
+      evaluatedCount: 0,
+      alreadyOptimal: true,
+      switchedForConstraint: false,
+      noCandidates: true
+    };
+  }
+
+  let evaluatedCount = 0;
+  const fastSimOpts = {
+    fastMode: true,
+    skipSoloBaseline: true,
+    keepTimeline: Boolean(env?.timelineCoupled)
+  };
+  const exactSimOpts = {
+    skipSoloBaseline: true,
+    keepTimeline: Boolean(env?.timelineCoupled)
+  };
+
+  // Stage 1: Screen ALL candidates in fastMode
+  const fastScored: Array<{ wid: string; ref: number; w: WEngineDef; score: number }> = [];
+  for (const c of cands) {
+    const testSlots = origSlots.map((s, idx) =>
+      idx === targetSlotIdx && s ? { ...s, wid: c.wid, ref: c.ref } : s
+    );
+    const sim = simulateTeamV2(testSlots, env, charMap, wepMap, fastSimOpts);
+    evaluatedCount++;
+    fastScored.push({ ...c, score: getMetricScore(sim, env) });
+  }
+  fastScored.sort((a, b) => b.score - a.score);
+
+  // Stage 2: Exact 1-roll precision verification on top contenders + current (if valid) + sig (if valid)
+  const shortlistIds = new Set<string>();
+  const shortlist: Array<{ wid: string; ref: number; w: WEngineDef }> = [];
+  const addShort = (item?: { wid: string; ref: number; w: WEngineDef }) => {
+    if (!item || shortlistIds.has(item.wid)) return;
+    shortlistIds.add(item.wid);
+    shortlist.push(item);
+  };
+  fastScored.slice(0, 4).forEach(addShort);
+  const origCand = cands.find((c) => c.wid === origWid);
+  if (origCand) addShort(origCand);
+  const sigCand = cands.find((c) => c.wid === ch.sig);
+  if (sigCand) addShort(sigCand);
+
+  const isBetterWep = (
+    cand: { wid: string; ref: number; metric: number },
+    cur: { wid: string; ref: number; metric: number }
+  ): boolean => {
+    const relTol = Math.max(1, cur.metric) * 0.00015;
+    if (cand.metric > cur.metric + relTol) return true;
+    if (cand.metric < cur.metric - relTol) return false;
+    const candKeep = cand.wid === origWid ? (cand.ref === origRef ? 3 : 2) : 0;
+    const curKeep = cur.wid === origWid ? (cur.ref === origRef ? 3 : 2) : 0;
+    if (candKeep !== curKeep) return candKeep > curKeep;
+    const candSig = cand.wid === ch.sig ? 1 : 0;
+    const curSig = cur.wid === ch.sig ? 1 : 0;
+    if (candSig !== curSig) return candSig > curSig;
+    return cand.metric > cur.metric;
+  };
+
+  let bestExact: { wid: string; ref: number; w: WEngineDef; metric: number } | null = null;
+  for (const c of shortlist) {
+    let metric: number;
+    if (c.wid === origWid && c.ref === origRef) {
+      metric = beforeMetric;
+    } else {
+      const testSlots = origSlots.map((s, idx) =>
+        idx === targetSlotIdx && s ? { ...s, wid: c.wid, ref: c.ref } : s
+      );
+      const sim = simulateTeamV2(testSlots, env, charMap, wepMap, exactSimOpts);
+      evaluatedCount++;
+      metric = getMetricScore(sim, env);
+    }
+    const rec = { ...c, metric };
+    if (!bestExact || isBetterWep(rec, bestExact)) {
+      bestExact = rec;
+    }
+  }
+
+  const origInPool = cands.some((c) => c.wid === origWid);
+  const switchedForConstraint = !origInPool;
+  const beforeSr = beforeSim.slotResults.find((r: any) => r.slotIdx === targetSlotIdx);
+  const origHadWepClash = Boolean(beforeSr?.st?.eff?.dupAuraSuppressed);
+  const bestMetric = bestExact ? bestExact.metric : beforeMetric;
+  const isStrictlyBetter = Boolean(bestExact && bestMetric > beforeMetric * 1.0001);
+  const isRefUpgradeNonRegress = Boolean(
+    bestExact &&
+      bestExact.wid === origWid &&
+      bestExact.ref > origRef &&
+      bestMetric >= beforeMetric * 0.9999
+  );
+  const isClashResolved = Boolean(
+    origHadWepClash && bestExact && bestExact.wid !== origWid && bestMetric >= beforeMetric * 0.9999
+  );
+  const acceptNew = Boolean(
+    bestExact && (switchedForConstraint || isStrictlyBetter || isRefUpgradeNonRegress || isClashResolved)
+  );
+
+  const finalWid = acceptNew ? bestExact!.wid : origWid;
+  const finalRef = acceptNew ? bestExact!.ref : origRef;
+  const finalW = wepMap[finalWid] || origW;
+  const finalMetric = acceptNew ? bestMetric : beforeMetric;
+  const changed = finalWid !== origWid || finalRef !== origRef;
+  const gainPct = beforeMetric > 0 ? finalMetric / beforeMetric - 1 : 0;
+
+  return {
+    slotIdx: targetSlotIdx,
+    cid: ch.id,
+    name: ch.n,
+    onlyFourStar,
+    metricMode,
+    beforeWid: origWid,
+    beforeRef: origRef,
+    beforeWepName: origW?.n || origWid,
+    beforeWepRank: origW?.r || "S",
+    afterWid: finalWid,
+    afterRef: finalRef,
+    afterWepName: finalW?.n || finalWid,
+    afterWepRank: finalW?.r || "S",
+    beforeMetric,
+    afterMetric: finalMetric,
+    gainPct: changed ? gainPct : 0,
+    evaluatedCount,
+    alreadyOptimal: !changed,
+    switchedForConstraint: switchedForConstraint && changed,
+    noCandidates: false
+  };
+}
+
 export function optimizeTeamDiscsGlobal(
   slots,
   env,
   charMap = CHAR_MAP,
   wepMap = SC_WEPS,
-  discSets = DISC_SETS
+  discSets = DISC_SETS,
+  opts: GlobalBuildOptOptions = {}
 ): GlobalDiscOptResult {
+  const includeWeapons = Boolean(opts?.includeWeapons);
+  const onlyFourStarWeapons = includeWeapons && Boolean(opts?.onlyFourStarWeapons);
   const metricMode: "dps" | "dpr" = env?.metricMode === "dpr" ? "dpr" : "dps";
   const activeIndices: number[] = [];
   for (let i = 0; i < 3; i++) {
@@ -5848,6 +6314,9 @@ export function optimizeTeamDiscsGlobal(
     return {
       optimizedSlots: origSlots,
       metricMode,
+      includeWeapons,
+      onlyFourStarWeapons,
+      switchedForConstraint: false,
       beforeMetric,
       afterMetric: beforeMetric,
       beforeTeamDps: beforeSim.teamDps || 0,
@@ -5864,6 +6333,15 @@ export function optimizeTeamDiscsGlobal(
 
   let evaluatedCount = 0;
   const activeChars = activeIndices.map((idx) => charMap[origSlots[idx].cid]);
+  const origWids = activeIndices.map((idx, k) => {
+    const sl = origSlots[idx];
+    return sl.wid && wepMap[sl.wid] ? sl.wid : (wepMap[activeChars[k].sig] ? activeChars[k].sig : Object.keys(wepMap)[0]);
+  });
+  const origRefs = activeIndices.map((idx, k) => {
+    const sl = origSlots[idx];
+    const w = wepMap[origWids[k]];
+    return sl.ref || (w?.r === "S" ? 1 : 5);
+  });
   const origFourPcs = activeIndices.map((idx, k) => {
     const sl = origSlots[idx];
     const sr = beforeSim.slotResults.find((r: any) => r.slotIdx === idx);
@@ -5874,6 +6352,26 @@ export function optimizeTeamDiscsGlobal(
     const sr = beforeSim.slotResults.find((r: any) => r.slotIdx === idx);
     return sr?.twoPc || ((!sl.twoPc || sl.twoPc === "默认") ? activeChars[k].def2pc : sl.twoPc);
   });
+
+  type WepChoice = { wid: string; ref: number };
+  const slotWepCands: WepChoice[][] = activeIndices.map((idx, k) => {
+    if (!includeWeapons) {
+      return [{ wid: origWids[k], ref: origRefs[k] }];
+    }
+    const cands = getOptWeaponCandidatesForAgent(activeChars[k], origSlots[idx], wepMap, onlyFourStarWeapons);
+    if (cands.length === 0) return [{ wid: origWids[k], ref: origRefs[k] }];
+    return cands.map((c) => ({ wid: c.wid, ref: c.ref }));
+  });
+
+  // Detect whether any active slot violates the requested weapon pool constraint
+  // (e.g., holds an S-rank weapon while user checked "only 4-star / A-rank weapons").
+  const hasWeaponConstraintViolation =
+    includeWeapons &&
+    activeIndices.some((_idx, k) => {
+      const cands = slotWepCands[k];
+      if (cands.length === 0) return false;
+      return !cands.some((c) => c.wid === origWids[k]);
+    });
 
   // Base optimization template: auto mode + auto [4][5][6] mains + exact 1-roll substats (preserve panel mode if chosen)
   const workBase = origSlots.map((s, idx) => {
@@ -5896,12 +6394,19 @@ export function optimizeTeamDiscsGlobal(
     };
   });
 
-  const buildCandidateSlots = (fps: string[], tps: string[]) => {
+  const curWeps: WepChoice[] = activeIndices.map((_idx, k) => {
+    const matchOrig = slotWepCands[k].find((c) => c.wid === origWids[k]);
+    return matchOrig ? { ...matchOrig } : { ...slotWepCands[k][0] };
+  });
+
+  const buildCandidateSlots = (fps: string[], tps: string[], weps: WepChoice[] = curWeps) => {
     const cand = deepClone(workBase);
     for (let k = 0; k < activeIndices.length; k++) {
       const idx = activeIndices[k];
       const sl = cand[idx];
       const ch = activeChars[k];
+      sl.wid = weps[k].wid;
+      sl.ref = weps[k].ref;
       sl.fourPc = fps[k];
       if (sl.buildMode !== "panel") {
         sl.twoPc = pickNonCollidingTwoPc(ch, fps[k], tps[k], discSets);
@@ -5910,19 +6415,22 @@ export function optimizeTeamDiscsGlobal(
     return cand;
   };
 
-  // Helper: count changes vs starting sets for tie-breaking (prefer stability on near-ties)
-  const countSetDiffs = (fps: string[], tps: string[]) => {
+  // Helper: count changes vs starting build for tie-breaking (prefer stability on near-ties)
+  const countBuildDiffs = (fps: string[], tps: string[], weps: WepChoice[]) => {
     let diff = 0;
     for (let k = 0; k < activeIndices.length; k++) {
+      if (weps[k].wid !== origWids[k]) diff += 1.5;
+      else if (weps[k].ref !== origRefs[k]) diff += 0.2;
       if (fps[k] !== origFourPcs[k]) diff += 1;
       if (origSlots[activeIndices[k]].buildMode !== "panel" && tps[k] !== origTwoPcs[k]) diff += 0.5;
     }
     return diff;
   };
 
-  const countCanonicalMatch = (fps: string[], tps: string[]) => {
+  const countCanonicalMatch = (fps: string[], tps: string[], weps: WepChoice[]) => {
     let match = 0;
     for (let k = 0; k < activeIndices.length; k++) {
+      if (weps[k].wid === activeChars[k].sig) match += 1;
       if (fps[k] === activeChars[k].def4pc) match += 1;
       if (tps[k] === activeChars[k].def2pc) match += 0.5;
     }
@@ -5960,6 +6468,157 @@ export function optimizeTeamDiscsGlobal(
   };
 
   // ========================================================================
+  // PHASE 0 (Optional): Joint W-Engine Screening & Non-Colliding Search (fastMode)
+  // ========================================================================
+  const isUniqueActiveWepForSlot = (k: number, wid: string) => {
+    const w = wepMap[wid];
+    if (!w || !isSquadUniqueTeamWep(w)) return false;
+    const sl = origSlots[activeIndices[k]];
+    return w.wt === activeChars[k].wt || Boolean(sl?.allowCrossWep);
+  };
+
+  const hasSquadWepCollision = (weps: WepChoice[]) => {
+    const seen = new Set<string>();
+    for (let k = 0; k < activeIndices.length; k++) {
+      const wid = weps[k]?.wid;
+      if (!wid || !isUniqueActiveWepForSlot(k, wid)) continue;
+      if (seen.has(wid)) return true;
+      seen.add(wid);
+    }
+    return false;
+  };
+
+  const topWepsBySlot: Array<Array<{ wid: string; ref: number; score: number }>> = activeIndices.map((_idx, k) => [
+    { ...curWeps[k], score: 0 }
+  ]);
+  let wepCollidingSlotMask = activeIndices.map(() => false);
+
+  if (includeWeapons) {
+    const baseTps = activeChars.map((c, j) => pickNonCollidingTwoPc(c, origFourPcs[j], origTwoPcs[j], discSets));
+    // Pass 1: Exhaustive per-slot weapon screen with unblocked squad-unique W-Engine auras
+    for (let k = 0; k < activeIndices.length; k++) {
+      const ch = activeChars[k];
+      const cands = slotWepCands[k];
+      const slotKCandIds = new Set(cands.map((c) => c.wid));
+      const baseWepsForScreen = curWeps.map((x, j) => {
+        if (j === k) return x;
+        if (!slotKCandIds.has(x.wid) || !isUniqueActiveWepForSlot(j, x.wid)) return x;
+        const nonUniqueAlt = slotWepCands[j].find((c) => !isUniqueActiveWepForSlot(j, c.wid));
+        if (nonUniqueAlt) return nonUniqueAlt;
+        const disjointAlt = slotWepCands[j].find((c) => !slotKCandIds.has(c.wid));
+        if (disjointAlt) return disjointAlt;
+        const crossWid = Object.keys(wepMap).find((id) => wepMap[id] && wepMap[id].wt !== activeChars[j].wt);
+        return crossWid ? { wid: crossWid, ref: 1 } : x;
+      });
+      const rankedW: Array<{ wid: string; ref: number; score: number }> = [];
+      for (const wc of cands) {
+        const testWeps = baseWepsForScreen.map((x, j) => (j === k ? wc : x));
+        const cand = buildCandidateSlots(origFourPcs, baseTps, testWeps);
+        const r = simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts);
+        evaluatedCount++;
+        rankedW.push({ wid: wc.wid, ref: wc.ref, score: getMetricScore(r, env) });
+      }
+      rankedW.sort((a, b) => {
+        if (Math.abs(b.score - a.score) > Math.max(1, a.score) * 0.0002) return b.score - a.score;
+        const aKeep = a.wid === origWids[k] ? 2 : a.wid === ch.sig ? 1 : 0;
+        const bKeep = b.wid === origWids[k] ? 2 : b.wid === ch.sig ? 1 : 0;
+        return bKeep - aKeep;
+      });
+      topWepsBySlot[k] = rankedW.slice(0, 4);
+      if (rankedW.length > 0) {
+        curWeps[k] = { wid: rankedW[0].wid, ref: rankedW[0].ref };
+      }
+    }
+
+    // Detect overlapping squad-unique team-aura W-Engines across slots (e.g., double Support / Stun / Defense)
+    const uniqueWepSlots = new Map<string, number[]>();
+    for (let k = 0; k < activeIndices.length; k++) {
+      for (const wc of topWepsBySlot[k]) {
+        if (!isUniqueActiveWepForSlot(k, wc.wid)) continue;
+        const arr = uniqueWepSlots.get(wc.wid) || [];
+        if (!arr.includes(k)) arr.push(k);
+        uniqueWepSlots.set(wc.wid, arr);
+      }
+    }
+    wepCollidingSlotMask = activeIndices.map(() => false);
+    uniqueWepSlots.forEach((slotList) => {
+      if (slotList.length >= 2) slotList.forEach((s) => { wepCollidingSlotMask[s] = true; });
+    });
+    const collidingCount = wepCollidingSlotMask.filter(Boolean).length;
+
+    // Joint non-colliding weapon tuple search whenever 2+ slots compete for the same squad-unique W-Engine
+    if (collidingCount >= 2) {
+      const jointPools: WepChoice[][] = activeIndices.map((_idx, k) => {
+        if (!wepCollidingSlotMask[k]) return [{ ...curWeps[k] }];
+        const lim = collidingCount >= 3 ? 3 : 4;
+        return topWepsBySlot[k].slice(0, lim).map((x) => ({ wid: x.wid, ref: x.ref }));
+      });
+      let bestJointScore = -1;
+      let bestJointWeps: WepChoice[] | null = null;
+      const enumJointWeps = (depth: number, picked: WepChoice[]) => {
+        if (depth === activeIndices.length) {
+          if (hasSquadWepCollision(picked)) return;
+          const cand = buildCandidateSlots(origFourPcs, baseTps, picked);
+          const sc = getMetricScore(
+            simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts),
+            env
+          );
+          evaluatedCount++;
+          if (
+            !bestJointWeps ||
+            sc > bestJointScore + Math.max(1, bestJointScore) * 0.00015 ||
+            (Math.abs(sc - bestJointScore) <= Math.max(1, bestJointScore) * 0.00015 &&
+              countBuildDiffs(origFourPcs, baseTps, picked) < countBuildDiffs(origFourPcs, baseTps, bestJointWeps))
+          ) {
+            bestJointScore = sc;
+            bestJointWeps = picked.map((x) => ({ ...x }));
+          }
+          return;
+        }
+        for (const wc of jointPools[depth]) {
+          picked.push(wc);
+          enumJointWeps(depth + 1, picked);
+          picked.pop();
+        }
+      };
+      enumJointWeps(0, []);
+      if (bestJointWeps) {
+        for (let k = 0; k < activeIndices.length; k++) {
+          curWeps[k] = { ...bestJointWeps[k] };
+        }
+      }
+    }
+
+    // Pass 2: Coordinate re-check on top contenders to capture Carry x Support/Stun weapon synergies (collision-free)
+    if (activeIndices.length > 1) {
+      let curTeamFast = 0;
+      const candInit = buildCandidateSlots(origFourPcs, baseTps, curWeps);
+      curTeamFast = getMetricScore(
+        simulateTeamV2(candInit, getEnvForCand(candInit), charMap, wepMap, fastSimOpts),
+        env
+      );
+      evaluatedCount++;
+      for (let k = 0; k < activeIndices.length; k++) {
+        for (const wc of topWepsBySlot[k]) {
+          if (wc.wid === curWeps[k].wid && wc.ref === curWeps[k].ref) continue;
+          const testWeps = curWeps.map((x, j) => (j === k ? { wid: wc.wid, ref: wc.ref } : x));
+          if (hasSquadWepCollision(testWeps)) continue;
+          const cand = buildCandidateSlots(origFourPcs, baseTps, testWeps);
+          const sc = getMetricScore(
+            simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts),
+            env
+          );
+          evaluatedCount++;
+          if (sc > curTeamFast * 1.0001) {
+            curWeps[k] = { wid: wc.wid, ref: wc.ref };
+            curTeamFast = sc;
+          }
+        }
+      }
+    }
+  }
+
+  // ========================================================================
   // PHASE 1: Per-slot 4pc Screening (fastMode) with unblocked squad auras
   // ========================================================================
   const slot4Pools: string[][] = [];
@@ -5976,7 +6635,7 @@ export function optimizeTeamDiscsGlobal(
       const testFps = [...baseFpsForScreen];
       testFps[k] = fp;
       const testTps = activeChars.map((c, j) => pickNonCollidingTwoPc(c, testFps[j], origTwoPcs[j], discSets));
-      const cand = buildCandidateSlots(testFps, testTps);
+      const cand = buildCandidateSlots(testFps, testTps, curWeps);
       const r = simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts);
       evaluatedCount++;
       scored.push({ fp, score: getMetricScore(r, env), isAura: isSquadAura4Pc(fp, discSets) || fp === "自由" });
@@ -6009,7 +6668,7 @@ export function optimizeTeamDiscsGlobal(
     if (depth === activeIndices.length) {
       if (hasSquadAuraCollision(curFps, activeChars, discSets)) return;
       const tps = activeChars.map((ch, j) => pickNonCollidingTwoPc(ch, curFps[j], origTwoPcs[j], discSets));
-      const cand = buildCandidateSlots(curFps, tps);
+      const cand = buildCandidateSlots(curFps, tps, curWeps);
       const r = simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts);
       evaluatedCount++;
       const score = getMetricScore(r, env);
@@ -6029,7 +6688,7 @@ export function optimizeTeamDiscsGlobal(
     const keyOrig = origFourPcs.join("|");
     if (!beam.some((b) => b.fps.join("|") === keyOrig)) {
       const tps = activeChars.map((ch, j) => pickNonCollidingTwoPc(ch, origFourPcs[j], origTwoPcs[j], discSets));
-      const candOrig = buildCandidateSlots(origFourPcs, tps);
+      const candOrig = buildCandidateSlots(origFourPcs, tps, curWeps);
       const r = simulateTeamV2(candOrig, getEnvForCand(candOrig), charMap, wepMap, fastSimOpts);
       evaluatedCount++;
       beam.push({ fps: [...origFourPcs], tps, score: getMetricScore(r, env) });
@@ -6045,12 +6704,15 @@ export function optimizeTeamDiscsGlobal(
   const refinedBeam: Array<{
     fps: string[];
     tps: string[];
+    weps: WepChoice[];
     fastScore: number;
     top2PcBySlot: Array<Array<{ tp: string; score: number }>>;
   }> = [];
 
-  for (const entry of topBeam) {
+  for (let bIdx = 0; bIdx < topBeam.length; bIdx++) {
+    const entry = topBeam[bIdx];
     const curTps = [...entry.tps];
+    const entryWeps = curWeps.map((x) => ({ ...x }));
     let curScore = entry.score;
     const top2PcBySlot: Array<Array<{ tp: string; score: number }>> = activeIndices.map(() => []);
 
@@ -6066,7 +6728,7 @@ export function optimizeTeamDiscsGlobal(
         for (const tp of twoCands) {
           const testTps = [...curTps];
           testTps[k] = tp;
-          const cand2 = buildCandidateSlots(entry.fps, testTps);
+          const cand2 = buildCandidateSlots(entry.fps, testTps, entryWeps);
           const r = simulateTeamV2(cand2, getEnvForCand(cand2), charMap, wepMap, fastSimOpts);
           evaluatedCount++;
           ranked2.push({ tp, score: getMetricScore(r, env) });
@@ -6088,18 +6750,40 @@ export function optimizeTeamDiscsGlobal(
       if (!anyChanged) break;
     }
 
-    refinedBeam.push({ fps: entry.fps, tps: curTps, fastScore: curScore, top2PcBySlot });
+    // Re-check top weapon contenders on the top beam entry after optimal 4pc+2pc sets are selected
+    if (includeWeapons && bIdx === 0) {
+      for (let k = 0; k < activeIndices.length; k++) {
+        for (const wc of topWepsBySlot[k]) {
+          if (wc.wid === entryWeps[k].wid && wc.ref === entryWeps[k].ref) continue;
+          const testWeps = entryWeps.map((x, j) => (j === k ? { wid: wc.wid, ref: wc.ref } : x));
+          if (hasSquadWepCollision(testWeps)) continue;
+          const candW = buildCandidateSlots(entry.fps, curTps, testWeps);
+          const sc = getMetricScore(
+            simulateTeamV2(candW, getEnvForCand(candW), charMap, wepMap, fastSimOpts),
+            env
+          );
+          evaluatedCount++;
+          if (sc > curScore * 1.0001) {
+            entryWeps[k] = { wid: wc.wid, ref: wc.ref };
+            curScore = sc;
+          }
+        }
+      }
+    }
+
+    refinedBeam.push({ fps: entry.fps, tps: curTps, weps: entryWeps, fastScore: curScore, top2PcBySlot });
   }
 
   // ========================================================================
   // PHASE 3b: Full-Precision Exact 1-Roll Substat Verification (fastMode: false)
   // ========================================================================
   const exactCache = new Map<string, { sim: any; metric: number; slots: any[] }>();
-  const evalExact = (fps: string[], tps: string[]) => {
-    const key = `${fps.join(",")}__${tps.join(",")}`;
+  const evalExact = (fps: string[], tps: string[], weps: WepChoice[]) => {
+    const wepKey = weps.map((w) => `${w.wid}:${w.ref}`).join(",");
+    const key = `${wepKey}__${fps.join(",")}__${tps.join(",")}`;
     const hit = exactCache.get(key);
     if (hit) return hit;
-    const cand = buildCandidateSlots(fps, tps);
+    const cand = buildCandidateSlots(fps, tps, weps);
     const sim = simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, { skipSoloBaseline: true });
     evaluatedCount++;
     const rec = { sim, metric: getMetricScore(sim, env), slots: cand };
@@ -6107,46 +6791,62 @@ export function optimizeTeamDiscsGlobal(
     return rec;
   };
 
-  let bestExact: {
+  type ExactCandidateRec = {
     fps: string[];
     tps: string[];
+    weps: WepChoice[];
     sim: any;
     metric: number;
     slots: any[];
     top2PcBySlot: Array<Array<{ tp: string; score: number }>>;
-  } | null = null;
+  };
+
+  let bestExact: ExactCandidateRec | null = null;
 
   const isBetterCandidate = (
     candMetric: number,
     candFps: string[],
     candTps: string[],
+    candWeps: WepChoice[],
     curMetric: number,
     curFps: string[],
-    curTps: string[]
+    curTps: string[],
+    curWepsArg: WepChoice[]
   ) => {
     const relTol = Math.max(1, curMetric) * 0.00015;
     if (candMetric > curMetric + relTol) return true;
     if (candMetric < curMetric - relTol) return false;
-    const dCand = countSetDiffs(candFps, candTps);
-    const dCur = countSetDiffs(curFps, curTps);
+    const dCand = countBuildDiffs(candFps, candTps, candWeps);
+    const dCur = countBuildDiffs(curFps, curTps, curWepsArg);
     if (dCand !== dCur) return dCand < dCur;
-    return countCanonicalMatch(candFps, candTps) > countCanonicalMatch(curFps, curTps);
+    return countCanonicalMatch(candFps, candTps, candWeps) > countCanonicalMatch(curFps, curTps, curWepsArg);
   };
 
-  const exactBeamResults: Array<{
-    fps: string[];
-    tps: string[];
-    sim: any;
-    metric: number;
-    slots: any[];
-    top2PcBySlot: Array<Array<{ tp: string; score: number }>>;
-  }> = [];
+  const exactBeamResults: ExactCandidateRec[] = [];
 
   for (const cand of refinedBeam) {
-    const ex = evalExact(cand.fps, cand.tps);
-    const rec = { ...ex, fps: [...cand.fps], tps: [...cand.tps], top2PcBySlot: cand.top2PcBySlot };
+    const ex = evalExact(cand.fps, cand.tps, cand.weps);
+    const rec: ExactCandidateRec = {
+      ...ex,
+      fps: [...cand.fps],
+      tps: [...cand.tps],
+      weps: cand.weps.map((x) => ({ ...x })),
+      top2PcBySlot: cand.top2PcBySlot
+    };
     exactBeamResults.push(rec);
-    if (!bestExact || isBetterCandidate(ex.metric, cand.fps, cand.tps, bestExact.metric, bestExact.fps, bestExact.tps)) {
+    if (
+      !bestExact ||
+      isBetterCandidate(
+        ex.metric,
+        cand.fps,
+        cand.tps,
+        cand.weps,
+        bestExact.metric,
+        bestExact.fps,
+        bestExact.tps,
+        bestExact.weps
+      )
+    ) {
       bestExact = rec;
     }
   }
@@ -6155,8 +6855,9 @@ export function optimizeTeamDiscsGlobal(
   // on the winning 4pc triple and any runner-up triple within 1.5%.
   exactBeamResults.sort((a, b) => b.metric - a.metric);
   const topMetricBeforeTune = bestExact ? bestExact.metric : 0;
-  const tuneTargets = exactBeamResults
-    .filter((rec, idx) => idx === 0 || (idx < 2 && topMetricBeforeTune > 0 && rec.metric >= topMetricBeforeTune * 0.985));
+  const tuneTargets = exactBeamResults.filter(
+    (rec, idx) => idx === 0 || (idx < 2 && topMetricBeforeTune > 0 && rec.metric >= topMetricBeforeTune * 0.985)
+  );
 
   for (const target of tuneTargets) {
     let curRec = target;
@@ -6172,12 +6873,35 @@ export function optimizeTeamDiscsGlobal(
           if (topFast > 0 && opt.score < topFast * 0.96) continue;
           const testTps = [...curRec.tps];
           testTps[k] = opt.tp;
-          const ex = evalExact(curRec.fps, testTps);
-          if (isBetterCandidate(ex.metric, curRec.fps, testTps, curRec.metric, curRec.fps, curRec.tps)) {
+          const ex = evalExact(curRec.fps, testTps, curRec.weps);
+          if (
+            isBetterCandidate(
+              ex.metric,
+              curRec.fps,
+              testTps,
+              curRec.weps,
+              curRec.metric,
+              curRec.fps,
+              curRec.tps,
+              curRec.weps
+            )
+          ) {
             curRec = { ...curRec, ...ex, tps: testTps };
             improvedInPass = true;
           }
-          if (bestExact && isBetterCandidate(ex.metric, curRec.fps, testTps, bestExact.metric, bestExact.fps, bestExact.tps)) {
+          if (
+            bestExact &&
+            isBetterCandidate(
+              ex.metric,
+              curRec.fps,
+              testTps,
+              curRec.weps,
+              bestExact.metric,
+              bestExact.fps,
+              bestExact.tps,
+              bestExact.weps
+            )
+          ) {
             bestExact = { ...curRec, ...ex, tps: testTps };
           }
         }
@@ -6186,14 +6910,111 @@ export function optimizeTeamDiscsGlobal(
     }
   }
 
-  // Monotonicity check: never regress vs starting configuration!
-  const bestMetric = bestExact ? bestExact.metric : beforeMetric;
-  const gainPct = beforeMetric > 0 ? bestMetric / beforeMetric - 1 : 0;
-  const isStrictlyBetter = !!bestExact && bestMetric > beforeMetric * 1.0001;
+  // Exact-precision weapon verification on close contenders (within 3% of #1 fast score),
+  // followed by a targeted 2pc re-check on any slot whose winning weapon changed.
+  if (includeWeapons && bestExact) {
+    for (let k = 0; k < activeIndices.length; k++) {
+      const idx = activeIndices[k];
+      const topWs = topWepsBySlot[k] || [];
+      const topFast = topWs[0]?.score || 0;
+      let wepChangedInSlot = false;
+      for (const wc of topWs) {
+        if (wc.wid === bestExact.weps[k].wid && wc.ref === bestExact.weps[k].ref) continue;
+        if (topFast > 0 && wc.score < topFast * 0.97) continue;
+        const testWeps = bestExact.weps.map((x, j) => (j === k ? { wid: wc.wid, ref: wc.ref } : x));
+        if (hasSquadWepCollision(testWeps)) continue;
+        const ex = evalExact(bestExact.fps, bestExact.tps, testWeps);
+        if (
+          isBetterCandidate(
+            ex.metric,
+            bestExact.fps,
+            bestExact.tps,
+            testWeps,
+            bestExact.metric,
+            bestExact.fps,
+            bestExact.tps,
+            bestExact.weps
+          )
+        ) {
+          bestExact = { ...bestExact, ...ex, weps: testWeps };
+          wepChangedInSlot = true;
+        }
+      }
+      if (wepChangedInSlot && workBase[idx].buildMode !== "panel") {
+        const top2s = bestExact.top2PcBySlot[k] || [];
+        for (const opt of top2s) {
+          if (opt.tp === bestExact.tps[k]) continue;
+          const testTps = [...bestExact.tps];
+          testTps[k] = opt.tp;
+          const ex = evalExact(bestExact.fps, testTps, bestExact.weps);
+          if (
+            isBetterCandidate(
+              ex.metric,
+              bestExact.fps,
+              testTps,
+              bestExact.weps,
+              bestExact.metric,
+              bestExact.fps,
+              bestExact.tps,
+              bestExact.weps
+            )
+          ) {
+            bestExact = { ...bestExact, ...ex, tps: testTps };
+          }
+        }
+      }
+    }
 
-  // Also check if original had a squad aura clash that was resolved at equal damage
-  const origHadClash = hasSquadAuraCollision(origFourPcs, activeChars, discSets);
-  const acceptNew = !!bestExact && (isStrictlyBetter || (origHadClash && bestMetric >= beforeMetric * 0.9999));
+    // For colliding slots (e.g. double Support / Stun / Defense), verify exact pairwise weapon swaps too
+    const collidingIdxs = activeIndices.map((_idx, k) => k).filter((k) => wepCollidingSlotMask[k]);
+    for (let p = 0; p < collidingIdxs.length; p++) {
+      for (let q = p + 1; q < collidingIdxs.length; q++) {
+        const a = collidingIdxs[p];
+        const b = collidingIdxs[q];
+        const candA = slotWepCands[a].find((c) => c.wid === bestExact!.weps[b].wid);
+        const candB = slotWepCands[b].find((c) => c.wid === bestExact!.weps[a].wid);
+        if (!candA || !candB) continue;
+        const swapWeps = bestExact.weps.map((x, j) => (j === a ? { ...candA } : j === b ? { ...candB } : x));
+        if (hasSquadWepCollision(swapWeps)) continue;
+        const ex = evalExact(bestExact.fps, bestExact.tps, swapWeps);
+        if (
+          isBetterCandidate(
+            ex.metric,
+            bestExact.fps,
+            bestExact.tps,
+            swapWeps,
+            bestExact.metric,
+            bestExact.fps,
+            bestExact.tps,
+            bestExact.weps
+          )
+        ) {
+          bestExact = { ...bestExact, ...ex, weps: swapWeps };
+        }
+      }
+    }
+  }
+
+  // Monotonicity check: never regress vs starting configuration UNLESS the starting
+  // configuration violates the explicit weapon rarity constraint (e.g. S-rank -> 4-star only).
+  const bestMetric = bestExact ? bestExact.metric : beforeMetric;
+  const isStrictlyBetter = !!bestExact && bestMetric > beforeMetric * 1.0001;
+  const isSameWepRefUpgrade =
+    includeWeapons &&
+    !!bestExact &&
+    bestMetric >= beforeMetric * 0.9999 &&
+    activeIndices.some((_idx, k) => bestExact!.weps[k].wid === origWids[k] && bestExact!.weps[k].ref > origRefs[k]);
+
+  // Also check if original had a squad aura clash (4pc or team-aura W-Engine) resolved at equal/better damage
+  const origWeps: WepChoice[] = activeIndices.map((_idx, k) => ({ wid: origWids[k], ref: origRefs[k] }));
+  const origHadWepClash = includeWeapons && hasSquadWepCollision(origWeps);
+  const origHadClash = hasSquadAuraCollision(origFourPcs, activeChars, discSets) || origHadWepClash;
+  const acceptNew =
+    !!bestExact &&
+    (hasWeaponConstraintViolation ||
+      isStrictlyBetter ||
+      isSameWepRefUpgrade ||
+      (origHadClash && bestMetric >= beforeMetric * 0.9999));
 
   const finalSlots = acceptNew ? deepClone(bestExact!.slots) : origSlots;
   const finalSim = acceptNew ? bestExact!.sim : beforeSim;
@@ -6218,6 +7039,13 @@ export function optimizeTeamDiscsGlobal(
     const afterSr = finalSim.slotResults.find((r: any) => r.slotIdx === idx);
     const beforeBuildMode = origSlots[idx].buildMode || "auto";
     const afterBuildMode = finalSlots[idx].buildMode || "auto";
+    const beforeWid = origWids[k];
+    const afterWid = finalSlots[idx].wid || beforeWid;
+    const beforeRef = origRefs[k];
+    const afterRef = finalSlots[idx].ref || beforeRef;
+    const beforeW = wepMap[beforeWid];
+    const afterW = wepMap[afterWid];
+    const wepChanged = beforeWid !== afterWid || beforeRef !== afterRef;
     const beforeFourPc = origFourPcs[k];
     const afterFourPc = afterSr?.fourPc || finalSlots[idx].fourPc || beforeFourPc;
     const beforeTwoPc = origTwoPcs[k];
@@ -6226,6 +7054,7 @@ export function optimizeTeamDiscsGlobal(
     const afterDisc = afterSr?.bestDisc || "";
     const changed =
       beforeBuildMode !== afterBuildMode ||
+      wepChanged ||
       beforeFourPc !== afterFourPc ||
       beforeTwoPc !== afterTwoPc ||
       beforeDisc !== afterDisc;
@@ -6236,6 +7065,15 @@ export function optimizeTeamDiscsGlobal(
       eb: ch.eb,
       beforeBuildMode,
       afterBuildMode,
+      beforeWid,
+      afterWid,
+      beforeRef,
+      afterRef,
+      beforeWepName: beforeW?.n || beforeWid,
+      afterWepName: afterW?.n || afterWid,
+      beforeWepRank: beforeW?.r || "S",
+      afterWepRank: afterW?.r || "S",
+      wepChanged,
       beforeFourPc,
       afterFourPc,
       beforeTwoPc,
@@ -6254,6 +7092,9 @@ export function optimizeTeamDiscsGlobal(
   return {
     optimizedSlots: finalSlots,
     metricMode,
+    includeWeapons,
+    onlyFourStarWeapons,
+    switchedForConstraint: acceptNew && hasWeaponConstraintViolation && anySlotChanged,
     beforeMetric,
     afterMetric: finalMetric,
     beforeTeamDps: beforeSim.teamActualDps ?? beforeSim.teamDps ?? 0,
@@ -6269,37 +7110,92 @@ export function optimizeTeamDiscsGlobal(
 }
 
 export function autoOptimizeTeamDiscs(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS) {
-  return optimizeTeamDiscsGlobal(slots, env, charMap, wepMap, DISC_SETS).optimizedSlots;
+  return optimizeTeamDiscsGlobal(slots, env, charMap, wepMap, DISC_SETS, { includeWeapons: false }).optimizedSlots;
 }
 
-export function rankWeaponsForSlot(slots, targetSlotIdx, env, charMap = CHAR_MAP, wepMap = SC_WEPS, aRankRef = 5) {
+export function rankWeaponsForSlot(
+  slots,
+  targetSlotIdx,
+  env,
+  charMap = CHAR_MAP,
+  wepMap = SC_WEPS,
+  aRankRef = 5,
+  opts: { onlyFourStar?: boolean } = {}
+) {
   const sl = slots[targetSlotIdx];
   if (!sl || !sl.cid || !charMap[sl.cid]) return [];
   const ch = charMap[sl.cid];
-  const sameWt = Object.values(wepMap).filter(w => w.wt === ch.wt && w.r !== "B");
-  const customWepIds = Object.keys(customDB.weps || {}).filter(id => wepMap[id]?.wt === ch.wt);
-  const candIds = [...new Set([ch.sig, sl.wid, ...customWepIds, ...(ch.cands || []), ...sameWt.map(w => w.id)])].filter(id => wepMap[id]);
+  const onlyFourStar = Boolean(opts?.onlyFourStar);
+  const sameWt = Object.values(wepMap).filter((w) => w.wt === ch.wt && w.r !== "B");
+  const customWepIds = Object.keys(customDB.weps || {}).filter((id) => wepMap[id]?.wt === ch.wt);
+  const allCandIds = [...new Set([ch.sig, sl.wid, ...customWepIds, ...(ch.cands || []), ...sameWt.map((w) => w.id)])]
+    .filter((id) => wepMap[id]);
+  const candIds = onlyFourStar
+    ? allCandIds.filter((id) => wepMap[id]?.r === "A")
+    : allCandIds;
 
-  const sigW = wepMap[ch.sig] || wepMap[candIds[0]];
-  const sigRef = sigW?.r === "S" ? 1 : 5;
-  const sigSlots = slots.map((s, idx) => idx === targetSlotIdx ? { ...s, wid: sigW.id, ref: sigRef } : s);
+  const sigW = wepMap[ch.sig] || wepMap[allCandIds[0]];
+  const sigRef = sigW?.r === "S" ? (sigW.id === "14155" ? 5 : 1) : 5;
+  const sigSlots = slots.map((s, idx) => (idx === targetSlotIdx ? { ...s, wid: sigW.id, ref: sigRef } : s));
   const sigSim = simulateTeamV2(sigSlots, env, charMap, wepMap, { skipSoloBaseline: true });
-  const sigSr = sigSim.slotResults.find(x => x.slotIdx === targetSlotIdx);
+  const sigSr = sigSim.slotResults.find((x) => x.slotIdx === targetSlotIdx);
   const baseTeam = Math.max(1, sigSim.teamDps);
   const baseSelf = Math.max(1, sigSr ? sigSr.rawDmg : 1);
 
+  const resolveRefForLadder = (wid: string, w: WEngineDef) => {
+    if (wid === sl.wid && sl.ref) return sl.ref;
+    if (w.r === "S") return wid === "14155" ? 5 : 1;
+    return aRankRef;
+  };
+
+  // For large specialty pools (>12 weapons, e.g. Attack with 23 S+A), screen in fastMode first
+  // and run full-precision exact 1-roll verification on Top-10 + current + signature (~2.3x faster, 0% accuracy loss on Top-10).
+  const exactSet = new Set<string>();
+  const fastMap = new Map<string, any>();
+  if (candIds.length > 12) {
+    const fastRanked: Array<{ wid: string; score: number }> = [];
+    for (const wid of candIds) {
+      const w = wepMap[wid];
+      const testRef = resolveRefForLadder(wid, w);
+      const r = (wid === sigW.id && testRef === sigRef)
+        ? sigSim
+        : simulateTeamV2(
+            slots.map((s, idx) => (idx === targetSlotIdx ? { ...s, wid, ref: testRef } : s)),
+            env,
+            charMap,
+            wepMap,
+            { fastMode: true, skipSoloBaseline: true }
+          );
+      fastMap.set(wid, r);
+      fastRanked.push({ wid, score: r.teamDps || 0 });
+    }
+    fastRanked.sort((a, b) => b.score - a.score);
+    fastRanked.slice(0, 10).forEach((x) => exactSet.add(x.wid));
+    if (sl.wid && candIds.includes(sl.wid)) exactSet.add(sl.wid);
+    if (ch.sig && candIds.includes(ch.sig)) exactSet.add(ch.sig);
+  } else {
+    candIds.forEach((id) => exactSet.add(id));
+  }
+
   const list = [];
-  for (const wid of candIds.slice(0, 18)) {
+  for (const wid of candIds) {
     const w = wepMap[wid];
-    const testRef = (wid === sl.wid && sl.ref) ? sl.ref : (w.r === "S" ? 1 : aRankRef);
-    // Reuse baseline sigSim when wid & ref match instead of duplicating simulation (#6 M10)
+    const testRef = resolveRefForLadder(wid, w);
     const r = (wid === sigW.id && testRef === sigRef)
       ? sigSim
-      : simulateTeamV2(
-          slots.map((s, idx) => idx === targetSlotIdx ? { ...s, wid, ref: testRef } : s),
-          env, charMap, wepMap, { skipSoloBaseline: true }
-        );
-    const sr = r.slotResults.find(x => x.slotIdx === targetSlotIdx);
+      : exactSet.has(wid)
+      ? simulateTeamV2(
+          slots.map((s, idx) => (idx === targetSlotIdx ? { ...s, wid, ref: testRef } : s)),
+          env,
+          charMap,
+          wepMap,
+          { skipSoloBaseline: true }
+        )
+      : fastMap.get(wid);
+    const sr = r.slotResults.find((x) => x.slotIdx === targetSlotIdx);
+    const dupAuraSuppressed = Boolean(sr?.st?.eff?.dupAuraSuppressed);
+    const ownerCid = dupAuraSuppressed ? r.ctx?.teamWepAuraOwnerByWid?.[wid]?.cid : null;
+    const clashOwnerName = ownerCid && charMap[ownerCid] ? charMap[ownerCid].n : null;
     const isFree = w.r !== "S" || NON_LIM_S_WEPS.has(wid);
     const subTxt = `${SN_ZH[w.sn] || w.sn}${w.sv < 2 ? '+' + Math.round(w.sv * 100) + '%' : '+' + Math.round(w.sv)}`;
     const baseTxt = w.bdef > 0 ? `基防${w.bdef}` : `基攻${w.batk}`;
@@ -6310,6 +7206,8 @@ export function rankWeaponsForSlot(slots, targetSlotIdx, env, charMap = CHAR_MAP
       isFree,
       isPelFree: wid === "14155",
       isStdS: w.r === "S" && NON_LIM_S_WEPS.has(wid) && wid !== "14155",
+      dupAuraSuppressed,
+      clashOwnerName,
       statTxt: `${baseTxt} · ${subTxt}`,
       teamDps: r.teamDps,
       selfDmg: sr ? sr.rawDmg : 0,
@@ -6367,17 +7265,18 @@ export function computeNextGoldROI(slots, env, charMap = CHAR_MAP, wepMap = SC_W
     const ch = charMap[sl.cid];
     const sigW = wepMap[ch.sig];
     if (sl.wid !== ch.sig && sigW && sigW.r === "S") {
-      const nextSlots = slots.map((s, idx) => idx === i ? { ...s, wid: ch.sig, ref: 1 } : s);
+      const sigRef = ch.sig === "14155" ? 5 : 1;
+      const nextSlots = slots.map((s, idx) => idx === i ? { ...s, wid: ch.sig, ref: sigRef } : s);
       const r = simulateTeamV2(nextSlots, env, charMap, wepMap, { skipSoloBaseline: true });
       const deltaGold = analyzeTeamGoldCost(nextSlots, charMap, wepMap).totalGold - curGold;
       const isZero = deltaGold <= 0 || NON_LIM_S_WEPS.has(ch.sig);
       cands.push({
         slot: i + 1, who: ch.n, isZeroGold: isZero, deltaGold,
         badge: ch.id === "1551" ? "[主线0金]" : (isZero ? "[0金/免金]" : `[+${deltaGold}限定金]`),
-        action: `换上专武 R1【${sigW.n}】`,
+        action: `换上专武 R${sigRef}【${sigW.n}】`,
         desc: "补齐专属音擎面板与团队/自身特效",
         gain: (r.teamDps / Math.max(1, cur.teamDps)) - 1,
-        apply: { idx: i, patch: { wid: ch.sig, ref: 1 } }
+        apply: { idx: i, patch: { wid: ch.sig, ref: sigRef } }
       });
     } else if (includeRefinement && sl.wid && wepMap[sl.wid]?.r === "S" && (sl.ref || 1) < 5) {
       const nextRef = (sl.ref || 1) + 1;
@@ -6426,16 +7325,19 @@ export function findViableTeams(anchorCid, ownedSet, env, charMap = CHAR_MAP, we
   const useF2PWeps = !!options.useF2PWeps;
   const maxSGold = options.maxSGold ?? 99;
   const limit = options.limit || 12;
-  const F2P_WEP_BY_WT = { Attack: "13015", Anomaly: "13009", Rupture: "13019", Armorer: "13021", Stun: "13006", Support: "13115", Defense: "13010" };
   const syncedMap = options.syncedSlotsByCid || null;
   const makeSlot = cid => {
     if (syncedMap && syncedMap[cid]) {
       return { discAuto: false, aaMode: "auto", ...deepClone(syncedMap[cid]), cid };
     }
     const ch = charMap[cid], sigW = wepMap[ch.sig] || Object.values(wepMap)[0];
-    let wid = sigW.id, ref = sigW.r === "S" ? 1 : 5;
-    if (useF2PWeps && sigW.r === "S" && cid !== "1551") { wid = F2P_WEP_BY_WT[ch.wt] || wid; ref = 5; }
-    return { cid, m: ch.r === "A" ? 6 : 0, wid, ref, discAuto: true, aaMode: "auto" };
+    let wid = sigW.id, ref = sigW.r === "S" ? (sigW.id === "14155" ? 5 : 1) : 5;
+    if (useF2PWeps && sigW.r === "S" && cid !== "1551") {
+      const f2p = pickBestF2PWeaponForAgent(ch, wepMap);
+      wid = f2p.wid;
+      ref = f2p.ref;
+    }
+    return { cid, m: ch.r === "A" || cid === "1551" ? 6 : 0, wid, ref, discAuto: true, aaMode: "auto" };
   };
   const pool = Object.values(charMap).filter(c => !ownedSet || ownedSet.has(c.id));
   if (pool.length < 3) return [];
@@ -6496,8 +7398,12 @@ export function findViableTeams(anchorCid, ownedSet, env, charMap = CHAR_MAP, we
         if (seenKeys.has(key)) continue;
         seenKeys.add(key);
         if (!ordered.some(x => ["Attack","Anomaly","Rupture","Armorer"].includes(x.wt))) continue;
-        // Deduplicate non-stacking squad-aura 4pc sets (月光/山大王/赤翼/静听/雪兔/原始/摇摆/same-elem 自由) (#6 H8)
-        const testSlots = deduplicateSquadAuraSets(ordered.map(x => makeSlot(x.id)), charMap, DISC_SETS);
+        // Deduplicate both non-stacking squad-aura 4pc sets AND non-stacking squad-unique team-aura W-Engines
+        const testSlots = deduplicateSquadUniqueWeapons(
+          deduplicateSquadAuraSets(ordered.map(x => makeSlot(x.id)), charMap, DISC_SETS),
+          charMap,
+          wepMap
+        );
         const limGold = calcLimitedGold(testSlots, charMap, wepMap);
         if (limGold > maxSGold) continue;
         const res = simulateTeamV2(testSlots, env, charMap, wepMap, { fastMode: true, skipSoloBaseline: true });

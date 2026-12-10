@@ -15,6 +15,7 @@ import {
   findViableTeams,
   getCandidateSubKeys,
   optimizeTeamDiscsGlobal,
+  optimizeWeaponForSlot,
   simulateTeamV2
 } from "../engine/simulator";
 import { optimizeDiscPoolExact } from "../engine/substatOptimizer";
@@ -26,9 +27,11 @@ import type {
   DiscSetDef,
   DiscSubKey,
   EnvConfig,
+  GlobalBuildOptOptions,
   SlotConfig,
   StageBuffDef,
-  WEngineDef
+  WEngineDef,
+  WeaponOptOptions
 } from "../types";
 
 export interface RegistrySyncPayload {
@@ -99,6 +102,24 @@ export type ExtendedWorkerRequest =
       payload: {
         slots: Array<SlotConfig | null>;
         env: EnvConfig;
+        options?: GlobalBuildOptOptions;
+        registryVersion?: number;
+        chars?: Record<string, AgentDef>;
+        weps?: Record<string, WEngineDef>;
+        discSets?: Record<string, DiscSetDef>;
+        bangboos?: Record<string, BangbooDef>;
+        stageBuffs?: Record<string, StageBuffDef>;
+      };
+    }
+  | {
+      id: number;
+      type: "OPTIMIZE_SLOT_WEAPON";
+      channel?: string;
+      payload: {
+        slots: Array<SlotConfig | null>;
+        targetSlotIdx: number;
+        env: EnvConfig;
+        options?: WeaponOptOptions;
         registryVersion?: number;
         chars?: Record<string, AgentDef>;
         weps?: Record<string, WEngineDef>;
@@ -493,9 +514,24 @@ if (typeof self !== "undefined") {
       }
 
       if (req.type === "OPTIMIZE_TEAM_DISCS_GLOBAL") {
-        const { slots, env } = req.payload;
-        postProgress(req.id, 10, 100, "全局驱动盘寻优");
-        const optRes = optimizeTeamDiscsGlobal(slots, env, CHAR_MAP, SC_WEPS, DISC_SETS);
+        const { slots, env, options } = req.payload;
+        postProgress(req.id, 10, 100, options?.includeWeapons ? "全局音擎与驱动盘寻优" : "全局驱动盘寻优");
+        const optRes = optimizeTeamDiscsGlobal(slots, env, CHAR_MAP, SC_WEPS, DISC_SETS, options);
+        postProgress(req.id, 100, 100, "完成");
+        const resp: ExtendedWorkerMessage = {
+          id: req.id,
+          ok: true,
+          elapsedMs: Number((performance.now() - t0).toFixed(1)),
+          result: optRes
+        };
+        self.postMessage(resp);
+        return;
+      }
+
+      if (req.type === "OPTIMIZE_SLOT_WEAPON") {
+        const { slots, targetSlotIdx, env, options } = req.payload;
+        postProgress(req.id, 10, 100, options?.onlyFourStar ? "四星(A级)音擎寻优" : "全部音擎寻优");
+        const optRes = optimizeWeaponForSlot(slots, targetSlotIdx, env, CHAR_MAP, SC_WEPS, options);
         postProgress(req.id, 100, 100, "完成");
         const resp: ExtendedWorkerMessage = {
           id: req.id,

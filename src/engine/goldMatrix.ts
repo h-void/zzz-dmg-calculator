@@ -7,7 +7,7 @@
 
 import { CHAR_MAP, NON_LIM_S_CHARS, NON_LIM_S_WEPS, SC_WEPS, WEP_LIST } from "../data/store";
 import { analyzeTeamGoldCost } from "./goldCost";
-import { simulateTeamV2 } from "./simulator";
+import { deduplicateSquadUniqueWeapons, pickBestF2PWeaponForAgent, simulateTeamV2 } from "./simulator";
 import type { AgentDef, EnvConfig, SlotConfig, WEngineDef } from "../types";
 
 export interface SlotInvestmentPatch {
@@ -75,36 +75,14 @@ function isLimitedSChar(ch: AgentDef | undefined): boolean {
 }
 
 function pickBestF2PWeapon(ch: AgentDef, wepMap: Record<string, WEngineDef>): { wid: string; ref: number } {
-  if (ch.r === "A" && wepMap[ch.sig] && wepMap[ch.sig].r === "A") {
-    return { wid: ch.sig, ref: 5 };
-  }
-  const sameA = WEP_LIST.filter((w) => w.wt === ch.wt && w.r === "A");
-  if (sameA.length > 0) {
-    const preferredByWt: Record<string, string[]> = {
-      Attack: ["13004", "13015", "13013", "13001"],
-      Anomaly: ["13008", "13009", "13128", "13003"],
-      Rupture: ["13144", "13019", "13014", "13012"],
-      Armorer: ["13022", "13021", "13017"],
-      Stun: ["13005", "13006", "13101", "13020"],
-      Support: ["13103", "13115", "13113", "13002"],
-      Defense: ["13112", "13127", "13010", "13007"]
-    };
-    const prefs = preferredByWt[ch.wt] || [];
-    for (const pid of prefs) {
-      if (sameA.some((w) => w.id === pid)) return { wid: pid, ref: 5 };
-    }
-    return { wid: sameA[0].id, ref: 5 };
-  }
-  const stdS = WEP_LIST.find((w) => w.wt === ch.wt && NON_LIM_S_WEPS.has(w.id));
-  if (stdS) return { wid: stdS.id, ref: 1 };
-  const sigW = wepMap[ch.sig];
-  return { wid: sigW ? sigW.id : WEP_LIST[0].id, ref: 1 };
+  return pickBestF2PWeaponForAgent(ch, wepMap);
 }
 
 function pickBestSigWeapon(ch: AgentDef, wepMap: Record<string, WEngineDef>, ref = 1): { wid: string; ref: number } {
   if (wepMap[ch.sig]) {
     const w = wepMap[ch.sig];
-    return { wid: w.id, ref: w.r === "S" ? ref : 5 };
+    const effRef = w.id === "14155" ? 5 : ref;
+    return { wid: w.id, ref: w.r === "S" ? effRef : 5 };
   }
   const sameS = WEP_LIST.find((w) => w.wt === ch.wt && w.r === "S");
   if (sameS) return { wid: sameS.id, ref };
@@ -433,16 +411,34 @@ export function computeGoldMatrix(
     teamDpr: curSim.teamDpr || 0
   });
 
-  const evalPatches = (combinedPatches: SlotInvestmentPatch[]): { evalRec: SimEvalRecord; summaryText: string } => {
+  const evalPatches = (
+    combinedPatches: SlotInvestmentPatch[]
+  ): { evalRec: SimEvalRecord; summaryText: string; resolvedPatches: SlotInvestmentPatch[] } => {
     const patchByIdx = new Map<number, SlotInvestmentPatch>();
     for (const p of combinedPatches) patchByIdx.set(p.idx, p);
 
     // Fast shallow copy ONLY of patched slots (17x faster than deepClone!)
-    const testSlots = slots.map((s, idx) => {
+    const rawTestSlots = slots.map((s, idx) => {
       if (!s) return null;
       const p = patchByIdx.get(idx);
       return p ? { ...s, m: p.m, wid: p.wid, ref: p.ref } : s;
     });
+    // Prevent non-stacking squad-unique team-aura W-Engine clashes across teammates (e.g. double 聚宝箱 / 阿炮)
+    const testSlots = deduplicateSquadUniqueWeapons(rawTestSlots, charMap, wepMap);
+    const resolvedPatches = combinedPatches.map((p) => {
+      const ds = testSlots[p.idx];
+      if (!ds) return p;
+      return ds.wid !== p.wid || ds.ref !== p.ref ? { ...p, wid: ds.wid, ref: ds.ref } : p;
+    });
+    // Also capture any unpatched active slot if deduplication reassigned it
+    for (let idx = 0; idx < testSlots.length; idx++) {
+      const orig = rawTestSlots[idx];
+      const dedup = testSlots[idx];
+      if (!orig || !dedup || patchByIdx.has(idx)) continue;
+      if (dedup.wid !== orig.wid || dedup.ref !== orig.ref) {
+        resolvedPatches.push({ idx, m: dedup.m, wid: dedup.wid, ref: dedup.ref });
+      }
+    }
 
     const sigKey = testSlots
       .filter((s): s is SlotConfig => Boolean(s?.cid))
@@ -464,7 +460,7 @@ export function computeGoldMatrix(
     }
 
     // Slot-order-invariant summary text (Carry first, teammates sorted by CID)
-    const summaryParts = [...combinedPatches]
+    const summaryParts = [...resolvedPatches]
       .sort((a, b) => {
         const aIsCarry = a.idx === carryIdx ? 0 : 1;
         const bIsCarry = b.idx === carryIdx ? 0 : 1;
@@ -480,7 +476,7 @@ export function computeGoldMatrix(
         return `${ch.n} ${p.m}${wShort}`;
       });
 
-    return { evalRec, summaryText: summaryParts.join(" · ") };
+    return { evalRec, summaryText: summaryParts.join(" · "), resolvedPatches };
   };
 
   const grid: GoldMatrixCell[][] = [];
@@ -504,12 +500,12 @@ export function computeGoldMatrix(
     const rowCells: GoldMatrixCell[] = [];
     for (let c = 0; c < cols.length; c++) {
       const combinedPatches = [...rows[r].patches, ...cols[c].patches];
-      const { evalRec, summaryText } = evalPatches(combinedPatches);
+      const { evalRec, summaryText, resolvedPatches } = evalPatches(combinedPatches);
       const dps = evalRec.teamDps;
       if (dps < minDps) minDps = dps;
       if (dps > maxDps) maxDps = dps;
 
-      const isCur = patchesMatchSlots(combinedPatches, slots, wepMap);
+      const isCur = patchesMatchSlots(resolvedPatches, slots, wepMap);
       const cell: GoldMatrixCell = {
         rowIdx: r,
         colIdx: c,
@@ -521,7 +517,7 @@ export function computeGoldMatrix(
         heatRatio: 0,
         isCurrent: isCur,
         isPareto: false,
-        patches: combinedPatches,
+        patches: resolvedPatches,
         summaryText
       };
       rowCells.push(cell);
@@ -531,7 +527,7 @@ export function computeGoldMatrix(
         colLabel: cols[c].shortLabel,
         teamDps: dps,
         isCurrent: isCur,
-        patches: combinedPatches,
+        patches: resolvedPatches,
         cellRef: cell,
         canonKey: `${rows[r].id}|${cols[c].id}`
       });
@@ -546,14 +542,14 @@ export function computeGoldMatrix(
       for (const extra of extraParetoPresets) {
         if (r >= 2 && extra.id !== "m2_10_00_dp" && extra.id !== "m2_00_10_dp" && extra.id !== "m1_10_dp") continue;
         const combinedPatches = [...rows[r].patches, ...extra.patches];
-        const { evalRec } = evalPatches(combinedPatches);
+        const { evalRec, resolvedPatches } = evalPatches(combinedPatches);
         paretoPool.push({
           totalGold: evalRec.totalGold,
           rowLabel: rows[r].shortLabel,
           colLabel: extra.shortLabel,
           teamDps: evalRec.teamDps,
-          isCurrent: patchesMatchSlots(combinedPatches, slots, wepMap),
-          patches: combinedPatches,
+          isCurrent: patchesMatchSlots(resolvedPatches, slots, wepMap),
+          patches: resolvedPatches,
           cellRef: null,
           canonKey: `${rows[r].id}|${extra.id}`
         });
