@@ -3522,8 +3522,16 @@ html.dark .gm-cell.is-cur .gm-cell-val { color: #fff; }
   border-color: var(--error);
   background: var(--error-soft);
 }
+.eg-elem-tag.neutral {
+  border-color: var(--info);
+  background: var(--info-soft);
+  color: var(--info);
+}
 .eg-card.adversity {
   border-color: rgba(239, 68, 68, 0.45);
+}
+.eg-card.dummy {
+  border-color: color-mix(in srgb, var(--info) 42%, var(--card-border));
 }
 .eg-mech-bar {
   font-size: 10.5px;

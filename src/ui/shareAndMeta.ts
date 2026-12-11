@@ -265,6 +265,9 @@ export function decodeAndApplyShareCode(code: string): boolean {
     if (e.dz !== undefined) appStore.state.env.dazeThreshold = clampNum(e.dz, 1500, 10000, 4200).value;
     if (e.sd !== undefined) appStore.state.env.stunDurationBase = clampNum(e.sd, 5, 25, 12).value;
     if (e.mi !== undefined) appStore.state.env.miasmaFactor = clampNum(e.mi, 0.2, 1.0, 1.0).value;
+    delete appStore.state.env.miasmaDefBonus;
+    delete appStore.state.env.miasmaDmgRed;
+    delete appStore.state.env.miasmaUptime;
     appStore.state.env.highAggro = Boolean(e.ag);
     if (e.eg !== undefined) appStore.state.env.activeEndgameId = e.eg;
     if (e.op !== undefined) appStore.state.env.daOpsScore = clampNum(e.op, 0, 5000, 5000, true).value;
@@ -278,6 +281,9 @@ export function decodeAndApplyShareCode(code: string): boolean {
     const matchedPreset = resolveMatchedEndgamePreset(appStore.state.env);
     appStore.state.env.activeEndgameId = matchedPreset?.id || "";
     appStore.state.env.bossRoomMods = matchedPreset?.roomMods ? deepClone(matchedPreset.roomMods) : null;
+    if (matchedPreset?.miasmaDefBonus !== undefined) appStore.state.env.miasmaDefBonus = matchedPreset.miasmaDefBonus;
+    if (matchedPreset?.miasmaDmgRed !== undefined) appStore.state.env.miasmaDmgRed = matchedPreset.miasmaDmgRed;
+    if (matchedPreset?.miasmaUptime !== undefined) appStore.state.env.miasmaUptime = matchedPreset.miasmaUptime;
 
     if (
       parsed.vw &&

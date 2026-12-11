@@ -620,8 +620,10 @@ export function renderDpsLeaderboardSection(
   const stageName = STAGE_BUFFS[env.stageId || "none"]?.n || "无额外场地增益";
   const swapTag = SWAP_PRESETS[env.swapConfig?.preset || env.swapMode || "standard"]?.tag || "标准合轴";
   const envDesc = matchedBoss
-    ? `首领：${matchedBoss.name} (DEF ${env.enemyDef}) · ${stageName} · ${env.rollBudget || 28}词条 · ${swapTag}`
-    : `标准木桩 (DEF ${env.enemyDef || 953}) · ${stageName} · ${env.rollBudget || 28}词条 · ${swapTag}`;
+    ? matchedBoss.mode === "dummy"
+      ? `标准木桩 (无弱点 · DEF ${env.enemyDef}) · ${stageName} · ${env.rollBudget || 28}词条 · ${swapTag}`
+      : `首领：${matchedBoss.name} (DEF ${env.enemyDef}) · ${stageName} · ${env.rollBudget || 28}词条 · ${swapTag}`
+    : `自定义环境 (DEF ${env.enemyDef || 953}) · ${stageName} · ${env.rollBudget || 28}词条 · ${swapTag}`;
 
   // If the filter shell is already mounted and user is typing in search, preserve focus and only update dynamic parts
   const existingSearch = root.querySelector<HTMLInputElement>("#lbSearchInput");

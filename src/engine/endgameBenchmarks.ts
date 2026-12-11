@@ -10,8 +10,8 @@
 import { ALL_ELEMENTS } from "./constants";
 import type { BossRoomMods, ElementCode, EnvConfig } from "../types";
 
-export type EndgameMode = "da" | "shiyu";
-export type CycleStatus = "ongoing" | "upcoming" | "archive";
+export type EndgameMode = "da" | "shiyu" | "dummy";
+export type CycleStatus = "ongoing" | "upcoming" | "archive" | "benchmark";
 
 export interface EndgameBossPreset {
   id: string;
@@ -48,6 +48,8 @@ export interface EndgameBossPreset {
   requiresParry?: boolean;
   highAggro: boolean;
   roomMods?: BossRoomMods;
+  /** Optional UI-only summary banner shown on preset cards without adding combat roomMods */
+  summaryBanner?: string;
   mechanicsNote: string;
 }
 
@@ -98,6 +100,7 @@ export const SHIYU_OPENING_RUNUP_SEC = 3.5;
 export const PRACTICAL_COMBAT_UPTIME = 0.88;
 export const DEFAULT_DA_KILL_HP = 265_000_000;
 export const DEFAULT_SHIYU_SIDE_HP = 62_000_000;
+export const STANDARD_DUMMY_ID = "std_neutral_dummy";
 
 export const DA_V34_P1_STAGE_IDS = ["da_34_armorer", "da_34_encircle", "da_34_blazing"];
 
@@ -108,6 +111,30 @@ function makeZeroResMap(): Record<ElementCode, number> {
 }
 
 export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
+  // ======================== Neutral Zero-Weakness Training Dummy ========================
+  {
+    id: STANDARD_DUMMY_ID,
+    mode: "dummy",
+    cycleTag: "常驻通用基准 · 零弱点木桩",
+    dateRange: "全版本常驻",
+    status: "benchmark",
+    name: "标准木桩（全属性0%无弱点）",
+    subtitle: "通用基准 · 953防 · 150%易伤 · 无弱点/无抗性/无场地Buff",
+    weaknesses: [],
+    resistances: [],
+    stageId: "none",
+    refHp: DEFAULT_DA_KILL_HP,
+    enemyDef: 953,
+    stunMultBase: 1.5,
+    dazeThreshold: 4200,
+    stunDurationBase: 12.0,
+    anomThresholdScale: 1.0,
+    miasmaFactor: 1.0,
+    highAggro: false,
+    summaryBanner: "全 7 属性 0% 无弱点/无抗性 · 无场地 Buff · 无秽盾/紫盾等特殊机制",
+    mechanicsNote: "纯中性 Lv.70 标准木桩：全 7 属性 0% 抗性（不设任何弱点或抗性）、953 基础防御、150% 失衡易伤、4200 失衡条/12s 失衡、无场地 Buff、无秽盾或特殊房间机制，适合跨属性公平对比所有队伍裸伤与 DPS。"
+  },
+
   // ======================== Live v3.4.1 Deadly Assault (2026/12/02 – 2026/12/18) ========================
   {
     id: "da_v34_cur_1",
@@ -421,19 +448,49 @@ export function buildEnvPatchForEndgamePreset(
   return {
     stageId: chosenStage,
     elemResMap,
+    enemyRes: 0,
     enemyDef: preset.enemyDef,
     stunMultBase: preset.stunMultBase,
     dazeThreshold: preset.dazeThreshold,
     stunDurationBase: preset.stunDurationBase,
     anomThresholdScale: preset.anomThresholdScale,
+    ...(preset.mode === "dummy" ? { disorderSec: 7.0 } : {}),
     miasmaFactor: preset.miasmaFactor,
     miasmaDefBonus: preset.miasmaDefBonus,
     miasmaDmgRed: preset.miasmaDmgRed,
     miasmaUptime: preset.miasmaUptime,
     highAggro: preset.highAggro,
-    bossRoomMods: preset.roomMods ? { ...preset.roomMods } : null,
+    bossRoomMods: preset.roomMods
+      ? {
+          ...preset.roomMods,
+          ...(preset.roomMods.uptimeByArchetype
+            ? { uptimeByArchetype: { ...preset.roomMods.uptimeByArchetype } }
+            : {}),
+          ...(preset.roomMods.anomDmgTakenMultByAnom
+            ? { anomDmgTakenMultByAnom: [...preset.roomMods.anomDmgTakenMultByAnom] as [number, number, number] }
+            : {})
+        }
+      : null,
     activeEndgameId: preset.id
   };
+}
+
+/**
+ * Applies an endgame boss/dummy preset onto a mutable env object, ensuring
+ * optional Miasma Shield overrides from a previous boss are cleanly cleared
+ * when switching to a non-Miasma preset (deepClone strips undefined keys).
+ */
+export function applyEndgamePresetToEnv(
+  env: any,
+  preset: EndgameBossPreset,
+  overrideStageId?: string
+): Partial<EnvConfig> {
+  const patch = buildEnvPatchForEndgamePreset(preset, overrideStageId);
+  Object.assign(env, patch);
+  if (preset.miasmaDefBonus === undefined) delete env.miasmaDefBonus;
+  if (preset.miasmaDmgRed === undefined) delete env.miasmaDmgRed;
+  if (preset.miasmaUptime === undefined) delete env.miasmaUptime;
+  return patch;
 }
 
 /**
@@ -454,11 +511,18 @@ export function doesEnvMatchEndgamePreset(env: any, preset: EndgameBossPreset): 
   if (Math.abs((Number(env.stunDurationBase) || 0) - preset.stunDurationBase) >= 0.05) return false;
   if (Math.abs((Number(env.anomThresholdScale) || 0) - preset.anomThresholdScale) >= 0.005) return false;
   if (Math.abs(Number(env.miasmaFactor ?? 1) - preset.miasmaFactor) >= 0.005) return false;
+  if (env.miasmaUptime !== undefined) {
+    if (Math.abs((Number(env.miasmaUptime) || 0) - (preset.miasmaUptime ?? 0)) >= 0.005) return false;
+  }
   if (preset.miasmaDefBonus !== undefined && env.miasmaDefBonus !== undefined) {
     if (Math.abs(Number(env.miasmaDefBonus) - preset.miasmaDefBonus) >= 0.005) return false;
+  } else if (preset.miasmaDefBonus === undefined && env.miasmaDefBonus !== undefined) {
+    if (Math.abs(Number(env.miasmaDefBonus) || 0) >= 0.005) return false;
   }
   if (preset.miasmaDmgRed !== undefined && env.miasmaDmgRed !== undefined) {
     if (Math.abs(Number(env.miasmaDmgRed) - preset.miasmaDmgRed) >= 0.005) return false;
+  } else if (preset.miasmaDmgRed === undefined && env.miasmaDmgRed !== undefined) {
+    if (Math.abs(Number(env.miasmaDmgRed) || 0) >= 0.005) return false;
   }
   if (Boolean(env.highAggro) !== Boolean(preset.highAggro)) return false;
 
@@ -474,8 +538,8 @@ export function doesEnvMatchEndgamePreset(env: any, preset: EndgameBossPreset): 
 }
 
 /**
- * Resolves the endgame boss preset that truly matches the live environment.
- * Returns undefined when the user is on the neutral default benchmark or custom parameters.
+ * Resolves the endgame boss or dummy preset that truly matches the live environment.
+ * Returns undefined when the user has custom parameters that do not match any preset.
  */
 export function resolveMatchedEndgamePreset(env: any): EndgameBossPreset | undefined {
   if (!env) return undefined;

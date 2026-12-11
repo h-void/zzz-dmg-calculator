@@ -82,7 +82,10 @@ import { evaluateTimelineBlockDetail, getMoveCatLabelZh } from "../engine/blockI
 import { computeGoldMatrix } from "../engine/goldMatrix";
 import {
   ENDGAME_BOSS_PRESETS,
+  STANDARD_DUMMY_ID,
+  type EndgameBossPreset,
   type EndgameSquadMeta,
+  applyEndgamePresetToEnv,
   buildEnvPatchForEndgamePreset,
   estimateEndgamePerformance,
   resolveMatchedEndgamePreset
@@ -858,7 +861,9 @@ function renderActiveEnvQuickChip(): void {
     Math.abs((Number(env.miasmaFactor ?? 1)) - 1) < 0.005 &&
     !env.highAggro;
   const bossShort = boss
-    ? boss.name.split(/[（(]/)[0].trim()
+    ? boss.mode === "dummy"
+      ? `标准木桩(${Math.round(env.enemyDef || 953)}防·无弱点)`
+      : boss.name.split(/[（(]/)[0].trim()
     : isDefaultNeutral
     ? `标准木桩(${Math.round(env.enemyDef || 953)}防)`
     : `自定义环境(${Math.round(env.enemyDef || 953)}防)`;
@@ -1053,10 +1058,12 @@ function renderCompactTelemetryBar(sim: any) {
   );
   const opsNote = eg.opsCappedReason ? `；${eg.opsCappedReason}` : "";
   const compactEgTitle = activeBoss
-    ? activeBoss.mode === "shiyu"
+    ? activeBoss.mode === "dummy"
+      ? `已套用：${activeBoss.name}（全属性 0% 抗性、953 防、无场地 Buff；按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）`
+      : activeBoss.mode === "shiyu"
       ? `已套用首领：${activeBoss.name}（${fmtWan(activeBoss.refHp)} 总血，预估 ${eg.shiyuTimedOut ? ">300s 超时" : `~${Math.round(eg.shiyuClearSec)}s`}，5万分制 S≥25,000，有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%）`
       : `已套用首领：${activeBoss.name}（${fmtWan(activeBoss.refHp)} 血线，打血 ${(eg.daKillPct * 100).toFixed(1)}%，有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%${opsNote}）`
-    : `当前为标准/自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算；可在「06 敌人与环境」套用具体首领）`;
+    : `当前为自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算；可在「06 敌人与环境」套用标准木桩或具体首领）`;
 
   const heroVal = isDps ? fmtNum(sim.teamActualDps) : fmtWan(sim.teamDpr);
   const heroUnit = isDps ? "/ 秒" : "/ 轮";
@@ -1223,8 +1230,10 @@ function renderLiveTelemetryBar(sim: any) {
   );
   const opsNote = eg.opsCappedReason ? `；${eg.opsCappedReason}` : "";
   const bmStripTitle = activeBoss
-    ? `已套用首领：${activeBoss.name}（有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%，式舆约 ${eg.shiyuTimedOut ? ">300s 超时" : `${Math.round(eg.shiyuClearSec)}s`}${opsNote}）；点击前往「06 敌人与环境」切换`
-    : `当前为标准/自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）；点击前往「06 敌人与环境」套用具体首领`;
+    ? activeBoss.mode === "dummy"
+      ? `已套用：${activeBoss.name}（全属性 0% 抗性、953 防、无场地 Buff；按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）；点击前往「06 敌人与环境」切换`
+      : `已套用首领：${activeBoss.name}（有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%，式舆约 ${eg.shiyuTimedOut ? ">300s 超时" : `${Math.round(eg.shiyuClearSec)}s`}${opsNote}）；点击前往「06 敌人与环境」切换`
+    : `当前为自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）；点击前往「06 敌人与环境」套用标准木桩或具体首领`;
 
   const shareRows = (sim.slotResults || []).map((r: any, i: number) => ({
     color: CHART_COLORS[i],
@@ -6725,13 +6734,14 @@ function renderEndgameBossCardsHtml(): string {
   const activePreset = resolveMatchedEndgamePreset(env);
   const elemZhMap = Object.fromEntries(ALL_ELEMENTS.map((x) => [x.eb, x.zh]));
   const filteredBosses = ENDGAME_BOSS_PRESETS.filter((b) => {
-    if (endgameFilterTab === "ongoing") return b.status === "ongoing";
+    if (endgameFilterTab === "ongoing") return b.status === "benchmark" || b.status === "ongoing";
     if (endgameFilterTab === "da") return b.mode === "da" && b.status === "ongoing";
     if (endgameFilterTab === "shiyu") return b.mode === "shiyu" && b.status === "ongoing";
-    return b.status !== "ongoing";
+    return b.status === "upcoming" || b.status === "archive";
   });
   const hasSquad = appStore.state.slots.some((s) => s?.cid && CHAR_MAP[s.cid]);
   const statusMeta: Record<string, { label: string; cls: string }> = {
+    benchmark: { label: "常驻木桩", cls: "b-info" },
     ongoing: { label: "进行中", cls: "b-ok" },
     upcoming: { label: "下期预告", cls: "b-info" },
     archive: { label: "往期档案", cls: "" }
@@ -6740,6 +6750,7 @@ function renderEndgameBossCardsHtml(): string {
   return filteredBosses
     .map((bp) => {
       const isActive = activePreset?.id === bp.id;
+      const isDummy = bp.mode === "dummy";
       const st = statusMeta[bp.status] || statusMeta.archive;
       let chosenStageId = isActive && bp.allowedStageIds?.includes(env.stageId) ? env.stageId : bp.stageId;
       let buffChipHtml = "";
@@ -6798,7 +6809,13 @@ function renderEndgameBossCardsHtml(): string {
           buffChipHtml = `<span class="eg-buff-chip" title="危局当期 3 选 1 增益，点击套用时自动同步">${isActive ? "当前增益" : "推荐增益"}：${escHtml(shortLbl)}</span>`;
         }
 
-        if (bp.mode === "da") {
+        if (isDummy) {
+          predHtml = `
+            <span class="mono"><strong>DPS ${fmtNum(tSim.teamActualDps)}/s</strong></span>
+            <span class="badge b-info">零弱点基准</span>
+            <span class="muted mono" style="font-size:11px;">(DPR ${fmtWan(tSim.teamDpr)} · ${(tSim.cycleSec || 0).toFixed(1)}s/轮)</span>
+          `;
+        } else if (bp.mode === "da") {
           const opsTip = est.opsCappedReason
             ? ` title="${escHtml(est.opsCappedReason)}"`
             : "";
@@ -6818,8 +6835,24 @@ function renderEndgameBossCardsHtml(): string {
         }
       }
 
+      const mechBanner = bp.roomMods?.mechanicSummary || bp.summaryBanner;
+      const resTagsHtml =
+        bp.weaknesses.length === 0 && bp.resistances.length === 0
+          ? `<span class="eg-elem-tag neutral">全属性 0% 无弱点/无抗性</span>`
+          : `${bp.weaknesses
+              .map(
+                (w) =>
+                  `<span class="eg-elem-tag weak"><i class="elem-dot elem-${w}"></i>弱${elemZhMap[w] || w}</span>`
+              )
+              .join("")}${bp.resistances
+              .map(
+                (r) =>
+                  `<span class="eg-elem-tag res"><i class="elem-dot elem-${r}"></i>抗${elemZhMap[r] || r}</span>`
+              )
+              .join("")}`;
+
       return `
-        <div class="eg-card ${isActive ? "active" : ""} ${bp.isAdversity ? "adversity" : ""}">
+        <div class="eg-card ${isActive ? "active" : ""} ${bp.isAdversity ? "adversity" : ""} ${isDummy ? "dummy" : ""}">
           <div class="row" style="justify-content:space-between;gap:6px;">
             <div class="row" style="gap:4px;">
               <span class="badge ${st.cls}">${st.label}</span>
@@ -6830,31 +6863,24 @@ function renderEndgameBossCardsHtml(): string {
           <div class="eg-title">${escHtml(bp.name)}</div>
           <div class="muted" style="font-size:11px;">${escHtml(bp.cycleTag)} · ${escHtml(bp.subtitle)}</div>
           <div class="eg-specs mono">
-            <span>血量 ${fmtWan(bp.refHp)}</span>
-            <span>防御 ${bp.enemyDef}</span>
+            ${
+              isDummy
+                ? `<span>防御 ${bp.enemyDef}</span><span>失衡易伤 ${Math.round(bp.stunMultBase * 100)}%</span><span>失衡 ${bp.dazeThreshold} / ${bp.stunDurationBase}s</span>`
+                : `<span>血量 ${fmtWan(bp.refHp)}</span><span>防御 ${bp.enemyDef}</span>`
+            }
             ${bp.miasmaFactor < 0.99 ? `<span class="txt-warn">秽盾 ×${bp.miasmaFactor}</span>` : ""}
             ${bp.highAggro ? `<span class="txt-warn">红光高压</span>` : ""}
           </div>
           <div class="eg-res-row">
-            ${bp.weaknesses
-              .map(
-                (w) =>
-                  `<span class="eg-elem-tag weak"><i class="elem-dot elem-${w}"></i>弱${elemZhMap[w] || w}</span>`
-              )
-              .join("")}
-            ${bp.resistances
-              .map(
-                (r) =>
-                  `<span class="eg-elem-tag res"><i class="elem-dot elem-${r}"></i>抗${elemZhMap[r] || r}</span>`
-              )
-              .join("")}
+            ${resTagsHtml}
             ${buffChipHtml}
+            ${isDummy ? `<span class="eg-buff-chip">无场地Buff</span>` : ""}
           </div>
-          ${bp.roomMods?.mechanicSummary ? `<div class="eg-mech-bar">${escHtml(bp.roomMods.mechanicSummary)}</div>` : ""}
+          ${mechBanner ? `<div class="eg-mech-bar">${escHtml(mechBanner)}</div>` : ""}
           <div class="muted eg-note">${escHtml(bp.mechanicsNote)}</div>
           <div class="eg-foot">
             <div class="row" style="gap:5px;flex-wrap:wrap;">${predHtml}</div>
-            <button type="button" class="btn btn-xs ${isActive ? "btn-primary" : "btn-tonal"}" data-apply-endgame="${escHtml(bp.id)}" data-apply-stage="${escHtml(chosenStageId)}">${isActive ? "已套用" : "套用首领"}</button>
+            <button type="button" class="btn btn-xs ${isActive ? "btn-primary" : "btn-tonal"}" data-apply-endgame="${escHtml(bp.id)}" data-apply-stage="${escHtml(chosenStageId)}">${isActive ? "已套用" : isDummy ? "套用木桩" : "套用首领"}</button>
           </div>
         </div>
       `;
@@ -6862,19 +6888,22 @@ function renderEndgameBossCardsHtml(): string {
     .join("");
 }
 
+function applyEndgamePresetWithFeedback(bp: EndgameBossPreset, chosenStage?: string) {
+  const isDummy = bp.mode === "dummy";
+  pushUndoSnapshot(`${isDummy ? "套用木桩环境" : "套用首领环境"} (${bp.name})`);
+  const patch = applyEndgamePresetToEnv(appStore.state.env, bp, chosenStage);
+  const finalSid = patch.stageId || bp.stageId;
+  appStore.state.env.stageBuffs = deepClone(STAGE_BUFFS[finalSid] || STAGE_BUFFS.none);
+  refreshAllUI();
+  showUndoableToast(`✓ ${isDummy ? "已套用木桩环境" : "已套用首领环境"}：${bp.name}`, "ok");
+}
+
 function bindEndgameApplyButtons(container: HTMLElement) {
   container.querySelectorAll<HTMLButtonElement>("[data-apply-endgame]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const bp = ENDGAME_BOSS_PRESETS.find((x) => x.id === btn.dataset.applyEndgame);
       if (!bp) return;
-      const chosenStage = btn.dataset.applyStage || bp.stageId;
-      pushUndoSnapshot(`套用首领环境 (${bp.name})`);
-      const patch = buildEnvPatchForEndgamePreset(bp, chosenStage);
-      Object.assign(appStore.state.env, deepClone(patch));
-      const finalSid = patch.stageId || bp.stageId;
-      appStore.state.env.stageBuffs = deepClone(STAGE_BUFFS[finalSid] || STAGE_BUFFS.none);
-      refreshAllUI();
-      showUndoableToast(`✓ 已套用首领环境：${bp.name}`, "ok");
+      applyEndgamePresetWithFeedback(bp, btn.dataset.applyStage || bp.stageId);
     });
   });
 }
@@ -6901,14 +6930,14 @@ function renderSection06Environment() {
                 : `<span class="badge b-info">当前未套用首领预设（卡片为实时预览，点击「套用首领」同步顶部输出）</span>`
             }
           </div>
-          <div class="muted" style="font-size:11.5px;margin-top:2px;">当期危局含 3 路试炼 + 1 路绝境（自动匹配 3 选 1 增益，绝境按 28%/39% 非线性计分）；式舆第五防线按 50,000 分制分段计时（单间 S≥25,000 / 三间 S+≥100,000），严格按职业/属性与首领机制结算。</div>
+          <div class="muted" style="font-size:11.5px;margin-top:2px;">内置全属性 0% 无弱点标准木桩；当期危局含 3 路试炼 + 1 路绝境（自动匹配 3 选 1 增益，绝境按 28%/39% 非线性计分）；式舆第五防线按 50,000 分制分段计时（单间 S≥25,000 / 三间 S+≥100,000），严格按职业/属性与首领机制结算。</div>
         </div>
         <div class="row" style="gap:8px;flex-wrap:wrap;">
           <div class="dil-slot-switch" role="tablist" aria-label="筛选副本类型">
-            <button type="button" role="tab" aria-selected="${endgameFilterTab === "ongoing" ? "true" : "false"}" class="dil-pill-btn ${endgameFilterTab === "ongoing" ? "active" : ""}" data-eg-tab="ongoing">当期全部 (${ENDGAME_BOSS_PRESETS.filter((b) => b.status === "ongoing").length})</button>
+            <button type="button" role="tab" aria-selected="${endgameFilterTab === "ongoing" ? "true" : "false"}" class="dil-pill-btn ${endgameFilterTab === "ongoing" ? "active" : ""}" data-eg-tab="ongoing">当期/木桩 (${ENDGAME_BOSS_PRESETS.filter((b) => b.status === "benchmark" || b.status === "ongoing").length})</button>
             <button type="button" role="tab" aria-selected="${endgameFilterTab === "da" ? "true" : "false"}" class="dil-pill-btn ${endgameFilterTab === "da" ? "active" : ""}" data-eg-tab="da">当期危局 (${ENDGAME_BOSS_PRESETS.filter((b) => b.mode === "da" && b.status === "ongoing").length})</button>
             <button type="button" role="tab" aria-selected="${endgameFilterTab === "shiyu" ? "true" : "false"}" class="dil-pill-btn ${endgameFilterTab === "shiyu" ? "active" : ""}" data-eg-tab="shiyu">当期式舆 (${ENDGAME_BOSS_PRESETS.filter((b) => b.mode === "shiyu" && b.status === "ongoing").length})</button>
-            <button type="button" role="tab" aria-selected="${endgameFilterTab === "other" ? "true" : "false"}" class="dil-pill-btn ${endgameFilterTab === "other" ? "active" : ""}" data-eg-tab="other">预告/往期 (${ENDGAME_BOSS_PRESETS.filter((b) => b.status !== "ongoing").length})</button>
+            <button type="button" role="tab" aria-selected="${endgameFilterTab === "other" ? "true" : "false"}" class="dil-pill-btn ${endgameFilterTab === "other" ? "active" : ""}" data-eg-tab="other">预告/往期 (${ENDGAME_BOSS_PRESETS.filter((b) => b.status === "upcoming" || b.status === "archive").length})</button>
           </div>
           <label class="row" style="gap:4px;font-size:11.5px;">
             <span>危局操作分:</span>
@@ -6928,6 +6957,7 @@ function renderSection06Environment() {
         <button type="button" class="btn" id="envCustomStageBtn">工坊编辑/新建天气词条</button>
       </div>
       <div class="row" style="gap:6px;">
+        <button type="button" class="btn btn-xs" id="envResetDummyBtn" title="一键恢复全属性0%无弱点、953防、无场地Buff的标准木桩">重置标准木桩</button>
         <button type="button" class="btn btn-xs" id="envWeakCarryBtn">设1号位弱点(-20%抗)</button>
         <button type="button" class="btn btn-xs" id="envNeutralAllBtn">全属性0%无抗</button>
         <button type="button" class="btn btn-xs" id="envResistCarryBtn">设1号位逆抗(+20%抗)</button>
@@ -7050,6 +7080,11 @@ function renderSection06Environment() {
   });
   document.getElementById("envCustomStageBtn")?.addEventListener("click", () => openCustomWorkshop("presets", appStore.state.env.stageId));
 
+  document.getElementById("envResetDummyBtn")?.addEventListener("click", () => {
+    const dummy = ENDGAME_BOSS_PRESETS.find((x) => x.id === STANDARD_DUMMY_ID);
+    if (!dummy) return;
+    applyEndgamePresetWithFeedback(dummy);
+  });
   document.getElementById("envWeakCarryBtn")?.addEventListener("click", () => {
     const eb = CHAR_MAP[appStore.state.slots[0]?.cid]?.eb;
     if (!eb) return;
@@ -7144,7 +7179,12 @@ function renderSection06Environment() {
     100,
     100,
     "秽盾减伤系数%",
-    (v) => { appStore.state.env.miasmaFactor = v / 100.0; },
+    (v) => {
+      appStore.state.env.miasmaFactor = v / 100.0;
+      delete appStore.state.env.miasmaDefBonus;
+      delete appStore.state.env.miasmaDmgRed;
+      delete appStore.state.env.miasmaUptime;
+    },
     false
   );
   bindClampedEnvInput(

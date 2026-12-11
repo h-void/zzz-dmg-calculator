@@ -9,7 +9,7 @@ import {
   WEP_LIST,
   deepClone
 } from "../data/store";
-import { ENDGAME_BOSS_PRESETS, resolveMatchedEndgamePreset } from "../engine/endgameBenchmarks";
+import { ENDGAME_BOSS_PRESETS, STANDARD_DUMMY_ID, resolveMatchedEndgamePreset } from "../engine/endgameBenchmarks";
 import { getDefaultBangbooStar, resolveScaledBangboo } from "../engine/simulator";
 import { analyzeTimeline, generateSmartTimeline, makeDefaultSwapConfig } from "../engine/swapTimeline";
 import type { AgentDef, PresetTeamDef, SlotConfig } from "../types";
@@ -242,7 +242,7 @@ export function makeInitialState(): WorkbenchAppState {
       potAwakening: true,
       er2pcCountsInit: true,
       daOpsScore: 5000,
-      activeEndgameId: "",
+      activeEndgameId: STANDARD_DUMMY_ID,
       bossRoomMods: null
     }
   };
