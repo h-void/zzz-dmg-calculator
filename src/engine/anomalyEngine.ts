@@ -23,6 +23,7 @@ import {
   calcBuildupResMult,
   calcMiasmaAwareDefMult,
   calcResMult,
+  resolveCoreBuffScale,
   resolveMiasmaParams
 } from "./formulas";
 import {
@@ -541,6 +542,8 @@ export interface SlotAnomalyTelemetry {
 export interface BarSnapshotInfo extends VirtualAgentSnapshot {
   bar: AnomalyBarCode;
   parentElem: AnomalyParentElem;
+  blendedAnomDmgZone: number;
+  blendedDisorderBasePower: number;
   blendedDefM: number;
   blendedResM: number;
   blendedAnomLvMult: number;
@@ -671,11 +674,25 @@ export interface LumifluxLuminizeContext {
   teammateBuildupTotal: number;
 }
 
+export interface DisorderUnderlayContext {
+  active: boolean;
+  /** Fraction of Disorder resolved on own bar (1.0 mono-element, 0.50 Yanagi/Nangong/Kafka w/ partner, 0.0 cross-bar) */
+  selfShare: number;
+  /** Weighted Virtual Agent Disorder base power of replaced teammate bars (ATK*(AP/100)*Lv*(1+UnivDMG%)*DefM*UnderlayResM) */
+  mateWeightedPower: number;
+  /** Same power paired bar-by-bar with authentic MV scale (uMv / REF_DISORDER_MV) */
+  mateWeightedMvScaledPower: number;
+  mateWeightedResM: number;
+  mateWeightedDefM: number;
+  primaryUnderlayBar: AnomalyBarCode | null;
+  rawAnalyticalMvScale?: number;
+}
+
 export interface AbloomUnderlayContext {
   /** Fraction of Ablooms triggered off own bar (scales AP^2 for Vivian) vs teammate bar (1 - selfShare) */
   selfShare: number;
   selfBarFactor: number;
-  /** Weighted Virtual Agent Anomaly power of teammate underlays (ATK * AP/100 * LvMult * (1+DMG%) * defM * resM) */
+  /** Weighted Virtual Agent Anomaly power of teammate underlays (ATK * AP/100 * LvMult * (1+DMG%) * (1+AnomZone) * defM * resM) */
   mateWeightedPower: number;
   mateWeightedBarFactor: number;
   matePrimaryBar: AnomalyBarCode | null;
@@ -684,6 +701,12 @@ export interface AbloomUnderlayContext {
   mateJaneCritMult: number;
   /** Live Jane M2 DEF Ignore (0.15) inherited on Physical/HonedEdge underlay */
   mateJaneDefIgn: number;
+  /** Underlay Virtual Agent DEF parameters for accurate teammate-side Abloom DEF Ignore scaling */
+  mateWeightedDefShred: number;
+  mateWeightedPenRatio: number;
+  mateWeightedPenFlat: number;
+  mateWeightedLv: number;
+  mateWeightedDefM: number;
   /** Effective bar factor normalized around 0.889 baseline */
   barFactorNorm: number;
 }
@@ -722,6 +745,7 @@ export interface TeamAnomalyContext {
     underlayDisorderMv: number;
     underlayEffRemSec: number;
     disorderScaleMult: number;
+    disorderUnderlay: DisorderUnderlayContext;
     abloomUnderlayBar: AnomalyBarCode;
     abloomUnderlayZh: string;
     abloomSourceName: string;
@@ -734,9 +758,7 @@ export interface TeamAnomalyContext {
 }
 
 function resolveMemberCoreScale(m: any): number {
-  const lv = Number(m?.cfg?.coreLv ?? m?.coreLv ?? 6);
-  const clamped = Math.max(0, Math.min(6, Math.round(lv)));
-  return 0.45 + (clamped / 6.0) * 0.55;
+  return resolveCoreBuffScale(m?.cfg?.coreLv ?? m?.coreLv ?? 6);
 }
 
 /**
@@ -835,6 +857,7 @@ export function computeTeamAnomalyContext(
     estAtk: number;
     estAp: number;
     estDmgBonus: number;
+    estAnomDmgZone: number;
     estPenRatio: number;
     estPenFlat: number;
     estDefShred: number;
@@ -870,7 +893,7 @@ export function computeTeamAnomalyContext(
         : potOnGlobal;
 
     // Lumiflux (Remielle 1581) does NOT accumulate a standard Elemental Anomaly bar!
-    const isRefringeAgent = bar === "Lumiflux" || ANOMALY_BAR_SPECS[bar]?.isRefringePool;
+    const isRefringeAgent = bar === "Lumiflux" || Boolean(ANOMALY_BAR_SPECS[bar]?.isRefringePool);
 
     // Base rotation buildup output by role & kit
     const roleBase = isRefringeAgent
@@ -895,8 +918,8 @@ export function computeTeamAnomalyContext(
     let am = cs ? cs.combatAm : (st.init_am || ch.am || 100) + (st.eff?.c_am_flat || 0);
     if (!cs) {
       const initEr = Number(st.init_er || ch.er || 1.2);
-      if (cid === "1651" && initEr > 1.2) {
-        am += Math.min(140, (initEr - 1.2) * 100) * cScale; // Kafka ER -> AM (+140 max!)
+      if (cid === "1651" && m.aa?.active && initEr > 1.2) {
+        am += Math.min(140, Math.floor((initEr - 1.2 + 1e-9) / 0.12) * 10); // Kafka AA: +10 AM per 0.12 ER above 1.2 (cap +140)
       } else if (cid === "1561" && initEr > 1.2) {
         am += Math.min(84, (initEr - 1.2) * 50) * cScale;   // Velina ER -> AM (+84 max!)
       }
@@ -945,7 +968,7 @@ export function computeTeamAnomalyContext(
     // Ukinami Yuzuha (1411) Sweet Scare buildup explicitly does NOT dilute teammate Anomaly snapshots
     const nonDiluting = cid === "1411" || isRefringeAgent;
 
-    // Full Virtual Agent stats: ATK, AP, Universal DMG%, PEN Ratio, Flat PEN, Level (#5 H1, #8 C6)
+    // Full Virtual Agent stats: ATK, AP, Universal DMG%, Anomaly DMG%, PEN Ratio, Flat PEN, Level (#5 H1, #8 C6)
     const agentLv = Math.max(1, Math.min(60, Math.round(Number(cs?.agentLv ?? m.cfg?.agentLv ?? 60))));
     const anomLvMult = calcAnomLevelMult(agentLv);
 
@@ -988,6 +1011,15 @@ export function computeTeamAnomalyContext(
             (st.eff?.dmg_all || 0)
         );
 
+    const estAnomDmgZone = cs
+      ? Math.max(0, cs.anomDmgZone || 0)
+      : Math.max(
+          0,
+          (st.f4?.dmg_anom || 0) +
+            (ch.prof?.self_anom || 0) * cScale +
+            (st.eff?.dmg_anom || 0)
+        );
+
     const estPenRatio = cs ? Math.min(1.0, Math.max(0, cs.penRatio)) : Math.min(1.0, Math.max(0, Number(st.init_pen || 0)));
     const estPenFlat = cs ? Math.max(0, cs.penFlat) : Math.max(0, Number(st.s_pen_flat || 0));
     const estDefShred = cs ? Math.max(0, cs.defShred) : 0;
@@ -1013,10 +1045,10 @@ export function computeTeamAnomalyContext(
     });
     const estResM = calcResMult(elemRes, estResIgn);
 
-    // Full Virtual Agent power (WITHOUT live enemy CRIT debuffs like Jane Gnawed or Phoenix Seared!)
+    // Full Virtual Agent Anomaly power (includes underlay anomDmgZone; WITHOUT live enemy CRIT debuffs!)
     const baseAnomPower = Math.max(
       100,
-      estAtk * (estAp / 100.0) * anomLvMult * (1.0 + estDmgBonus) * estDefM
+      estAtk * (estAp / 100.0) * anomLvMult * (1.0 + estDmgBonus) * (1.0 + estAnomDmgZone) * estDefM
     );
 
     memberBuildup.push({
@@ -1030,6 +1062,7 @@ export function computeTeamAnomalyContext(
       estAtk,
       estAp,
       estDmgBonus,
+      estAnomDmgZone,
       estPenRatio,
       estPenFlat,
       estDefShred,
@@ -1209,6 +1242,7 @@ export function computeTeamAnomalyContext(
       atkSum: number;
       apSum: number;
       dmgSum: number;
+      anomDmgZoneSum: number;
       penRatioSum: number;
       penFlatSum: number;
       defShredSum: number;
@@ -1242,6 +1276,7 @@ export function computeTeamAnomalyContext(
         atkSum: 0,
         apSum: 0,
         dmgSum: 0,
+        anomDmgZoneSum: 0,
         penRatioSum: 0,
         penFlatSum: 0,
         defShredSum: 0,
@@ -1261,6 +1296,7 @@ export function computeTeamAnomalyContext(
     acc.atkSum += share * item.estAtk;
     acc.apSum += share * item.estAp;
     acc.dmgSum += share * item.estDmgBonus;
+    acc.anomDmgZoneSum += share * item.estAnomDmgZone;
     acc.penRatioSum += share * item.estPenRatio;
     acc.penFlatSum += share * item.estPenFlat;
     acc.defShredSum += share * item.estDefShred;
@@ -1295,10 +1331,15 @@ export function computeTeamAnomalyContext(
       miasma
     });
     const blendedResM = Math.max(0.0, acc.resMultSum);
-    // Exact Virtual Agent Anomaly damage power (ATK * (AP/100) * AnomLvMult * (1 + DMG%) * DefM)
-    const blendedBasePower = Math.max(
+    // Virtual Agent Disorder base power (excludes anomDmgZone — ZZZ Disorder uses universal DMG% + disorderDmgZone only!)
+    const blendedDisorderBasePower = Math.max(
       100,
       acc.atkSum * (acc.apSum / 100.0) * blendedAnomLvMult * (1.0 + acc.dmgSum) * blendedDefM
+    );
+    // Exact Virtual Agent Anomaly/Abloom damage power (includes underlay anomDmgZone!)
+    const blendedBasePower = Math.max(
+      100,
+      blendedDisorderBasePower * (1.0 + acc.anomDmgZoneSum)
     );
     const isPhysBar = bar === "Physical" || bar === "HonedEdge";
     const hasJaneOnBar = isPhysBar && squadJaneCrit.active;
@@ -1310,6 +1351,7 @@ export function computeTeamAnomalyContext(
       blendedAtk: acc.atkSum,
       blendedAp: acc.apSum,
       blendedDmgBonus: acc.dmgSum,
+      blendedAnomDmgZone: acc.anomDmgZoneSum,
       blendedPenRatio: acc.penRatioSum,
       blendedPenFlat: acc.penFlatSum,
       blendedLv,
@@ -1325,6 +1367,7 @@ export function computeTeamAnomalyContext(
       buildupResMult: acc.buildupResSum || calcBuildupResMult(elemRes, calcSquadBuildupResShredForElem(parentElem, 0)),
       avgTaxMult: barAvgTax[bar] || 1.0,
       blendedBasePower,
+      blendedDisorderBasePower,
       blendedFullPower: blendedBasePower, // JaneCrit is live enemy debuff, NOT baked into Virtual Agent!
       blendedJaneCrit: hasJaneOnBar ? squadJaneCrit.expectedMult : 1.0,
       hasJaneCrit: hasJaneOnBar,
@@ -1536,6 +1579,16 @@ export function computeTeamAnomalyContext(
     let primaryUnderlayBar: AnomalyBarCode | null = null;
     let bestOtherVal = 0;
 
+    let disorderUnderlay: DisorderUnderlayContext = {
+      active: false,
+      selfShare: 1.0,
+      mateWeightedPower: 0,
+      mateWeightedMvScaledPower: 0,
+      mateWeightedResM: item.estResM,
+      mateWeightedDefM: item.estDefM,
+      primaryUnderlayBar: null
+    };
+
     if (bar === "Lumiflux") {
       reactionKind = luminizeContext.active ? "refringe" : "none";
       primaryUnderlayBar = luminizeContext.storedUnderlayBar;
@@ -1563,6 +1616,12 @@ export function computeTeamAnomalyContext(
       let disorderWeightSum = 0;
       let disorderMvSum = 0;
       let disorderRemSum = 0;
+      let disorderSnapWeight = 0;
+      let disorderMatePowerSum = 0;
+      let disorderMateMvScaledPowerSum = 0;
+      let disorderMateResMSum = 0;
+      let disorderMateDefMSum = 0;
+      let disorderMateRawMvScaleSum = 0;
       let bestDisVal = 0;
       let bestDisBar: AnomalyBarCode | null = null;
 
@@ -1578,9 +1637,20 @@ export function computeTeamAnomalyContext(
           const uRem = Math.min(uMaxDur, Math.max(0, (uBar === "Frost" ? Math.max(baseRemSec, 14.0) : baseRemSec) + uExt));
           const extraMv = yanagiDisorderMvBonus + calcAlicePhysicalDisorderMvBonus(activeMembers, uBar, uRem);
           const uMv = calcAuthenticDisorderMv(uBar, uRem, uExt, extraMv);
+          const uMvScale = Math.max(0.35, Math.min(2.00, uMv / REF_DISORDER_MV));
           disorderWeightSum += uVal;
           disorderMvSum += uVal * uMv;
           disorderRemSum += uVal * uRem;
+          const uSnap = barSnapshots[uBar];
+          if (uSnap) {
+            const uPow = uSnap.blendedDisorderBasePower * Math.max(0.0, uSnap.blendedResM);
+            disorderSnapWeight += uVal;
+            disorderMatePowerSum += uVal * uPow;
+            disorderMateMvScaledPowerSum += uVal * uPow * uMvScale;
+            disorderMateResMSum += uVal * Math.max(0.0, uSnap.blendedResM);
+            disorderMateDefMSum += uVal * uSnap.blendedDefM;
+            disorderMateRawMvScaleSum += uVal * uMvScale;
+          }
           if (uVal > bestDisVal) {
             bestDisVal = uVal;
             bestDisBar = uBar;
@@ -1594,6 +1664,19 @@ export function computeTeamAnomalyContext(
         weightedUnderlayMv = disorderMvSum;
         weightedRemSec = disorderRemSum;
         primaryUnderlayBar = bestDisBar;
+        if (disorderSnapWeight > 0) {
+          const isSelfPol = cid === "1221" || cid === "1511" || cid === "1651";
+          disorderUnderlay = {
+            active: true,
+            selfShare: isSelfPol ? 0.50 : 0.0,
+            mateWeightedPower: disorderMatePowerSum / disorderSnapWeight,
+            mateWeightedMvScaledPower: disorderMateMvScaledPowerSum / disorderSnapWeight,
+            mateWeightedResM: disorderMateResMSum / disorderSnapWeight,
+            mateWeightedDefM: disorderMateDefMSum / disorderSnapWeight,
+            primaryUnderlayBar: bestDisBar,
+            rawAnalyticalMvScale: disorderMateRawMvScaleSum / disorderSnapWeight
+          };
+        }
       } else if (windTotal >= 0.25) {
         // Partnered with Wind (or Velina intercepting into Vortex) -> Vortex reaction
         reactionKind = "vortex";
@@ -1621,7 +1704,13 @@ export function computeTeamAnomalyContext(
         : 0;
     let underlayEffRemSec = otherWeightSum > 0 ? weightedRemSec / otherWeightSum : ownFallbackRem;
 
-    const hasTimelineDisorders = Boolean(qaSwap?.timelineDisorderAvgMv && qaSwap.timelineDisorderCount > 0 && otherWeightSum > 0);
+    // Only override with timelineDisorderAvgMv when timeline recorded genuine regular (non-Polarity) Disorders,
+    // preventing pure-Polarity timelines from double-adding Yanagi's +250% base MV onto already-scaled Polarity MVs!
+    const tlRegularDisCount = Math.max(
+      0,
+      (Number(qaSwap?.timelineDisorderCount) || 0) - (Number(qaSwap?.timelinePolarityDisorderCount) || 0)
+    );
+    const hasTimelineDisorders = Boolean(qaSwap?.timelineDisorderAvgMv && tlRegularDisCount > 0 && otherWeightSum > 0);
     if (hasTimelineDisorders && reactionKind === "disorder") {
       underlayDisorderMv = qaSwap.timelineDisorderAvgMv + yanagiDisorderMvBonus;
       underlayEffRemSec = qaSwap.timelineDisorderAvgRemSec ?? underlayEffRemSec;
@@ -1629,7 +1718,7 @@ export function computeTeamAnomalyContext(
 
     // Polarity Disorder agents (Yanagi 1221, Nangong Yu 1511, Kafka 1651):
     // - Do NOT include Alice (1401): Alice's Polarized Assault detonates teammates' anomalies at 100%, NOT self-Physical! (#8 C6)
-    // - Do NOT overwrite exact timeline Disorder MV when timeline already simulated Polarity events! (#8 C6)
+    // - Do NOT overwrite exact timeline Disorder MV when timeline already simulated regular Disorders! (#8 C6)
     const isSelfBarPolAgent = cid === "1221" || cid === "1511" || cid === "1651";
     let effectiveDisMv = underlayDisorderMv;
     if (isSelfBarPolAgent && !hasTimelineDisorders && reactionKind !== "vortex") {
@@ -1637,13 +1726,20 @@ export function computeTeamAnomalyContext(
       effectiveDisMv = otherWeightSum > 0 ? 0.50 * ownPolMv + 0.50 * underlayDisorderMv : ownPolMv;
     }
 
+    // Authentic linear Disorder MV scaling (eliminates artificial low-MV 0.40+0.60*r floor that inflated Physical/Ice +51%!)
     const rawDisRatio = effectiveDisMv / REF_DISORDER_MV;
     const disorderScaleMult =
-      effectiveDisMv <= 0
-        ? 0
-        : rawDisRatio >= 1.0
-        ? Math.min(1.65, 1.0 + (rawDisRatio - 1.0) * 0.80)
-        : Math.max(0.62, 0.40 + 0.60 * rawDisRatio);
+      effectiveDisMv <= 0 ? 0 : Math.max(0.35, Math.min(2.00, rawDisRatio));
+
+    if (
+      hasTimelineDisorders &&
+      disorderUnderlay.active &&
+      disorderUnderlay.rawAnalyticalMvScale &&
+      disorderUnderlay.rawAnalyticalMvScale > 1e-6
+    ) {
+      const tlRatio = Math.max(0.35, Math.min(2.00, underlayDisorderMv / REF_DISORDER_MV));
+      disorderUnderlay.mateWeightedMvScaledPower *= tlRatio / disorderUnderlay.rawAnalyticalMvScale;
+    }
 
     // 7c. Wind Vortex Underlay Virtual Agent Coupling (#34)
     // Vortex finalizes the NON-WIND Anomaly into AoE Anomaly DMG of that non-Wind element,
@@ -1799,6 +1895,11 @@ export function computeTeamAnomalyContext(
     let mateFactorSum = 0;
     let mateJaneCritSum = 0;
     let mateJaneDefIgnSum = 0;
+    let mateDefShredSum = 0;
+    let matePenRatioSum = 0;
+    let matePenFlatSum = 0;
+    let mateLvSum = 0;
+    let mateDefMSum = 0;
     let bestMateW = -1;
     let matePrimaryBar: AnomalyBarCode | null = null;
     let matePrimarySourceName = "";
@@ -1831,11 +1932,16 @@ export function computeTeamAnomalyContext(
         selfWeight += w;
       } else {
         mateWeight += w;
-        const mateBarPower = bs.blendedBasePower * Math.max(0.2, bs.blendedResM);
+        const mateBarPower = bs.blendedBasePower * Math.max(0.0, bs.blendedResM);
         matePowerSum += w * mateBarPower;
         mateFactorSum += w * barFactor;
         mateJaneCritSum += w * janeInheritMult;
         mateJaneDefIgnSum += w * janeInheritDefIgn;
+        mateDefShredSum += w * bs.blendedDefShred;
+        matePenRatioSum += w * bs.blendedPenRatio;
+        matePenFlatSum += w * bs.blendedPenFlat;
+        mateLvSum += w * bs.blendedLv;
+        mateDefMSum += w * bs.blendedDefM;
         if (w > bestMateW) {
           bestMateW = w;
           matePrimaryBar = bs.bar;
@@ -1845,7 +1951,7 @@ export function computeTeamAnomalyContext(
 
       // Authentic full underlay power ratio (no artificial 0.72+0.28 damping!)
       const ownRefPower = Math.max(100, baseAnomPower * Math.max(0.2, item.estResM));
-      const snapRatio = bs.bar === bar ? 1.0 : (bs.blendedBasePower * Math.max(0.2, bs.blendedResM)) / ownRefPower;
+      const snapRatio = bs.bar === bar ? 1.0 : (bs.blendedBasePower * Math.max(0.0, bs.blendedResM)) / ownRefPower;
       const clampedSnapRatio = Math.max(0.25, Math.min(2.50, snapRatio));
       const barScore = (barFactor / 0.889) * clampedSnapRatio * (cid === "1261" ? 1.0 : janeInheritMult);
 
@@ -1864,6 +1970,11 @@ export function computeTeamAnomalyContext(
     const mateWeightedBarFactor = mateWeight > 0 ? mateFactorSum / mateWeight : selfBarFactor;
     const mateJaneCritMult = mateWeight > 0 ? mateJaneCritSum / mateWeight : 1.0;
     const mateJaneDefIgn = mateWeight > 0 ? mateJaneDefIgnSum / mateWeight : 0;
+    const mateWeightedDefShred = mateWeight > 0 ? mateDefShredSum / mateWeight : item.estDefShred;
+    const mateWeightedPenRatio = mateWeight > 0 ? matePenRatioSum / mateWeight : item.estPenRatio;
+    const mateWeightedPenFlat = mateWeight > 0 ? matePenFlatSum / mateWeight : item.estPenFlat;
+    const mateWeightedLv = mateWeight > 0 ? Math.max(1, Math.min(60, Math.round(mateLvSum / mateWeight))) : item.agentLv;
+    const mateWeightedDefM = mateWeight > 0 ? Math.max(0.05, mateDefMSum / mateWeight) : item.estDefM;
     const barFactorNorm =
       (selfShare * selfBarFactor + (1.0 - selfShare) * mateWeightedBarFactor) / 0.889;
 
@@ -1883,6 +1994,7 @@ export function computeTeamAnomalyContext(
       underlayDisorderMv: effectiveDisMv,
       underlayEffRemSec,
       disorderScaleMult: disorderScaleMult * (reactionKind === "disorder" ? icdClampMult : 1.0),
+      disorderUnderlay,
       abloomUnderlayBar,
       abloomUnderlayZh: ANOMALY_BAR_SPECS[abloomUnderlayBar]?.zhName || ANOMALY_BAR_SPECS[bar].zhName,
       abloomSourceName,
@@ -1897,6 +2009,11 @@ export function computeTeamAnomalyContext(
         matePrimarySourceName,
         mateJaneCritMult,
         mateJaneDefIgn,
+        mateWeightedDefShred,
+        mateWeightedPenRatio,
+        mateWeightedPenFlat,
+        mateWeightedLv,
+        mateWeightedDefM,
         barFactorNorm
       },
       vortexUnderlay

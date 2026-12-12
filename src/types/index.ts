@@ -40,6 +40,8 @@ export interface DiscPiece {
   subs: Record<string, number>; // S-rank equivalent substat roll counts
   rawSubs?: Array<{ key: DiscSubKey; rolls: number; displayVal: string }>;
   equippedBy?: string; // Agent ID if known
+  locked?: boolean;    // Warehouse user lock flag
+  trash?: boolean;     // Warehouse user fodder/trash mark
 }
 
 export interface AgentDef {
@@ -750,6 +752,47 @@ export type WorkerRequest =
         discSets: Record<string, DiscSetDef>;
         bangboos: Record<string, BangbooDef>;
         stageBuffs: Record<string, StageBuffDef>;
+      };
+    }
+  | {
+      id: number;
+      type: "SOLVE_ENDGAME_ROSTER";
+      payload: {
+        bossIds: string[];
+        baseEnv: EnvConfig;
+        ownedCharIds?: string[] | null;
+        syncedSlotsByCid?: Record<string, Partial<SlotConfig>>;
+        roomConstraints?: Record<string, {
+          lockedCids?: string[];
+          bannedCids?: string[];
+          overrideStageId?: string;
+          targetScore?: number;
+        }>;
+        availableBangbooIds?: string[] | null;
+        bangbooStarMap?: Record<string, number>;
+        objective?: "max_total" | "max_min" | "threshold_clear";
+        options?: {
+          requireAllAA?: boolean;
+          useF2PWeps?: boolean;
+          maxGoldPerTeam?: number;
+          maxTotalGold?: number;
+          topKPerRoom?: number;
+          topSolutions?: number;
+          enforceUniqueBangboo?: boolean;
+          enforceSingleAnniv31?: boolean;
+        };
+      };
+    }
+  | {
+      id: number;
+      type: "EVAL_DISC_WAREHOUSE";
+      payload: {
+        discPool: DiscPiece[];
+        slots: Array<SlotConfig | null>;
+        targetSlotIdx: number;
+        env: EnvConfig;
+        weightMode?: "weighted" | "uniform";
+        excludeCurrentlyEquippedByTarget?: boolean;
       };
     };
 

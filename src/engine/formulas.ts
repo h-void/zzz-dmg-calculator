@@ -7,11 +7,21 @@
 //   endgameBenchmarks.ts, scripts/calc-dilution.mjs
 // ============================================================================
 
-import { calcDefLevelFactor } from "./constants";
+import { CORE_BUFF_SCALE, calcDefLevelFactor } from "./constants";
 import type { AgentDef, DiscSetDef, MiasmaParams, SlotConfig } from "../types";
 
 export const DEFAULT_MIASMA_DEF_BONUS = 0.80; // Official ZZZ Miasma Shield: +80% enemy DEF
 export const DEFAULT_MIASMA_DMG_RED = 0.25;   // Official ZZZ Miasma Shield: -25% DMG Taken (Thracian: 0.60)
+
+/**
+ * Single authoritative Core Passive buff scaling lookup (Core Lv.0..6 -> 0.52..1.00),
+ * eliminating cross-module drift from hardcoded linear `0.45 + lv/6 * 0.55` approximations.
+ */
+export function resolveCoreBuffScale(coreLv: number | undefined | null): number {
+  const raw = coreLv === undefined || coreLv === null ? 6 : Number(coreLv);
+  const clamped = Math.max(0, Math.min(6, Math.round(Number.isFinite(raw) ? raw : 6)));
+  return CORE_BUFF_SCALE[clamped] ?? 1.0;
+}
 
 /**
  * Resolves authentic Miasma Shield parameters (uptime, additive +DEF%, DMG Taken reduction)
@@ -81,6 +91,27 @@ export function calcMiasmaDmgTakenMult(miasma: MiasmaParams | number): number {
   return Math.max(0.15, 1.0 - u * r);
 }
 
+/**
+ * Exact phase-coupled Miasma Shield joint DEF × DMG-Taken multiplier:
+ *   E[D · T] = u · defMultMiasma · (1 - r) + (1 - u) · defMultNormal
+ * Eliminates the Cov(D, T) > 0 splitting underestimation of E[D] · E[T] (-2.5% to -7.1% under partial uptime).
+ * For Rupture (`defMultNormal = defMultMiasma = 1.0`), reduces exactly to `1 - u · r`.
+ */
+export function calcMiasmaJointDefDmgMult(
+  defMultNormal: number,
+  defMultMiasma: number,
+  miasmaUptime: number,
+  miasmaDmgRed: number
+): number {
+  const dNorm = Math.max(0, Number(defMultNormal) || 0);
+  const dMias = Math.max(0, Number(defMultMiasma) || 0);
+  const u = Math.max(0, Math.min(1.0, Number(miasmaUptime) || 0));
+  const r = Math.max(0, Math.min(0.85, Number(miasmaDmgRed) || 0));
+  if (u <= 1e-6) return dNorm;
+  if (u >= 0.9999) return dMias * (1.0 - r);
+  return u * dMias * (1.0 - r) + (1.0 - u) * dNorm;
+}
+
 export interface DefMultParams {
   enemyDef: number;
   defShred?: number;
@@ -114,8 +145,11 @@ export function calcDefMult(params: DefMultParams): number {
 }
 
 /**
- * Phase-weighted DEF multiplier across Miasma-up (`+defBonus`) and Miasma-down (`0`) phases.
- * Rupture (`ignoreDef = true`) always returns `1.0`.
+ * Exact DMG-taken-weighted effective DEF multiplier across Miasma-up (`+defBonus`, `1 - dmgRed`)
+ * and Miasma-down (`0`, `1.0`) phases:
+ *   defEff = calcMiasmaJointDefDmgMult(mDown, mUp, u, r) / calcMiasmaDmgTakenMult(miasma)
+ * Guarantees `calcMiasmaAwareDefMult(...) * calcMiasmaDmgTakenMult(miasma) === E[D · T]` identically
+ * across all non-Rupture channels while Rupture (`ignoreDef = true`) stays `1.0` (`1.0 * (1 - u·r)`).
  */
 export function calcMiasmaAwareDefMult(params: DefMultParams & { miasma?: MiasmaParams | null }): number {
   if (params.ignoreDef) return 1.0;
@@ -127,7 +161,11 @@ export function calcMiasmaAwareDefMult(params: DefMultParams & { miasma?: Miasma
   const mUp = calcDefMult({ ...params, defBonusPct: (params.defBonusPct || 0) + m.defBonus });
   if (u >= 0.9999) return mUp;
   const mDown = calcDefMult(params);
-  return u * mUp + (1.0 - u) * mDown;
+  const r = Math.max(0, Math.min(0.85, m.dmgRed || 0));
+  if (r <= 1e-6) return u * mUp + (1.0 - u) * mDown;
+  const dmgTaken = calcMiasmaDmgTakenMult(m);
+  const joint = calcMiasmaJointDefDmgMult(mDown, mUp, u, r);
+  return dmgTaken > 1e-6 ? joint / dmgTaken : u * mUp + (1.0 - u) * mDown;
 }
 
 /**

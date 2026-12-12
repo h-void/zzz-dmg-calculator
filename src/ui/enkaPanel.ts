@@ -178,9 +178,74 @@ export function renderEnkaPanel(): void {
       ? "b-warn"
       : "b-info";
 
+  const subTab = appStore.state.enkaSubTab || "showcase";
+  const subTabsBarHtml = `
+    <div class="ws-tabs enka-subtabs" role="tablist" aria-label="展柜与驱动盘功能视图" style="margin-bottom:12px;">
+      <button type="button" role="tab" aria-selected="${subTab === "showcase"}" class="tab-btn ${subTab === "showcase" ? "active" : ""}" data-enka-subtab="showcase">角色展柜同步 (${vaultAgents.length}人)</button>
+      <button type="button" role="tab" aria-selected="${subTab === "warehouse"}" class="tab-btn ${subTab === "warehouse" ? "active" : ""}" data-enka-subtab="warehouse">驱动盘仓管 &amp; 胚子评估 (${poolCount}盘)</button>
+      <button type="button" role="tab" aria-selected="${subTab === "farming"}" class="tab-btn ${subTab === "farming" ? "active" : ""}" data-enka-subtab="farming">刷本 &amp; 调律 ROI</button>
+    </div>
+  `;
+
+  if (subTab === "warehouse" || subTab === "farming") {
+    runWithPreservedScroll(
+      () => {
+        body.innerHTML = `
+          ${subTabsBarHtml}
+          <div id="enkaSubViewHost">
+            <div class="lb-loading-box">
+              <div class="lb-spinner" aria-hidden="true"></div>
+              <div class="lb-loading-title">正在按需加载驱动盘精算模块…</div>
+            </div>
+          </div>
+        `;
+        body.querySelectorAll<HTMLButtonElement>("[data-enka-subtab]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            appStore.state.enkaSubTab = (btn.dataset.enkaSubtab as "showcase" | "warehouse" | "farming") || "showcase";
+            renderEnkaPanel();
+          });
+        });
+        localizeDOM(body, appStore.state.lang || "zh");
+      },
+      { lockEls: [body] }
+    );
+    void import("./discWarehousePanel")
+      .then(({ renderDiscWarehouseSubView }) => {
+        const host = document.getElementById("enkaSubViewHost");
+        if (host && appStore.state.enkaSubTab === subTab) {
+          renderDiscWarehouseSubView(host, subTab);
+        }
+      })
+      .catch((err: unknown) => {
+        console.error("[Enka] Failed to load discWarehousePanel:", err);
+        const host = document.getElementById("enkaSubViewHost");
+        if (!host || appStore.state.enkaSubTab !== subTab) return;
+        const detail = err instanceof Error ? err.message : String(err || "Unknown error");
+        host.innerHTML = `
+          <div class="lb-empty-box" role="alert">
+            <div class="lb-empty-title">驱动盘精算模块加载失败</div>
+            <div class="lb-loading-sub">可能因网络波动、静态资源被拦截或页面缓存过期所致（${escHtml(detail)}）</div>
+            <div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap;justify-content:center;">
+              <button type="button" class="btn btn-primary btn-sm" id="retryWarehouseChunkBtn">重新加载模块</button>
+              <button type="button" class="btn btn-sm" id="reloadWarehousePageBtn">刷新页面</button>
+            </div>
+          </div>
+        `;
+        host.querySelector("#retryWarehouseChunkBtn")?.addEventListener("click", () => {
+          renderEnkaPanel();
+        });
+        host.querySelector("#reloadWarehousePageBtn")?.addEventListener("click", () => {
+          window.location.reload();
+        });
+        localizeDOM(host, appStore.state.lang || "zh");
+      });
+    return;
+  }
+
   runWithPreservedScroll(
     () => {
       body.innerHTML = `
+    ${subTabsBarHtml}
     <div class="enka-toolbar">
       <label class="ws-field enka-uid-field">
         <span>绝区零 UID (国服/B服/国际服通用)</span>
@@ -476,6 +541,13 @@ function handleImportedJsonString(rawText: string): void {
 }
 
 function bindEnkaPanelEvents(root: HTMLElement): void {
+  root.querySelectorAll<HTMLButtonElement>("[data-enka-subtab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appStore.state.enkaSubTab = (btn.dataset.enkaSubtab as "showcase" | "warehouse" | "farming") || "showcase";
+      renderEnkaPanel();
+    });
+  });
+
   const uidInp = document.getElementById("enkaUidInput") as HTMLInputElement | null;
   uidInp?.addEventListener("input", () => {
     ENKA_UI_STATE.uidInput = uidInp.value.trim();

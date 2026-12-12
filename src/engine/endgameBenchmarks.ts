@@ -1,10 +1,11 @@
 // ============================================================================
 // ZZZ v3.4.1 Live Endgame Cycle Archives & Practical Clear/Score Benchmarks
 // ============================================================================
-// Aligned to live 2026/12/05 ZZZ v3.4.1 Deadly Assault (3 Trial + 1 Adversity)
-// and ongoing Shiyu Defense Critical Node 5th Frontier (3 rooms, 50,000-pt
-// time-bracket scoring, 2026/11/27 – 2026/12/11), plus upcoming v3.4.1 Shiyu
-// (12/11) and v3.4.2 Deadly Assault (12/18) previews.
+// Aligned to live 2026/12/12 ZZZ v3.4.1 Deadly Assault (2026/12/02 - 12/18,
+// 3 Trial + 1 Adversity) and ongoing Shiyu Defense Critical Node 5th Frontier
+// (2026/12/11 - 12/25, 3 rooms, 50,000-pt time-bracket scoring), with archived
+// v3.3.3 Shiyu (11/27 - 12/11) and upcoming v3.4.2 Deadly Assault (12/18) full
+// 4-boss previews.
 // ============================================================================
 
 import { ALL_ELEMENTS } from "./constants";
@@ -62,6 +63,10 @@ export interface EndgameSquadMeta {
   cycleSec?: number;
   /** Carry's damage fraction dealt during Boss Stun window (0..1, for DA tail quantization) */
   carryStunShare?: number;
+  /** Actual out-of-stun setup time fraction of a cycle (outStunSec / cycleSec, defaults to 0.48) */
+  outStunFrac?: number;
+  /** Actual stunned window time fraction of a cycle (stunSec / cycleSec; derives outStunFrac = 1 - stunTimeFrac) */
+  stunTimeFrac?: number;
 }
 
 export interface EndgameEstimate {
@@ -103,6 +108,7 @@ export const DEFAULT_SHIYU_SIDE_HP = 62_000_000;
 export const STANDARD_DUMMY_ID = "std_neutral_dummy";
 
 export const DA_V34_P1_STAGE_IDS = ["da_34_armorer", "da_34_encircle", "da_34_blazing"];
+export const DA_V34_P2_STAGE_IDS = ["da_34_armorer", "da_34_elec_anom", "da_34_blazing"];
 
 function makeZeroResMap(): Record<ElementCode, number> {
   const out = {} as Record<ElementCode, number>;
@@ -257,15 +263,223 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     mechanicsNote: "v3.4.1 当期绝境首领（6.14亿血，953防，弱火无抗）：采用非线性计分（打28%血=1.5万伤害分/2万总分3★，39%血=2.5万伤害分/3万总分满奖）；招架叠4层「识破」大幅放大锋御锐化与锐暴，非锋御常规双暴队受侵蚀盾压制。"
   },
 
-  // ======================== Ongoing Shiyu 5th Frontier (2026/11/27 – 2026/12/11) ========================
+  // ======================== Ongoing Shiyu 3.4.1 5th Frontier (2026/12/11 – 2026/12/25) ========================
+  {
+    id: "shiyu_v34_p1_r1",
+    mode: "shiyu",
+    cycleTag: "当期式舆 3.4.1 · 第五防线 1 间",
+    dateRange: "2026/12/11 – 2026/12/25",
+    status: "ongoing",
+    name: "第五防线 · 1 间「蜕生·特佩什」",
+    subtitle: "5万分制(S≥2.5万) · 6350万总血 · 弱火·电/抗冰 · 锋御无视20%火抗",
+    weaknesses: ["Fire", "Electric"],
+    resistances: ["Ice"],
+    stageId: "shiyu_341_r1",
+    refHp: 63_500_000,
+    wave1HpFrac: 0.25,
+    enemyDef: 953,
+    stunMultBase: 1.5,
+    dazeThreshold: 4300,
+    stunDurationBase: 12.0,
+    anomThresholdScale: 1.0,
+    miasmaFactor: 1.0,
+    requiresParry: true,
+    highAggro: false,
+    roomMods: {
+      uptimeByArchetype: { armorer: 0.88, anomaly: 0.85, rupture: 0.85, attack: 0.85 },
+      mechanicSummary: "特攻小怪+蜕生特佩什 · 防+15%/锋御锐化+20%/无视20%火抗 · 招架+5%失衡"
+    },
+    mechanicsNote: "2026/12/11 – 12/25 当期式舆 3.4.1 第五防线 1 间（弱火·电，抗冰）：房间增益防+15%、锋御锐化+20%、锋御无视20%火抗且招架支援额外累积5%失衡；蜕生·特佩什对招架频率较苛刻，强推火锋御挽昼与电锋御克拉蕾体系。"
+  },
+  {
+    id: "shiyu_v34_p1_r2",
+    mode: "shiyu",
+    cycleTag: "当期式舆 3.4.1 · 第五防线 2 间",
+    dateRange: "2026/12/11 – 2026/12/25",
+    status: "ongoing",
+    name: "第五防线 · 2 间「蜕生·阿瓦鲁斯」",
+    subtitle: "5万分制(S≥2.5万) · 6250万总血 · 弱火·以太/抗冰 · 秽息盾/火异常暴击",
+    weaknesses: ["Fire", "Ether"],
+    resistances: ["Ice"],
+    stageId: "shiyu_341_r2",
+    refHp: 62_500_000,
+    wave1HpFrac: 0.24,
+    enemyDef: 953,
+    stunMultBase: 1.5,
+    dazeThreshold: 4200,
+    stunDurationBase: 12.0,
+    anomThresholdScale: 1.0,
+    miasmaFactor: 0.88,
+    miasmaDefBonus: 0.80,
+    miasmaDmgRed: 0.25,
+    miasmaUptime: 0.45,
+    highAggro: false,
+    roomMods: {
+      miasmaDefBonus: 0.80,
+      miasmaDmgRed: 0.25,
+      miasmaUptime: 0.45,
+      uptimeByArchetype: { armorer: 0.85, anomaly: 0.86, rupture: 0.88, attack: 0.84 },
+      mechanicSummary: "小怪+秽盾蜕生阿瓦鲁斯(+80%防/-25%承伤) · 火异常+10% · 异常暴击回20能/+60精通"
+    },
+    mechanicsNote: "2026/12/11 – 12/25 当期式舆 3.4.1 第五防线 2 间（弱火·以太，抗冰，带秽息盾+80%防/-25%承伤）：房间增益利好菲欧妮/蕾菲维/潜能薇薇安火以太异常体系，仪玄命破队亦可凭无视秽盾加防轻松破线。"
+  },
+  {
+    id: "shiyu_v34_p1_r3",
+    mode: "shiyu",
+    cycleTag: "当期式舆 3.4.1 · 第五防线 3 间",
+    dateRange: "2026/12/11 – 2026/12/25",
+    status: "ongoing",
+    name: "第五防线 · 3 间「自律强袭单位·空域戒卫」",
+    subtitle: "5万分制(S≥2.5万) · 6300万总血 · 弱冰·风/抗以太 · 强攻风伤/普攻+40%",
+    weaknesses: ["Ice", "Wind"],
+    resistances: ["Ether"],
+    stageId: "shiyu_341_r3",
+    refHp: 63_000_000,
+    wave1HpFrac: 0.25,
+    enemyDef: 953,
+    stunMultBase: 1.5,
+    dazeThreshold: 4200,
+    stunDurationBase: 12.0,
+    anomThresholdScale: 1.0,
+    miasmaFactor: 1.0,
+    highAggro: false,
+    roomMods: {
+      uptimeByArchetype: { attack: 0.87, armorer: 0.84, anomaly: 0.85, rupture: 0.85 },
+      mechanicSummary: "秽蚀精英+空域戒卫 · 强攻风伤+30%/攻+10% · 强E无视20%风抗/普攻+40%"
+    },
+    mechanicsNote: "2026/12/11 – 12/25 当期式舆 3.4.1 第五防线 3 间（弱冰·风，抗以太）：房间增益强推赛维里安风强攻，且全员强E后普攻+40%亦利好希格莉德、星见雅与叶瞬光普攻流强行突破。"
+  },
+
+  // ======================== Upcoming v3.4.2 Deadly Assault (2026/12/18 – 2027/01/01) ========================
+  {
+    id: "da_v34_next_t1",
+    mode: "da",
+    cycleTag: "v3.4.2 危局强袭战 · 12/18 试炼 1 路预告",
+    dateRange: "2026/12/18 – 2027/01/01",
+    status: "upcoming",
+    name: "二期试炼 1 路 · 新生之结·？？？",
+    subtitle: "12/18 预告 · 3.45亿血 · 弱火/抗冰 · 异常减伤40%/裂核",
+    weaknesses: ["Fire"],
+    resistances: ["Ice"],
+    stageId: "da_34_armorer",
+    allowedStageIds: DA_V34_P2_STAGE_IDS,
+    refHp: 345_000_000,
+    enemyDef: 953,
+    stunMultBase: 1.5,
+    dazeThreshold: 4400,
+    stunDurationBase: 12.0,
+    anomThresholdScale: 1.05,
+    miasmaFactor: 1.0,
+    requiresParry: true,
+    highAggro: true,
+    roomMods: {
+      anomDmgTakenMult: 0.60,
+      roomSharpDmg: 0.30,
+      roomStunMult: 0.20,
+      uptimeByArchetype: { armorer: 0.88, anomaly: 0.80, rupture: 0.82, attack: 0.82 },
+      mechanicSummary: "12/18 预告 · 异常伤-40% · 裂核(锐化+30%/易伤+20%) · 紫盾弹刀"
+    },
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 1 路预告：延续新生之结机制，招架击破紫盾叠裂核放大锋御锐化与失衡易伤，继续作为火锋御挽昼主场。"
+  },
+  {
+    id: "da_v34_next_t2",
+    mode: "da",
+    cycleTag: "v3.4.2 危局强袭战 · 12/18 试炼 2 路预告",
+    dateRange: "2026/12/18 – 2027/01/01",
+    status: "upcoming",
+    name: "二期试炼 2 路 · 魇缚者·叶释渊",
+    subtitle: "12/18 预告 · 2.55亿血 · 弱物理·风/抗电 · 秽盾/短窗失衡压制",
+    weaknesses: ["Physical", "Wind"],
+    resistances: ["Electric"],
+    stageId: "da_34_armorer",
+    allowedStageIds: DA_V34_P2_STAGE_IDS,
+    refHp: 255_000_000,
+    enemyDef: 953,
+    stunMultBase: 1.5,
+    dazeThreshold: 4500,
+    stunDurationBase: 11.0,
+    anomThresholdScale: 1.15,
+    miasmaFactor: 0.90,
+    miasmaDefBonus: 0.80,
+    miasmaDmgRed: 0.25,
+    miasmaUptime: 0.35,
+    requiresParry: true,
+    highAggro: true,
+    roomMods: {
+      anomDmgTakenMult: 0.70,
+      miasmaDefBonus: 0.80,
+      miasmaDmgRed: 0.25,
+      miasmaUptime: 0.35,
+      uptimeByArchetype: { attack: 0.86, rupture: 0.88, armorer: 0.84, anomaly: 0.78 },
+      mechanicSummary: "12/18 预告 · 秽息盾(+80%防/-25%伤) · 异常受压-30% · 强推物理/风直伤与命破"
+    },
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 2 路预告：魇缚者·叶释渊弱物理/风、抗电且压制异常直伤，利好叶瞬光、赛维里安、星徽·比利与仪玄直伤/命破体系。"
+  },
+  {
+    id: "da_v34_next_t3",
+    mode: "da",
+    cycleTag: "v3.4.2 危局强袭战 · 12/18 试炼 3 路预告",
+    dateRange: "2026/12/18 – 2027/01/01",
+    status: "upcoming",
+    name: "二期试炼 3 路 · 基塔布鲁（滞变畸兽）",
+    subtitle: "12/18 预告 · 2.60亿血 · 弱电·火/抗冰 · 电异常紊乱主场",
+    weaknesses: ["Electric", "Fire"],
+    resistances: ["Ice"],
+    stageId: "da_34_elec_anom",
+    allowedStageIds: DA_V34_P2_STAGE_IDS,
+    refHp: 260_000_000,
+    enemyDef: 953,
+    stunMultBase: 1.5,
+    dazeThreshold: 4400,
+    stunDurationBase: 11.5,
+    anomThresholdScale: 1.10,
+    miasmaFactor: 1.0,
+    highAggro: true,
+    roomMods: {
+      uptimeByArchetype: { anomaly: 0.88, armorer: 0.84, attack: 0.82, rupture: 0.82 },
+      mechanicSummary: "12/18 预告 · 弱电火抗冰 · 搭配电异常紊乱+40%/精通+40%增益"
+    },
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 3 路预告：弱电/火抗冰，配合当期电异常紊乱增益强推卡芙卡(卡薇蕾/卡薇柚/卡南柚)、柳与菲欧妮体系。"
+  },
+  {
+    id: "da_v34_next_1",
+    mode: "da",
+    cycleTag: "v3.4.2 危局强袭战 · 12/18 绝境预告",
+    dateRange: "2026/12/18 – 2027/01/01",
+    status: "upcoming",
+    isAdversity: true,
+    name: "二期绝境预告 · 异构·基塔布鲁·滞变畸兽",
+    subtitle: "12/18 换期绝境 · 6.20亿血 · 弱火·风 · 1.25×异常条压力",
+    weaknesses: ["Fire", "Wind"],
+    resistances: [],
+    stageId: "da_34_armorer",
+    allowedStageIds: DA_V34_P2_STAGE_IDS,
+    refHp: 620_000_000,
+    enemyDef: 953,
+    stunMultBase: 1.5,
+    dazeThreshold: 4800,
+    stunDurationBase: 11.0,
+    anomThresholdScale: 1.25,
+    miasmaFactor: 1.0,
+    highAggro: true,
+    roomMods: {
+      roomSharpDmg: 0.35,
+      critDmgResMult: 0.78,
+      uptimeByArchetype: { armorer: 0.86, anomaly: 0.82, rupture: 0.80, attack: 0.80 },
+      mechanicSummary: "12/18 绝境预告 · 6.20亿非线性计分 · 1.25×异常抗性"
+    },
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局绝境首领预告（同期试炼：新生之结·？？？ / 魇缚者·叶释渊 / 基塔布鲁）：高压多段攻势与 1.25× 异常积蓄门槛。"
+  },
+
+  // ======================== Archived Shiyu 3.3.3 5th Frontier (2026/11/27 – 2026/12/11) ========================
   {
     id: "shiyu_v333_r1",
     mode: "shiyu",
-    cycleTag: "当期式舆 · 第五防线 1 间",
+    cycleTag: "往期式舆 3.3.3 · 第五防线 1 间",
     dateRange: "2026/11/27 – 2026/12/11",
-    status: "ongoing",
-    name: "第五防线 · 1 间「征服者」",
-    subtitle: "5万分制(S≥2.5万) · 6379万总血 · 弱电·风/抗物理 · 瞬风裂界",
+    status: "archive",
+    name: "往期 3.3.3 · 1 间「征服者」",
+    subtitle: "已结期归档 · 6379万总血 · 弱电·风/抗物理 · 瞬风裂界",
     weaknesses: ["Electric", "Wind"],
     resistances: ["Physical"],
     stageId: "shiyu_333_r1",
@@ -280,18 +494,18 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     highAggro: false,
     roomMods: {
       uptimeByArchetype: { attack: 0.85, armorer: 0.84, anomaly: 0.84, rupture: 0.84 },
-      mechanicSummary: "小怪+4705万首领 · 光学迷彩紫盾 · 强攻暴伤+40%/风伤+30%"
+      mechanicSummary: "往期归档 · 小怪+4705万首领 · 光学迷彩紫盾 · 强攻暴伤+40%/风伤+30%"
     },
-    mechanicsNote: "2026/11/27 – 12/11 当期式舆第五防线 1 间（总血6379万，S线25,000分，三间S+需10万分）：弱电/风抗物理，征服者具备光学迷彩紫盾机制；房间增益「瞬风裂界」仅利好强攻/风属性。"
+    mechanicsNote: "2026/11/27 – 12/11 往期式舆 3.3.3 第五防线 1 间归档（总血6379万，S线25,000分）：弱电/风抗物理，征服者具备光学迷彩紫盾机制；房间增益「瞬风裂界」仅利好强攻/风属性。"
   },
   {
     id: "shiyu_v333_r2",
     mode: "shiyu",
-    cycleTag: "当期式舆 · 第五防线 2 间",
+    cycleTag: "往期式舆 3.3.3 · 第五防线 2 间",
     dateRange: "2026/11/27 – 2026/12/11",
-    status: "ongoing",
-    name: "第五防线 · 2 间「秽蚀·『骇鸟』」",
-    subtitle: "5万分制(S≥2.5万) · 6111万总血 · 弱火·电/抗以太 · 炎霆焚星",
+    status: "archive",
+    name: "往期 3.3.3 · 2 间「秽蚀·『骇鸟』」",
+    subtitle: "已结期归档 · 6111万总血 · 弱火·电/抗以太 · 炎霆焚星",
     weaknesses: ["Fire", "Electric"],
     resistances: ["Ether"],
     stageId: "shiyu_333_r2",
@@ -312,18 +526,18 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       miasmaDmgRed: 0.25,
       miasmaUptime: 0.48,
       uptimeByArchetype: { armorer: 0.88, anomaly: 0.88, rupture: 0.88, attack: 0.88 },
-      mechanicSummary: "小怪+4498万秽盾首领(+80%防/-25%承伤) · 锋御防+15%/锐化+15% · 无视10%火电抗"
+      mechanicSummary: "往期归档 · 小怪+4498万秽盾首领(+80%防/-25%承伤) · 锋御防+15%/锐化+15% · 无视10%火电抗"
     },
-    mechanicsNote: "2026/11/27 – 12/11 当期式舆第五防线 2 间（总血6111万，弱火/电，抗以太，带秽息盾+80%防御/-25%全承伤）：房间增益「炎霆焚星」赋予锋御+15%防/+15%锐化与火·电10%无视抗，是挽昼与克拉蕾本期的绝对优势间。"
+    mechanicsNote: "2026/11/27 – 12/11 往期式舆 3.3.3 第五防线 2 间归档（总血6111万，弱火/电，抗以太，带秽息盾+80%防御/-25%全承伤）：房间增益「炎霆焚星」赋予锋御+15%防/+15%锐化与火·电10%无视抗。"
   },
   {
     id: "shiyu_v333_r3",
     mode: "shiyu",
-    cycleTag: "当期式舆 · 第五防线 3 间",
+    cycleTag: "往期式舆 3.3.3 · 第五防线 3 间",
     dateRange: "2026/11/27 – 2026/12/11",
-    status: "ongoing",
-    name: "第五防线 · 3 间「秽蚀·色雷斯人」",
-    subtitle: "5万分制(S≥2.5万) · 6224万总血 · 弱以太·风/抗电 · 灵域碎壁",
+    status: "archive",
+    name: "往期 3.3.3 · 3 间「秽蚀·色雷斯人」",
+    subtitle: "已结期归档 · 6224万总血 · 弱以太·风/抗电 · 灵域碎壁",
     weaknesses: ["Ether", "Wind"],
     resistances: ["Electric"],
     stageId: "shiyu_333_r3",
@@ -344,66 +558,9 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       miasmaDmgRed: 0.60,
       miasmaUptime: 0.25,
       uptimeByArchetype: { armorer: 0.82, anomaly: 0.84, rupture: 0.84, attack: 0.82 },
-      mechanicSummary: "2精英+5067万秽盾首领(+80%防/-60%承伤) · 抗电 · 升空无敌轴 · 帷幕无视20%以太抗"
+      mechanicSummary: "往期归档 · 2精英+5067万秽盾首领(+80%防/-60%承伤) · 抗电 · 升空无敌轴 · 帷幕无视20%以太抗"
     },
-    mechanicsNote: "2026/11/27 – 12/11 当期式舆第五防线 3 间（总血6224万，弱以太/风，抗电，色雷斯人秽息盾+80%防御/-60%全承伤与滞空机制）：「灵域碎壁」利好以太帷幕/异常体系，电属性队伍遭遇20%抗性与秽盾双重压制。"
-  },
-
-  // ======================== Upcoming Previews (12/11 Shiyu & 12/18 DA) ========================
-  {
-    id: "shiyu_v34_p1_r1",
-    mode: "shiyu",
-    cycleTag: "下期式舆 3.4 一期 · 12/11 预告",
-    dateRange: "2026/12/11 – 2026/12/25",
-    status: "upcoming",
-    name: "3.4 一期式舆 · 第五防线 1 间预告",
-    subtitle: "12/11 换期 · 6300万总血 · 弱火/抗冰 · 锋御无视20%火抗",
-    weaknesses: ["Fire"],
-    resistances: ["Ice"],
-    stageId: "shiyu_341_r1",
-    refHp: 63_000_000,
-    wave1HpFrac: 0.25,
-    enemyDef: 953,
-    stunMultBase: 1.5,
-    dazeThreshold: 4200,
-    stunDurationBase: 12.0,
-    anomThresholdScale: 1.0,
-    miasmaFactor: 1.0,
-    highAggro: false,
-    roomMods: {
-      uptimeByArchetype: { armorer: 0.88, anomaly: 0.86, rupture: 0.86, attack: 0.86 },
-      mechanicSummary: "12/11 新期 · 全员防+15% · 锋御锐化+20%/火锋御无视20%火抗"
-    },
-    mechanicsNote: "2026/12/11 上线的 v3.4.1 式舆第五防线 1 间预告：防+15%、锋御锐化+20%且锋御无视20%火抗（同期的 2 间为火异常暴击、3 间为强攻风伤普攻+40%）。"
-  },
-  {
-    id: "da_v34_next_1",
-    mode: "da",
-    cycleTag: "v3.4.2 危局强袭战 · 12/18 预告",
-    dateRange: "2026/12/18 – 2027/01/01",
-    status: "upcoming",
-    isAdversity: true,
-    name: "二期绝境预告 · 异构·基塔布鲁·滞变畸兽",
-    subtitle: "12/18 换期绝境 · 6.20亿血 · 弱火·风 · 1.25×异常条压力",
-    weaknesses: ["Fire", "Wind"],
-    resistances: [],
-    stageId: "da_34_armorer",
-    allowedStageIds: ["da_34_armorer", "da_34_elec_anom", "da_34_blazing"],
-    refHp: 620_000_000,
-    enemyDef: 953,
-    stunMultBase: 1.5,
-    dazeThreshold: 4800,
-    stunDurationBase: 11.0,
-    anomThresholdScale: 1.25,
-    miasmaFactor: 1.0,
-    highAggro: true,
-    roomMods: {
-      roomSharpDmg: 0.35,
-      critDmgResMult: 0.78,
-      uptimeByArchetype: { armorer: 0.86, anomaly: 0.82, rupture: 0.80, attack: 0.80 },
-      mechanicSummary: "12/18 绝境预告 · 6.20亿非线性计分 · 1.25×异常抗性"
-    },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局绝境首领预告（同期试炼：新生之结·？？？ / 魇缚者·叶释渊 / 滞变畸兽）：高压多段攻势与 1.25× 异常积蓄门槛。"
+    mechanicsNote: "2026/11/27 – 12/11 往期式舆 3.3.3 第五防线 3 间归档（总血6224万，弱以太/风，抗电，色雷斯人秽息盾+80%防御/-60%全承伤与滞空机制）：「灵域碎壁」利好以太帷幕/异常体系。"
   },
 
   // ======================== Archive Neutral Reference ========================
@@ -640,13 +797,21 @@ export function computeShiyu5Score(
  * halfway through an out-of-stun setup phase before the final stun burst lands yields
  * less tail damage than finishing a full burst cycle.
  */
-function computeDaCycleQuantFactor(effFightSec: number, cycleSec?: number, carryStunShare?: number): number {
+export function computeDaCycleQuantFactor(
+  effFightSec: number,
+  cycleSec?: number,
+  carryStunShare?: number,
+  outStunFrac?: number
+): number {
   if (!cycleSec || !Number.isFinite(cycleSec) || cycleSec <= 4) return 1.0;
   const N = effFightSec / cycleSec;
   if (N <= 0.5) return 1.0;
   const fullCycles = Math.floor(N);
   const frac = N - fullCycles;
-  const alpha = 0.48; // Out-of-stun setup fraction of a cycle
+  const alpha =
+    typeof outStunFrac === "number" && Number.isFinite(outStunFrac) && outStunFrac > 0 && outStunFrac < 1
+      ? Math.max(0.15, Math.min(0.85, outStunFrac))
+      : 0.48; // Out-of-stun setup fraction of a cycle (fallback 0.48)
   const wBurst = Math.max(0.25, Math.min(0.92, carryStunShare ?? 0.52));
   const realizedTail =
     frac <= alpha
@@ -713,10 +878,17 @@ export function estimateEndgamePerformance(
   }
 
   const liveDps = Math.max(0, Number(teamActualDps) || 0) * LIVE_DMG_SCALE;
+  const resolvedOutStunFrac =
+    typeof squadMeta?.outStunFrac === "number" && Number.isFinite(squadMeta.outStunFrac)
+      ? squadMeta.outStunFrac
+      : typeof squadMeta?.stunTimeFrac === "number" && Number.isFinite(squadMeta.stunTimeFrac)
+      ? 1.0 - squadMeta.stunTimeFrac
+      : undefined;
   const daQuantFactor = computeDaCycleQuantFactor(
     180.0 * combatUptimeFactor,
     squadMeta?.cycleSec,
-    squadMeta?.carryStunShare
+    squadMeta?.carryStunShare,
+    resolvedOutStunFrac
   );
   const effLive3mDmg = Math.max(0, Number(da3MinTotal) || 0) * LIVE_DMG_SCALE * combatUptimeFactor * daQuantFactor;
   const daKillPct = daRefHp > 0 ? effLive3mDmg / daRefHp : 0;

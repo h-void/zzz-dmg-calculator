@@ -99,7 +99,7 @@ export function makeDefaultElemResMap(): Record<string, number> {
 
 export const WORKSPACE_SCHEMA_VERSION = 2;
 
-export type StudioViewTab = "build" | "enka" | "timeline" | "diag" | "eval" | "rank" | "env" | "wiki" | "all";
+export type StudioViewTab = "build" | "enka" | "timeline" | "diag" | "eval" | "rank" | "planner" | "env" | "wiki" | "all";
 
 export interface WorkbenchAppState {
   schemaVersion?: number;
@@ -109,6 +109,15 @@ export interface WorkbenchAppState {
   outputRailPinned: boolean;
   pickerCollapsed: boolean;
   enkaPanelOpen: boolean;
+  enkaSubTab?: "showcase" | "warehouse" | "farming";
+  warehouseTargetSlot?: number;
+  warehouseWeightMode?: "weighted" | "uniform";
+  plannerScenario?: "da_cur_3" | "da_cur_4" | "shiyu_cur_3" | "da_next_3";
+  plannerObjective?: "max_total" | "max_min" | "threshold_clear";
+  plannerUseOwned?: boolean;
+  plannerUseVault?: boolean;
+  plannerReqAA?: boolean;
+  plannerF2PWep?: boolean;
   onboardingDismissed?: boolean;
   timelineDirty?: boolean;
   timelineStale?: boolean;
@@ -172,6 +181,15 @@ export function makeInitialState(): WorkbenchAppState {
     outputRailPinned: false,
     pickerCollapsed: true,
     enkaPanelOpen: false,
+    enkaSubTab: "showcase",
+    warehouseTargetSlot: 0,
+    warehouseWeightMode: "weighted",
+    plannerScenario: "da_cur_3",
+    plannerObjective: "max_total",
+    plannerUseOwned: true,
+    plannerUseVault: true,
+    plannerReqAA: true,
+    plannerF2PWep: false,
     onboardingDismissed: false,
     timelineDirty: false,
     timelineStale: false,

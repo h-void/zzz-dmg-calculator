@@ -31,5 +31,20 @@ export default defineConfig({
         }
       }
     }
+  },
+  preview: {
+    host: "0.0.0.0",
+    port: 4173,
+    allowedHosts: true,
+    proxy: {
+      "/api/enka": {
+        target: "https://enka.network",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/enka/, "/api"),
+        headers: {
+          "User-Agent": "ZZZDamageWorkbench/3.4 (https://github.com/h-void/zzz-dmg-calculator)"
+        }
+      }
+    }
   }
 });

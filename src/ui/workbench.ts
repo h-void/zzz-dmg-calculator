@@ -79,7 +79,7 @@ import {
   analyzeTeamDilution
 } from "../engine/dilutionEngine";
 import { evaluateTimelineBlockDetail, getMoveCatLabelZh } from "../engine/blockInspector";
-import { computeGoldMatrix } from "../engine/goldMatrix";
+import { type GoldMatrixResult, computeGoldMatrix } from "../engine/goldMatrix";
 import {
   ENDGAME_BOSS_PRESETS,
   STANDARD_DUMMY_ID,
@@ -99,6 +99,9 @@ import {
 import { syncedRecordToSlotConfig } from "../enka/parser";
 import { type LangCode, localizeDOM, translateText } from "../i18n";
 import {
+  WorkerCancelledError,
+  runDilutionInWorker,
+  runGoldMatrixInWorker,
   runWorkerFindViableTeams,
   runWorkerOptimizeSlotWeapon,
   runWorkerOptimizeTeamDiscsGlobal,
@@ -217,6 +220,12 @@ let swapPresetMemoKey = "";
 let swapPresetMemoVal: any[] = [];
 let dilutionMemoKey = "";
 let dilutionMemoVal: TeamDilutionAnalysis | null = null;
+let dilutionLoading = false;
+let dilutionReqSeq = 0;
+let goldMatrixMemoKey = "";
+let goldMatrixMemoVal: GoldMatrixResult | null = null;
+let goldMatrixLoading = false;
+let goldMatrixReqSeq = 0;
 
 function resolveEffectiveSlotFourPc(sl: SlotConfig | null): string {
   if (!sl || !sl.cid || !CHAR_MAP[sl.cid]) return "无";
@@ -827,7 +836,7 @@ function renderOnboardingBanner(): void {
           <span class="onboard-num" data-no-i18n>03</span>
           <div>
             <strong>看评分与伤害短板</strong>
-            <p class="muted">顶部实时显示 DPS 与危局评分；切到「02 合轴」「03 伤害分析」「05 强度排行」「06 敌人环境」核对乘区、横评金数排名与首领。</p>
+            <p class="muted">顶部实时显示 DPS 与危局评分；切到「02 合轴」「03 伤害分析」「05 强度排行」「06 多队排班」「07 敌人环境」核对乘区、横评金数排名与多路首领。</p>
           </div>
         </div>
       </div>
@@ -869,7 +878,7 @@ function renderActiveEnvQuickChip(): void {
     : `自定义环境(${Math.round(env.enemyDef || 953)}防)`;
   const stageShort = stage && stage.id !== "none" ? stage.name.split(/[（(]/)[0].trim() : "无场地Buff";
   host.innerHTML = `
-    <button type="button" class="env-quick-chip" id="jumpToEnvChipBtn" title="当前伤害计算所用的敌人防御/抗性与场地天气，点击切换到「06 敌人与环境」修改">
+    <button type="button" class="env-quick-chip" id="jumpToEnvChipBtn" title="当前伤害计算所用的敌人防御/抗性与场地天气，点击切换到「07 敌人与环境」修改">
       <span class="env-quick-k">当前敌人</span>
       <span class="env-quick-v">${escHtml(bossShort)} · ${escHtml(stageShort)}</span>
       <span class="env-quick-arrow" aria-hidden="true">▸</span>
@@ -964,6 +973,56 @@ export function refreshAllUI() {
         onRefreshUI: () => refreshAllUI()
       });
     }
+    if (curView === "planner" || curView === "all") {
+      const loadPlannerChunk = (forceReset = false) => {
+        const plannerBody = document.getElementById("secPlannerBody");
+        if (plannerBody && (forceReset || !plannerBody.childElementCount || plannerBody.dataset.lazyState === "error")) {
+          plannerBody.dataset.lazyState = "loading";
+          plannerBody.innerHTML = `<div class="lb-loading-box"><div class="lb-spinner" aria-hidden="true"></div><div class="lb-loading-title">正在按需加载多队排班模块…</div></div>`;
+          const curLangNow: LangCode = appStore.state.lang || "zh";
+          if (curLangNow !== "zh") localizeDOM(plannerBody, curLangNow);
+        }
+        void import("./endgamePlannerPanel")
+          .then(({ renderEndgamePlannerSection }) => {
+            const body = document.getElementById("secPlannerBody");
+            if (body) delete body.dataset.lazyState;
+            const curV = appStore.state.studioView || "build";
+            if (curV === "planner" || curV === "all") {
+              renderEndgamePlannerSection({
+                onJumpView: (nextView) => switchStudioView(nextView, true),
+                onRefreshUI: () => refreshAllUI()
+              });
+            }
+          })
+          .catch((err: unknown) => {
+            console.error("[Workbench] Failed to load endgamePlannerPanel:", err);
+            const curV = appStore.state.studioView || "build";
+            const body = document.getElementById("secPlannerBody");
+            if (!body || (curV !== "planner" && curV !== "all")) return;
+            body.dataset.lazyState = "error";
+            const detail = err instanceof Error ? err.message : String(err || "Unknown error");
+            body.innerHTML = `
+              <div class="lb-empty-box" role="alert">
+                <div class="lb-empty-title">多队排班模块加载失败</div>
+                <div class="lb-loading-sub">可能因网络波动、静态资源被拦截或页面缓存过期所致（${escHtml(detail)}）</div>
+                <div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap;justify-content:center;">
+                  <button type="button" class="btn btn-primary btn-sm" id="retryPlannerChunkBtn">重新加载模块</button>
+                  <button type="button" class="btn btn-sm" id="reloadPlannerPageBtn">刷新页面</button>
+                </div>
+              </div>
+            `;
+            body.querySelector("#retryPlannerChunkBtn")?.addEventListener("click", () => {
+              loadPlannerChunk(true);
+            });
+            body.querySelector("#reloadPlannerPageBtn")?.addEventListener("click", () => {
+              window.location.reload();
+            });
+            const curLangNow: LangCode = appStore.state.lang || "zh";
+            if (curLangNow !== "zh") localizeDOM(body, curLangNow);
+          });
+      };
+      loadPlannerChunk(false);
+    }
     if (curView === "env" || curView === "all") {
       renderSection06Environment();
     }
@@ -1000,6 +1059,7 @@ function applyStudioVisibility() {
     sec02: view === "diag" || view === "all",
     sec05: view === "eval" || view === "all",
     secRank: view === "rank" || view === "all",
+    secPlanner: view === "planner" || view === "all",
     sec06: view === "env" || view === "all",
     sec07Wiki: view === "wiki" || view === "all"
   };
@@ -1063,7 +1123,7 @@ function renderCompactTelemetryBar(sim: any) {
       : activeBoss.mode === "shiyu"
       ? `已套用首领：${activeBoss.name}（${fmtWan(activeBoss.refHp)} 总血，预估 ${eg.shiyuTimedOut ? ">300s 超时" : `~${Math.round(eg.shiyuClearSec)}s`}，5万分制 S≥25,000，有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%）`
       : `已套用首领：${activeBoss.name}（${fmtWan(activeBoss.refHp)} 血线，打血 ${(eg.daKillPct * 100).toFixed(1)}%，有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%${opsNote}）`
-    : `当前为自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算；可在「06 敌人与环境」套用标准木桩或具体首领）`;
+    : `当前为自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算；可在「07 敌人与环境」套用标准木桩或具体首领）`;
 
   const heroVal = isDps ? fmtNum(sim.teamActualDps) : fmtWan(sim.teamDpr);
   const heroUnit = isDps ? "/ 秒" : "/ 轮";
@@ -1231,9 +1291,9 @@ function renderLiveTelemetryBar(sim: any) {
   const opsNote = eg.opsCappedReason ? `；${eg.opsCappedReason}` : "";
   const bmStripTitle = activeBoss
     ? activeBoss.mode === "dummy"
-      ? `已套用：${activeBoss.name}（全属性 0% 抗性、953 防、无场地 Buff；按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）；点击前往「06 敌人与环境」切换`
-      : `已套用首领：${activeBoss.name}（有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%，式舆约 ${eg.shiyuTimedOut ? ">300s 超时" : `${Math.round(eg.shiyuClearSec)}s`}${opsNote}）；点击前往「06 敌人与环境」切换`
-    : `当前为自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）；点击前往「06 敌人与环境」套用标准木桩或具体首领`;
+      ? `已套用：${activeBoss.name}（全属性 0% 抗性、953 防、无场地 Buff；按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）；点击前往「07 敌人与环境」切换`
+      : `已套用首领：${activeBoss.name}（有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%，式舆约 ${eg.shiyuTimedOut ? ">300s 超时" : `${Math.round(eg.shiyuClearSec)}s`}${opsNote}）；点击前往「07 敌人与环境」切换`
+    : `当前为自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）；点击前往「07 敌人与环境」套用标准木桩或具体首领`;
 
   const shareRows = (sim.slotResults || []).map((r: any, i: number) => ({
     color: CHART_COLORS[i],
@@ -1377,8 +1437,9 @@ function renderStudioNavBar(sim: any) {
     { id: "diag", step: 3, label: "伤害分析", ico: "ico-chart", count: aaWarn ? "!" : undefined, warn: Boolean(aaWarn) },
     { id: "eval", step: 4, label: "养成收益", ico: "ico-growth" },
     { id: "rank", step: 5, label: "强度排行", ico: "ico-trophy" },
-    { id: "env", step: 6, label: "敌人环境", ico: "ico-target" },
-    { id: "wiki", step: 7, label: "机制百科", ico: "ico-book" }
+    { id: "planner", step: 6, label: "多队排班", ico: "ico-planner" },
+    { id: "env", step: 7, label: "敌人环境", ico: "ico-target" },
+    { id: "wiki", step: 8, label: "机制百科", ico: "ico-book" }
   ];
 
   nav.innerHTML = `
@@ -2901,7 +2962,15 @@ function renderSection02KPIsAndDiag(sim) {
       </div>
     </div>
     ${renderMultiplierLedgerHtml(srCur)}
-    ${dilResult ? renderDilutionAuditHtml(sim, dilResult) : ""}
+    <div id="dilutionAuditHost">
+      ${
+        dilResult
+          ? renderDilutionAuditHtml(sim, dilResult, dilutionLoading)
+          : dilutionLoading
+            ? `<div class="dil-section" id="dilutionAuditPanel"><div class="lb-loading-box"><div class="lb-spinner" aria-hidden="true"></div><div><div class="lb-loading-title">Worker 后台正在精算乘区稀释、5号盘三强与 8 类首领抗压矩阵…</div><div class="lb-loading-sub">不阻塞主线程交互，计算完成后自动刷新</div></div></div></div>`
+            : ""
+      }
+    </div>
   `;
 
   diagWrap.querySelectorAll<HTMLButtonElement>("[data-diag-slot]").forEach((btn) => {
@@ -3138,6 +3207,27 @@ function renderMultiplierLedgerHtml(sr: any): string {
   `;
 }
 
+function patchDilutionHostInPlace(sim: any, dil: TeamDilutionAnalysis | null, isUpdating = false): void {
+  const diagWrap = document.getElementById("sec02Diag");
+  const host = document.getElementById("dilutionAuditHost");
+  if (!diagWrap || !host) return;
+  runWithPreservedScroll(
+    () => {
+      if (dil) {
+        host.innerHTML = renderDilutionAuditHtml(sim, dil, isUpdating);
+        bindDilutionAuditEvents(diagWrap, sim, dil);
+      } else if (isUpdating) {
+        host.innerHTML = `<div class="dil-section" id="dilutionAuditPanel"><div class="lb-loading-box"><div class="lb-spinner" aria-hidden="true"></div><div class="lb-loading-title">Worker 后台正在精算乘区稀释矩阵…</div></div></div>`;
+      } else {
+        host.innerHTML = "";
+      }
+      const lang = appStore.state.lang || "zh";
+      if (lang !== "zh") localizeDOM(host, lang);
+    },
+    { lockEls: [host] }
+  );
+}
+
 function computeCurrentDilutionAnalysis(sim: any): TeamDilutionAnalysis | null {
   const curView = appStore.state.studioView || "build";
   if (curView !== "diag" && curView !== "all") return null;
@@ -3150,20 +3240,49 @@ function computeCurrentDilutionAnalysis(sim: any): TeamDilutionAnalysis | null {
 
   const key = `${currentSimSignature}|${dilutionTargetSlotIdx}`;
   if (key === dilutionMemoKey && dilutionMemoVal) {
+    dilutionLoading = false;
     return dilutionMemoVal;
   }
 
-  const res = analyzeTeamDilution(
-    appStore.state.slots,
-    appStore.state.env,
-    sim,
-    dilutionTargetSlotIdx,
-    CHAR_MAP,
-    SC_WEPS
-  );
-  dilutionMemoKey = key;
-  dilutionMemoVal = res;
-  return res;
+  // Trigger asynchronous Worker offload (stale-while-revalidate prevents UI flicker)
+  const reqSeq = ++dilutionReqSeq;
+  dilutionLoading = true;
+  const reqSlotIdx = dilutionTargetSlotIdx;
+  const slotsSnapshot = deepClone(appStore.state.slots);
+  const envSnapshot = deepClone(appStore.state.env);
+
+  void runDilutionInWorker(slotsSnapshot, envSnapshot, undefined, reqSlotIdx, { latestWins: true })
+    .then(({ result }) => {
+      if (reqSeq !== dilutionReqSeq) return;
+      dilutionMemoKey = key;
+      dilutionMemoVal = result;
+      dilutionLoading = false;
+      const curV = appStore.state.studioView || "build";
+      if (curV === "diag" || curV === "all") {
+        patchDilutionHostInPlace(appStore.lastSimResult || sim, result, false);
+      }
+    })
+    .catch((err: any) => {
+      if (reqSeq !== dilutionReqSeq || err instanceof WorkerCancelledError) return;
+      // Graceful main-thread fallback if Worker is unavailable
+      const fallback = analyzeTeamDilution(
+        slotsSnapshot,
+        envSnapshot,
+        appStore.lastSimResult || sim,
+        reqSlotIdx,
+        CHAR_MAP,
+        SC_WEPS
+      );
+      dilutionMemoKey = key;
+      dilutionMemoVal = fallback;
+      dilutionLoading = false;
+      const curV = appStore.state.studioView || "build";
+      if (curV === "diag" || curV === "all") {
+        patchDilutionHostInPlace(appStore.lastSimResult || sim, fallback, false);
+      }
+    });
+
+  return dilutionMemoVal;
 }
 
 function renderDilutionEnvTableHtml(dil: TeamDilutionAnalysis): string {
@@ -3353,11 +3472,11 @@ function renderDilutionBodyHtml(dil: TeamDilutionAnalysis): string {
   `;
 }
 
-function renderDilutionAuditHtml(sim: any, dil: TeamDilutionAnalysis): string {
+function renderDilutionAuditHtml(sim: any, dil: TeamDilutionAnalysis, isUpdating = false): string {
   const slotBtnsHtml = sim.slotResults
     .map(
       (r: any) => `
-      <button type="button" class="dil-pill-btn ${r.slotIdx === dil.slotIdx ? "active" : ""}" data-dil-slot="${r.slotIdx}">
+      <button type="button" class="dil-pill-btn ${r.slotIdx === dilutionTargetSlotIdx ? "active" : ""}" data-dil-slot="${r.slotIdx}">
         ${r.slotIdx + 1}号位 · ${escHtml(r.ch.n)}
       </button>
     `
@@ -3368,7 +3487,10 @@ function renderDilutionAuditHtml(sim: any, dil: TeamDilutionAnalysis): string {
     <div class="dil-section" id="dilutionAuditPanel">
       <div class="dil-headline-bar">
         <div class="dil-headline-copy">
-          <div class="sec-mini-title" id="dilHeadlineTitle" style="margin:0;">实时乘区稀释与反稀释配装体检 · ${escHtml(dil.agentName)}</div>
+          <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;">
+            <div class="sec-mini-title" id="dilHeadlineTitle" style="margin:0;">实时乘区稀释与反稀释配装体检 · ${escHtml(dil.agentName)}</div>
+            ${isUpdating ? `<span class="badge b-info mono">Worker 后台更新中…</span>` : ""}
+          </div>
           <div class="dil-headline-text" id="dilHeadlineText">${escHtml(dil.headlineDiag)}</div>
         </div>
         <div class="dil-slot-switch" role="group" aria-label="切换体检角色">
@@ -3443,33 +3565,9 @@ function bindDilutionAuditEvents(diagWrap: HTMLElement, sim: any, initialDil: Te
       if (nextIdx === dilutionTargetSlotIdx) return;
       dilutionTargetSlotIdx = nextIdx;
       const nextDil = computeCurrentDilutionAnalysis(sim);
-      if (!nextDil) return;
-      const lang = appStore.state.lang || "zh";
-      const titleEl = panel.querySelector<HTMLElement>("#dilHeadlineTitle");
-      const textEl = panel.querySelector<HTMLElement>("#dilHeadlineText");
-      const bodyEl = panel.querySelector<HTMLElement>("#dilAuditBody");
-
-      runWithPreservedScroll(
-        () => {
-          panel.querySelectorAll<HTMLButtonElement>("[data-dil-slot]").forEach((b) => {
-            b.classList.toggle("active", Number(b.dataset.dilSlot) === nextDil.slotIdx);
-          });
-          if (titleEl) {
-            titleEl.textContent = `实时乘区稀释与反稀释配装体检 · ${nextDil.agentName}`;
-            localizeDOM(titleEl, lang);
-          }
-          if (textEl) {
-            textEl.textContent = nextDil.headlineDiag;
-            localizeDOM(textEl, lang);
-          }
-          if (bodyEl) {
-            bodyEl.innerHTML = renderDilutionBodyHtml(nextDil);
-            bindDilutionBodyEvents(panel, sim, nextDil);
-            localizeDOM(bodyEl, lang);
-          }
-        },
-        { anchorEl: btn, lockEls: [bodyEl] }
-      );
+      if (nextDil) {
+        patchDilutionHostInPlace(sim, nextDil, dilutionLoading);
+      }
     });
   });
 
@@ -6393,8 +6491,63 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
     `;
     (wrap as any)._roiCands = roi.cands;
   } else if (appStore.state.evalTab === "matrix") {
-    const gm = computeGoldMatrix(appStore.state.slots, appStore.state.env, CHAR_MAP, SC_WEPS);
-    if (!gm) {
+    const gmKey = currentSimSignature;
+    if (gmKey !== goldMatrixMemoKey) {
+      const reqSeq = ++goldMatrixReqSeq;
+      goldMatrixLoading = true;
+      const slotsSnap = deepClone(appStore.state.slots);
+      const envSnap = deepClone(appStore.state.env);
+      void runGoldMatrixInWorker(slotsSnap, envSnap, { latestWins: true })
+        .then(({ result }) => {
+          if (reqSeq !== goldMatrixReqSeq) return;
+          goldMatrixMemoKey = gmKey;
+          goldMatrixMemoVal = result;
+          goldMatrixLoading = false;
+          const curV = appStore.state.studioView || "build";
+          if ((curV === "eval" || curV === "all") && appStore.state.evalTab === "matrix") {
+            const sec05Wrap = document.getElementById("sec05Body");
+            if (sec05Wrap && appStore.lastSimResult) {
+              runWithPreservedScroll(
+                () => {
+                  renderEvalTabContent(sec05Wrap, appStore.lastSimResult);
+                  const lang = appStore.state.lang || "zh";
+                  if (lang !== "zh") localizeDOM(sec05Wrap, lang);
+                },
+                { lockEls: [sec05Wrap] }
+              );
+            }
+          }
+        })
+        .catch((err: any) => {
+          if (reqSeq !== goldMatrixReqSeq || err instanceof WorkerCancelledError) return;
+          const fallback = computeGoldMatrix(slotsSnap, envSnap, CHAR_MAP, SC_WEPS);
+          goldMatrixMemoKey = gmKey;
+          goldMatrixMemoVal = fallback;
+          goldMatrixLoading = false;
+          const curV = appStore.state.studioView || "build";
+          if ((curV === "eval" || curV === "all") && appStore.state.evalTab === "matrix") {
+            const sec05Wrap = document.getElementById("sec05Body");
+            if (sec05Wrap && appStore.lastSimResult) {
+              renderEvalTabContent(sec05Wrap, appStore.lastSimResult);
+            }
+          }
+        });
+    } else {
+      goldMatrixLoading = false;
+    }
+
+    const gm = goldMatrixMemoVal;
+    if (!gm && goldMatrixLoading) {
+      tableHtml = `
+        <div class="lb-loading-box">
+          <div class="lb-spinner" aria-hidden="true"></div>
+          <div>
+            <div class="lb-loading-title">Worker 后台正在生成二维金数矩阵（含 1+0 / 2+0 断点与帕累托凸包）…</div>
+            <div class="lb-loading-sub">零主线程卡顿，计算完成后自动呈现热力图</div>
+          </div>
+        </div>
+      `;
+    } else if (!gm) {
       tableHtml = `<div class="muted">请先上阵角色后生成金数矩阵。</div>`;
     } else {
       const isDpr = gm.metricMode === "dpr";
@@ -6404,10 +6557,11 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
           <div>
             <strong>${escHtml(gm.carryName)}${gm.mateNames.length ? ` + ${escHtml(gm.mateNames.join(" + "))}` : ""} · 二维金数矩阵 (${unitLabel})</strong>
             <div class="muted" style="font-size:11.5px;margin-top:2px;">
-              横轴为队友配置、纵轴为主C配置；带 <strong class="gm-star-inline">★</strong> 为同金数最高效率前沿；<strong>点击任意格子一键套用至当前配装</strong>（耗时 ${gm.elapsedMs.toFixed(0)} ms）
+              横轴为队友配置、纵轴为主C配置（含 1+0 / 2+0 断点）；带 <strong class="gm-star-inline">★</strong> 为同金数最高效率前沿；<strong>点击任意格子一键套用至当前配装</strong>（耗时 ${gm.elapsedMs.toFixed(0)} ms）
             </div>
           </div>
           <div class="row" style="gap:6px;">
+            ${goldMatrixLoading ? `<span class="badge b-info mono">Worker 更新中…</span>` : ""}
             <span class="badge b-info mono">当前 ${gm.currentGold} 金 · ${isDpr ? fmtWan(gm.currentDps * 20) : fmtNum(gm.currentDps)}</span>
           </div>
         </div>
@@ -6469,14 +6623,17 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
           gm.goldPath.length > 1
             ? `
           <div class="gm-path-box">
-            <div class="sec-mini-title" style="margin-bottom:6px;">最优加金效率前沿路径（点击任意档位直接套用）</div>
+            <div class="sec-mini-title" style="margin-bottom:6px;">最优加金效率前沿路径（带「效率凸包」为高性价比停手断点 · 点击直接套用）</div>
             <div class="gm-path-strip">
               ${gm.goldPath
                 .map(
                   (node, pIdx) => `
-                <button type="button" class="gm-path-chip ${node.isCurrent ? "is-cur" : ""}" data-gm-path="${pIdx}">
+                <button type="button" class="gm-path-chip ${node.isCurrent ? "is-cur" : ""} ${node.isConvexHull ? "is-hull" : ""}" data-gm-path="${pIdx}" title="${node.isConvexHull && pIdx > 0 && node.hullGainPerGold ? `上凸包高性价比断点（相对上一凸包每金 +${(node.hullGainPerGold * 100).toFixed(1)}%）` : "点击一键套用此金数档位"}">
                   <div class="row" style="justify-content:space-between;gap:6px;">
-                    <span class="badge ${node.isCurrent ? "b-warn" : "b-info"} mono">${node.totalGold}金</span>
+                    <span class="row" style="gap:4px;">
+                      <span class="badge ${node.isCurrent ? "b-warn" : "b-info"} mono">${node.totalGold}金</span>
+                      ${node.isConvexHull && pIdx > 0 ? `<span class="badge b-ok">效率凸包</span>` : ""}
+                    </span>
                     <strong class="mono">${isDpr ? fmtWan(node.teamDps * 20) : fmtWan(node.teamDps)}</strong>
                   </div>
                   <div class="gm-path-lbl">${escHtml(node.rowLabel)} / ${escHtml(node.colLabel)}</div>
@@ -7284,7 +7441,7 @@ export function initApp() {
       return false;
     }
     const hashView = rawHash.replace(/^#\/?/, "");
-    if (["build", "enka", "timeline", "diag", "eval", "rank", "env", "wiki", "all"].includes(hashView)) {
+    if (["build", "enka", "timeline", "diag", "eval", "rank", "planner", "env", "wiki", "all"].includes(hashView)) {
       const next = hashView as StudioViewTab;
       const changed = appStore.state.studioView !== next || (next === "enka" && !appStore.state.enkaPanelOpen);
       appStore.state.studioView = next;

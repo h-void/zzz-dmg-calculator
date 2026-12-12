@@ -47,6 +47,8 @@ let workerInstance: Worker | null = null;
 let lastSyncedRegistryVersion = -1;
 let consecutiveTimeouts = 0;
 let seqId = 1;
+const workerSupportedRpcs = new Set<string>();
+const localAbortByChannel = new Map<string, AbortController>();
 
 interface PendingEntry {
   channel?: string;
@@ -70,6 +72,7 @@ function resetWorkerWithError(err: Error): void {
   }
   lastSyncedRegistryVersion = -1;
   consecutiveTimeouts = 0;
+  workerSupportedRpcs.clear();
   for (const [, entry] of pending) {
     clearTimeout(entry.timer);
     entry.reject(err);
@@ -82,10 +85,19 @@ function getWorker(): Worker | null {
   if (typeof Worker === "undefined") return null;
   if (!workerInstance) {
     lastSyncedRegistryVersion = -1;
+    workerSupportedRpcs.clear();
     workerInstance = new Worker(new URL("./calc.worker.ts", import.meta.url), { type: "module" });
     workerInstance.onmessage = (ev: MessageEvent<ExtendedWorkerMessage>) => {
       const msg = ev.data;
       if (!msg) return;
+
+      // Capture optional worker-advertised extended RPC list from SYNC_REGISTRIES response
+      if ("ok" in msg && msg.ok && Array.isArray(msg.result?.supportedRpcs)) {
+        for (const rpc of msg.result.supportedRpcs) {
+          if (typeof rpc === "string") workerSupportedRpcs.add(rpc);
+        }
+      }
+
       const entry = pending.get(msg.id);
       if (!entry) return;
 
@@ -149,9 +161,14 @@ function ensureRegistriesSynced(w: Worker): void {
 }
 
 /**
- * Cancels any in-flight job on `channel` (latest-wins superseding).
+ * Cancels any in-flight job on `channel` (latest-wins superseding, covering both Worker & async fallback).
  */
 export function cancelWorkerChannel(channel: string): void {
+  const localCtrl = localAbortByChannel.get(channel);
+  if (localCtrl) {
+    localAbortByChannel.delete(channel);
+    localCtrl.abort();
+  }
   const prevId = activeJobByChannel.get(channel);
   if (prevId === undefined) return;
   activeJobByChannel.delete(channel);
@@ -392,4 +409,145 @@ export function runDilutionInWorker(
     payload: { slots, env, simRes, targetSlotIdx }
   };
   return postWorkerRequest<TeamDilutionAnalysis | null>(req, "dilution", { latestWins: true, ...callOpts });
+}
+
+export async function runWorkerSolveEndgameRoster(
+  payload: {
+    bossIds: string[];
+    baseEnv: EnvConfig;
+    ownedCharIds?: string[] | null;
+    syncedSlotsByCid?: Record<string, Partial<SlotConfig>>;
+    roomConstraints?: Record<string, {
+      lockedCids?: string[];
+      bannedCids?: string[];
+      overrideStageId?: string;
+      targetScore?: number;
+    }>;
+    availableBangbooIds?: string[] | null;
+    bangbooStarMap?: Record<string, number>;
+    objective?: "max_total" | "max_min" | "threshold_clear";
+    options?: {
+      requireAllAA?: boolean;
+      useF2PWeps?: boolean;
+      maxGoldPerTeam?: number;
+      maxTotalGold?: number;
+      topKPerRoom?: number;
+      topSolutions?: number;
+      enforceUniqueBangboo?: boolean;
+      enforceSingleAnniv31?: boolean;
+    };
+  },
+  callOpts?: WorkerCallOptions
+): Promise<{ result: import("../engine/multiTeamSolver").MultiTeamSolveResult; elapsedMs: number }> {
+  const channel = "endgame_roster";
+  const w = getWorker();
+  if (w && workerSupportedRpcs.has("SOLVE_ENDGAME_ROSTER")) {
+    const id = seqId++;
+    const req = {
+      id,
+      type: "SOLVE_ENDGAME_ROSTER",
+      channel,
+      payload
+    } as unknown as ExtendedWorkerRequest;
+    try {
+      return await postWorkerRequest<import("../engine/multiTeamSolver").MultiTeamSolveResult>(
+        req,
+        channel,
+        { latestWins: true, ...callOpts },
+        60_000
+      );
+    } catch (err) {
+      if (err instanceof WorkerCancelledError) throw err;
+      // Graceful fallback below if worker rejects
+    }
+  }
+
+  // Chunked non-blocking async fallback via lazy-loaded multiTeamSolver module
+  if (callOpts?.latestWins !== false) cancelWorkerChannel(channel);
+  const ctrl = new AbortController();
+  localAbortByChannel.set(channel, ctrl);
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  try {
+    const { solveMultiTeamEndgame } = await import("../engine/multiTeamSolver");
+    const result = await solveMultiTeamEndgame({
+      ...payload,
+      onProgress: callOpts?.onProgress,
+      shouldCancel: () => ctrl.signal.aborted,
+      yieldFn: () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+    });
+    if (ctrl.signal.aborted || result.cancelled) {
+      throw new WorkerCancelledError("多队排班任务已取消");
+    }
+    const elapsedMs = Number(((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0).toFixed(1));
+    updatePerfBadge(`多队排班: ${elapsedMs} ms`);
+    return { result, elapsedMs };
+  } finally {
+    if (localAbortByChannel.get(channel) === ctrl) {
+      localAbortByChannel.delete(channel);
+    }
+  }
+}
+
+export async function runWorkerEvalDiscWarehouse(
+  payload: {
+    discPool: DiscPiece[];
+    slots: Array<SlotConfig | null>;
+    targetSlotIdx: number;
+    env: EnvConfig;
+    weightMode?: "weighted" | "uniform";
+    excludeCurrentlyEquippedByTarget?: boolean;
+  },
+  callOpts?: WorkerCallOptions
+): Promise<{ result: import("../engine/discEvaluator").DiscWarehouseBatchResult; elapsedMs: number }> {
+  const channel = "disc_warehouse";
+  const w = getWorker();
+  if (w && workerSupportedRpcs.has("EVAL_DISC_WAREHOUSE")) {
+    const id = seqId++;
+    const req = {
+      id,
+      type: "EVAL_DISC_WAREHOUSE",
+      channel,
+      payload
+    } as unknown as ExtendedWorkerRequest;
+    try {
+      return await postWorkerRequest<import("../engine/discEvaluator").DiscWarehouseBatchResult>(
+        req,
+        channel,
+        { latestWins: true, ...callOpts },
+        30_000
+      );
+    } catch (err) {
+      if (err instanceof WorkerCancelledError) throw err;
+    }
+  }
+
+  if (callOpts?.latestWins !== false) cancelWorkerChannel(channel);
+  const ctrl = new AbortController();
+  localAbortByChannel.set(channel, ctrl);
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  try {
+    const { evaluateDiscPoolBatch } = await import("../engine/discEvaluator");
+    const result = await evaluateDiscPoolBatch(
+      payload.discPool,
+      payload.slots,
+      payload.targetSlotIdx,
+      payload.env,
+      {
+        weightMode: payload.weightMode,
+        excludeCurrentlyEquippedByTarget: payload.excludeCurrentlyEquippedByTarget,
+        onProgress: (done, total) => callOpts?.onProgress?.({ done, total, stage: "评估驱动盘仓管" }),
+        shouldCancel: () => ctrl.signal.aborted,
+        yieldFn: () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+      }
+    );
+    if (ctrl.signal.aborted || result.cancelled) {
+      throw new WorkerCancelledError("驱动盘评估任务已取消");
+    }
+    const elapsedMs = Number(((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0).toFixed(1));
+    return { result, elapsedMs };
+  } finally {
+    if (localAbortByChannel.get(channel) === ctrl) {
+      localAbortByChannel.delete(channel);
+    }
+  }
 }

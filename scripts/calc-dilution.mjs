@@ -1,62 +1,87 @@
 #!/usr/bin/env node
 /**
- * Reproducible ZZZ v3.4 Multiplier Dilution, Environment & Boss Stress-Test Generator
+ * Reproducible ZZZ v3.4.1 Multiplier Dilution, Environment & Boss Stress-Test Generator
  *
  * Usage:
- *   npm run calc:dilution
+ *   node scripts/calc-dilution.mjs
+ *   node scripts/calc-dilution.mjs --check
+ *   node scripts/calc-dilution.mjs --dry-run
+ *   node scripts/calc-dilution.mjs --out-md docs/custom.md --out-json docs/reports/custom.json
  *
- * Requires Node.js >= 22.6 (native TypeScript stripping; Node 24 LTS recommended).
- * Outputs:
+ * Requires Node.js >= 22.6 (native TypeScript stripping via scripts/_loader.mjs).
+ * Default outputs:
  *   - docs/dilution-analysis-v3.4.md
  *   - docs/reports/zzz-v3.4-dilution-data.json
  */
 
-import { register } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { REPO_ROOT, importRepoModule } from "./_loader.mjs";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const REPO_ROOT = path.resolve(__dirname, "..");
-
-const loaderCode = `
-  import fs from "node:fs";
-  import { fileURLToPath, pathToFileURL } from "node:url";
-  import path from "node:path";
-  export async function resolve(specifier, context, nextResolve) {
-    if ((specifier.startsWith("./") || specifier.startsWith("../")) && !path.extname(specifier)) {
-      const parentDir = path.dirname(fileURLToPath(context.parentURL));
-      for (const cand of [specifier + ".ts", path.join(specifier, "index.ts")]) {
-        if (fs.existsSync(path.resolve(parentDir, cand))) {
-          return nextResolve(pathToFileURL(path.resolve(parentDir, cand)).href, context);
-        }
-      }
+function parseCliArgs(argv) {
+  const opts = {
+    outMd: path.join(REPO_ROOT, "docs", "dilution-analysis-v3.4.md"),
+    outJson: path.join(REPO_ROOT, "docs", "reports", "zzz-v3.4-dilution-data.json"),
+    check: false,
+    dryRun: false,
+    driftTol: 0.001 // 0.1% relative tolerance for --check
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--check") opts.check = true;
+    else if (arg === "--dry-run") opts.dryRun = true;
+    else if (arg === "--out-md" && argv[i + 1]) opts.outMd = path.resolve(REPO_ROOT, argv[++i]);
+    else if (arg === "--out-json" && argv[i + 1]) opts.outJson = path.resolve(REPO_ROOT, argv[++i]);
+    else if (arg === "--tol" && argv[i + 1]) opts.driftTol = Math.max(0, Number(argv[++i]) || 0.001);
+    else if (arg === "--help" || arg === "-h") {
+      console.log(`Usage: node scripts/calc-dilution.mjs [options]
+  --out-md <path>    Output Markdown path (default: docs/dilution-analysis-v3.4.md)
+  --out-json <path>  Output JSON path (default: docs/reports/zzz-v3.4-dilution-data.json)
+  --check            Verify live engine output matches existing --out-json within 0.1% (no writes)
+  --dry-run          Compute and print summary without writing files
+  --tol <ratio>      Relative drift tolerance for --check (default: 0.001 = 0.1%)`);
+      process.exit(0);
     }
-    return nextResolve(specifier, context);
   }
-`;
-register("data:text/javascript," + encodeURIComponent(loaderCode));
+  return opts;
+}
 
-const store = await import(pathToFileURL(path.join(REPO_ROOT, "src/data/store.ts")).href);
-const simMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/simulator.ts")).href);
-const anomMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/anomalyEngine.ts")).href);
-const dilMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/dilutionEngine.ts")).href);
-const formMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/formulas.ts")).href);
-const swapMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/swapTimeline.ts")).href);
-const appMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/ui/appState.ts")).href);
-const constMod = await import(pathToFileURL(path.join(REPO_ROOT, "src/engine/constants.ts")).href);
+const CLI = parseCliArgs(process.argv.slice(2));
+
+const store = await importRepoModule("src/data/store.ts");
+const simMod = await importRepoModule("src/engine/simulator.ts");
+const anomMod = await importRepoModule("src/engine/anomalyEngine.ts");
+const dilMod = await importRepoModule("src/engine/dilutionEngine.ts");
+const formMod = await importRepoModule("src/engine/formulas.ts");
+const swapMod = await importRepoModule("src/engine/swapTimeline.ts");
+const appMod = await importRepoModule("src/ui/appState.ts");
+const constMod = await importRepoModule("src/engine/constants.ts");
 
 const { CHAR_MAP, SC_CHARS, SC_WEPS, PRESET_TEAMS, STAGE_BUFFS, deepClone } = store;
 const { simulateTeamV2, autoOptimizeTeamDiscs, findViableTeams } = simMod;
 const { ANOMALY_BAR_SPECS, calcAuthenticDisorderMv } = anomMod;
-const { BOSS_ARCHETYPES, STAGE_SHORT_META, exactDefMult, getWhiteBaseVal, lockSolvedSlotsForMarginal } = dilMod;
+const { BOSS_ARCHETYPES, getWhiteBaseVal, lockSolvedSlotsForMarginal } = dilMod;
 const { DEFAULT_MIASMA_DEF_BONUS, calcDefMult } = formMod;
 const { makeDefaultSlot, makeDefaultElemResMap } = appMod;
 const { DISC_MAIN_ZH, ALL_ELEMENTS, ALL_SPECIALTIES } = constMod;
 
 const ELEM_ZH = Object.fromEntries(ALL_ELEMENTS.map((x) => [x.eb, x.zh]));
 const WT_ZH = Object.fromEntries(ALL_SPECIALTIES.map((x) => [x.wt, x.zh]));
+
+// Live v3.4.1 environments: 3 ongoing DA buffs + 3 ongoing 12/11 Shiyu 5th Frontier rooms + Veil/Rupture + Tower
+const REPORT_STAGE_LIST = [
+  { id: "none", shortName: "无Buff基准" },
+  { id: "da_34_armorer", shortName: "危局·淬火" },
+  { id: "da_34_encircle", shortName: "危局·环缭" },
+  { id: "da_34_blazing", shortName: "危局·炽灭" },
+  { id: "shiyu_341_r1", shortName: "式舆3.4.1 5-1" },
+  { id: "shiyu_341_r2", shortName: "式舆3.4.1 5-2" },
+  { id: "shiyu_341_r3", shortName: "式舆3.4.1 5-3" },
+  { id: "da_veil", shortName: "帷幕/命破" },
+  { id: "tower_high", shortName: "鏖战高塔" }
+];
+const STAGE_KEYS = REPORT_STAGE_LIST.map((s) => s.id);
+const STAGE_SHORT_MAP = Object.fromEntries(REPORT_STAGE_LIST.map((s) => [s.id, s.shortName]));
 
 function round(v, d = 4) {
   const p = Math.pow(10, d);
@@ -84,12 +109,21 @@ function fmtDiscZh(dStr) {
     .join("/");
 }
 
+function isHpScalingSupport(ch) {
+  return ch.id === "1451" || ch.id === "1341" || ch.id === "1661" || ch.customTeamBuff?.convFrom === "init_hp";
+}
+
+function isDefScalingSupport(ch) {
+  return ch.id === "1121" || ch.customTeamBuff?.convFrom === "init_def";
+}
+
 function makeEnv(overrides = {}) {
   const stageId = overrides.stageId || "none";
   const sb = deepClone(STAGE_BUFFS[stageId] || STAGE_BUFFS.none);
   return {
     metricMode: "dps",
     bangbooId: overrides.bangbooId ?? "b_snap",
+    bangbooStar: overrides.bangbooStar ?? null,
     includeBangbooDmg: true,
     swapMode: "standard",
     swapConfig: overrides.swapConfig || swapMod.makeDefaultSwapConfig("standard"),
@@ -109,6 +143,10 @@ function makeEnv(overrides = {}) {
     anomThresholdScale: overrides.anomThresholdScale ?? 1.0,
     disorderSec: overrides.disorderSec ?? 7.0,
     miasmaFactor: overrides.miasmaFactor ?? 1.0,
+    miasmaUptime: overrides.miasmaUptime ?? 0,
+    miasmaDefBonus: overrides.miasmaDefBonus ?? 0,
+    miasmaDmgRed: overrides.miasmaDmgRed ?? 0,
+    bossRoomMods: overrides.bossRoomMods ?? null,
     highAggro: overrides.highAggro ?? Boolean(sb.highAggro),
     rollBudget: 28,
     subRollCap: 18,
@@ -152,12 +190,27 @@ function evalMarginal(lockedSlots, targetIdx, env, mutateFn, baseSimCached = nul
 
 function compareSlot5Mains(optSlots, targetIdx, env) {
   const ch = CHAR_MAP[optSlots[targetIdx].cid];
-  const statMain = ch.wt === "Rupture" ? "HP%" : ch.wt === "Armorer" ? "DEF%" : "ATK%";
-  const d5Cands = ch.wt === "Rupture" ? ["ELEM", "HP%"] : ["ELEM", "PEN", statMain];
+  const hpSup = isHpScalingSupport(ch);
+  const defSup = isDefScalingSupport(ch);
+  const statMain =
+    ch.wt === "Rupture" || hpSup
+      ? "HP%"
+      : ch.wt === "Armorer" || defSup
+      ? "DEF%"
+      : "ATK%";
+
   const curSim = simulateTeamV2(optSlots, env, CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
   const curSr = curSim.slotResults.find((r) => r.slotIdx === targetIdx);
   const d4 = curSr.st.d4;
+  const curD5 = curSr.st.d5;
   const d6 = curSr.st.d6;
+
+  const d5CandSet = new Set(ch.wt === "Rupture" ? ["ELEM", "HP%"] : ["ELEM", "PEN", statMain]);
+  if (hpSup || defSup) d5CandSet.add("ATK%");
+  if (curD5 && ["ELEM", "PEN", "ATK%", "HP%", "DEF%"].includes(curD5)) {
+    d5CandSet.add(curD5);
+  }
+  const d5Cands = [...d5CandSet];
 
   const scores = {};
   for (const cand5 of d5Cands) {
@@ -182,7 +235,8 @@ function compareSlot5Mains(optSlots, targetIdx, env) {
     best5,
     best5Zh: DISC_MAIN_ZH[best5] || best5,
     second5Zh: DISC_MAIN_ZH[second5] || second5,
-    gapSecond
+    gapSecond,
+    d5Cands
   };
 }
 
@@ -194,7 +248,7 @@ function diagnoseCharDilution(ch, sr, mGains, d5Info, baseExpand) {
     if (bd.dmgM >= 2.55) issues.push(`增伤高饱和(${bd.dmgM.toFixed(2)}×)`);
     if (bd.critM >= 3.35) issues.push(`双暴饱和(${bd.critM.toFixed(2)}×)`);
     if (!issues.length) issues.push("乘区均衡(无视防1.00×)");
-    return `${issues.join("+")}；无视防御与秽盾+80%加防(仍受-25%通用减伤)，5号选【${d5Info.best5Zh}】(胜${d5Info.second5Zh} ${(d5Info.gapSecond * 100).toFixed(1)}%)`;
+    return `${issues.join("+")}；无视防御与秽盾+80%加防(仍受通用减伤)，5号选【${d5Info.best5Zh}】(胜${d5Info.second5Zh} ${(d5Info.gapSecond * 100).toFixed(1)}%)`;
   }
   if (wt === "Armorer") {
     return `二次撕裂池(${(bd.c_cr * 100).toFixed(0)}%暴/${bd.critM.toFixed(2)}×)；暴击上限200%平方反稀释，5号选【${d5Info.best5Zh}】`;
@@ -260,7 +314,8 @@ for (const ch of SC_CHARS) {
     if (viable.length) {
       const rawSlots = viable[0].slots.map((s) => makeDefaultSlot(s.cid, s.m, s.wid, s.ref, s.fourPc));
       chosenEnv = makeEnv({ bangbooId: "b_snap" });
-      chosenSlots = autoOptimizeTeamDiscs(rawSlots, chosenEnv, CHAR_MAP, SC_WEPS);
+      formMod.deduplicateSquadAuraSets(rawSlots, CHAR_MAP);
+      chosenSlots = rawSlots;
       teamLabel = chosenSlots.map((s) => CHAR_MAP[s.cid].n).join(" + ");
     } else if (pAny) {
       chosenSlots = deepClone(pAny.optSlots);
@@ -278,11 +333,19 @@ for (const ch of SC_CHARS) {
   const whiteBase = getWhiteBaseVal(ch, sr.w);
   const baseExpand = sr.bd.baseVal / Math.max(1, whiteBase);
 
-  const mainSubKey = ch.wt === "Rupture" ? "HP%" : ch.wt === "Armorer" ? "DEF%" : "ATK%";
-  const subCr = evalMarginal(locked, targetIdx, chosenEnv, (sl) => { sl.sub.CR = (sl.sub.CR || 0) + 1; }, fastBaseSim).selfGain;
-  const subCd = evalMarginal(locked, targetIdx, chosenEnv, (sl) => { sl.sub.CD = (sl.sub.CD || 0) + 1; }, fastBaseSim).selfGain;
-  const subStat = evalMarginal(locked, targetIdx, chosenEnv, (sl) => { sl.sub[mainSubKey] = (sl.sub[mainSubKey] || 0) + 1; }, fastBaseSim).selfGain;
-  const subAp = evalMarginal(locked, targetIdx, chosenEnv, (sl) => { sl.sub.AP = (sl.sub.AP || 0) + 1; }, fastBaseSim).selfGain;
+  const mainSubKey =
+    ch.wt === "Rupture" || isHpScalingSupport(ch)
+      ? "HP%"
+      : ch.wt === "Armorer" || isDefScalingSupport(ch)
+      ? "DEF%"
+      : "ATK%";
+  const isSupportive = ["Support", "Defense", "Stun"].includes(ch.wt);
+  const pickGain = (res) => (isSupportive ? res.teamGain : res.selfGain);
+
+  const subCr = pickGain(evalMarginal(locked, targetIdx, chosenEnv, (sl) => { sl.sub.CR = (sl.sub.CR || 0) + 1; }, fastBaseSim));
+  const subCd = pickGain(evalMarginal(locked, targetIdx, chosenEnv, (sl) => { sl.sub.CD = (sl.sub.CD || 0) + 1; }, fastBaseSim));
+  const subStat = pickGain(evalMarginal(locked, targetIdx, chosenEnv, (sl) => { sl.sub[mainSubKey] = (sl.sub[mainSubKey] || 0) + 1; }, fastBaseSim));
+  const subAp = pickGain(evalMarginal(locked, targetIdx, chosenEnv, (sl) => { sl.sub.AP = (sl.sub.AP || 0) + 1; }, fastBaseSim));
 
   const gDmg30 = evalMarginal(locked, targetIdx, chosenEnv, (sl) => { sl.slotExtra.dmg = (sl.slotExtra.dmg || 0) + 30; }, fastBaseSim).selfGain;
   const gCd40 = evalMarginal(locked, targetIdx, chosenEnv, (sl) => { sl.slotExtra.cd = (sl.slotExtra.cd || 0) + 40; }, fastBaseSim).selfGain;
@@ -331,6 +394,7 @@ for (const ch of SC_CHARS) {
     stunMult: round(sr.bd.stunMult, 2),
     teamDps: Math.round(teamSim.teamActualDps),
     selfWeightedDps: Math.round((sr.weightedDmg * 20.0) / teamSim.cycleSec),
+    mainSubKey,
     subCr: round(subCr, 4),
     subCd: round(subCd, 4),
     subStat: round(subStat, 4),
@@ -342,6 +406,7 @@ for (const ch of SC_CHARS) {
     gRes15: round(gRes15, 4),
     gStun30: round(gStun30, 4),
     d5BestZh: d5Info.best5Zh,
+    d5Cands: d5Info.d5Cands,
     diag: diagnoseCharDilution(ch, sr, { dmg30: gDmg30, cd40: gCd40, pen24: gPen24, shred20: gShred20 }, d5Info, baseExpand)
   });
 }
@@ -353,9 +418,7 @@ charRowsData.sort((a, b) => {
   return b.selfWeightedDps - a.selfWeightedDps;
 });
 
-console.log(`[2/5] Computing ${PRESET_TEAMS.length} Meta Squads across ${STAGE_SHORT_META.length - 1} v3.4 Stage Environments...`);
-const STAGE_KEYS = STAGE_SHORT_META.map((s) => s.id);
-const STAGE_SHORT_MAP = Object.fromEntries(STAGE_SHORT_META.map((s) => [s.id, s.shortName]));
+console.log(`[2/5] Computing ${PRESET_TEAMS.length} Meta Squads across ${STAGE_KEYS.length - 1} v3.4.1 Stage Environments (incl. 12/11 Shiyu 3 rooms)...`);
 const stageMatrixRows = [];
 
 for (const item of presetCache) {
@@ -407,7 +470,7 @@ for (const item of presetCache) {
   });
 }
 
-console.log(`[3/5] Computing ${PRESET_TEAMS.length} Meta Squads across 8 Boss Archetypes...`);
+console.log(`[3/5] Computing ${PRESET_TEAMS.length} Meta Squads across ${BOSS_ARCHETYPES.length} Boss Archetypes...`);
 const bossMatrixRows = [];
 for (const item of presetCache) {
   const { preset, optSlots: baseSlots, sim: baseSim } = item;
@@ -436,7 +499,7 @@ for (const item of presetCache) {
   });
 }
 
-console.log("[4/5] Computing 2D DEF Shred × PEN Cross-Dilution Matrix (incl. Miasma +80% DEF)...");
+console.log("[4/5] Computing 32-Row 2D DEF Shred × PEN Cross-Dilution Matrix (incl. Miasma +80% DEF)...");
 const SHRED_STEPS = [
   { shred: 0.00, label: "0% 减防 (无减防常规队)" },
   { shred: 0.20, label: "20% 减防/无视防 (挽昼核心 / 星之碑4 / 知更鸟M1)" },
@@ -480,9 +543,9 @@ for (const tier of DEF_TIERS) {
   }
 }
 
-console.log("[5/5] Computing Anomaly Snapshot Dilution & 10 Anomaly Bars Reaction Table...");
+console.log("[5/5] Computing Anomaly Snapshot Dilution & Anomaly Bars Reaction Table...");
 const ANOMALY_TEST_PAIRINGS = [
-  { group: "电感电·卡芙卡", desc: "异色三异常极性紊乱 (0染色基准)", slots: ["1651", "1331", "1581"], bb: "b_prism" },
+  { group: "电感电·卡芙卡", desc: "异色三异常极性紊乱 (0染色基准)", slots: ["1651", "1331", "1581"], bb: "b_ariel" },
   { group: "电感电·卡芙卡", desc: "双异常+柚叶 (甜吓免稀释)", slots: ["1651", "1331", "1411"], bb: "b_pompom" },
   { group: "电感电·卡芙卡", desc: "同属性丽娜 (+3s感电 vs 染色)", slots: ["1651", "1331", "1211"], bb: "b_plugboo" },
   { group: "物理强击·简", desc: "异色标准紊乱 (0染色基准)", slots: ["1261", "1171", "1151"], bb: "b_redmoccus" },
@@ -492,14 +555,14 @@ const ANOMALY_TEST_PAIRINGS = [
   { group: "电感电·柳", desc: "异色冰电双核 (0染色基准)", slots: ["1221", "1091", "1311"], bb: "b_gulliver" },
   { group: "电感电·柳", desc: "同属性丽娜 (+3s感电 vs 染色)", slots: ["1221", "1171", "1211"], bb: "b_plugboo" },
   { group: "电感电·柳", desc: "纯色三电 (染色+DoT覆写)", slots: ["1221", "1251", "1211"], bb: "b_plugboo" },
-  { group: "火灼烧·菲欧妮/柏妮思", desc: "异色三异常 (流明高底色)", slots: ["1641", "1581", "1561"], bb: "b_prism" },
+  { group: "火灼烧·菲欧妮/柏妮思", desc: "异色三异常 (流明高底色)", slots: ["1641", "1581", "1561"], bb: "b_ariel" },
   { group: "火灼烧·菲欧妮/柏妮思", desc: "菲欧妮+莱特+露西 (染色+覆写)", slots: ["1641", "1161", "1151"], bb: "b_rocketboo" },
   { group: "火灼烧·菲欧妮/柏妮思", desc: "柏妮思+莱特+露西 (染色+覆写)", slots: ["1171", "1161", "1151"], bb: "b_rocketboo" },
-  { group: "以太侵蚀·爱芮/薇薇安", desc: "爱芮异色三异常 (0染色)", slots: ["1501", "1581", "1561"], bb: "b_prism" },
-  { group: "以太侵蚀·爱芮/薇薇安", desc: "爱芮+南宫羽+千夏 (双以太共条)", slots: ["1501", "1511", "1491"], bb: "b_resonaboo" },
+  { group: "以太侵蚀·爱芮/薇薇安", desc: "爱芮异色三异常 (0染色)", slots: ["1501", "1581", "1561"], bb: "b_ariel" },
+  { group: "以太侵蚀·爱芮/薇薇安", desc: "爱芮+南宫羽+千夏 (双以太共条)", slots: ["1501", "1511", "1491"], bb: "b_biggestfan" },
   { group: "以太侵蚀·爱芮/薇薇安", desc: "爱芮+耀嘉音+妮可 (三以太染色+覆写)", slots: ["1501", "1311", "1031"], bb: "b_resonaboo" },
   { group: "以太侵蚀·爱芮/薇薇安", desc: "薇薇安+耀嘉音+妮可 (三以太染色+覆写)", slots: ["1331", "1311", "1031"], bb: "b_resonaboo" },
-  { group: "冰碎冰·普罗米娅/雅", desc: "普罗米娅异色三异常 (0染色)", slots: ["1541", "1581", "1561"], bb: "b_prism" },
+  { group: "冰碎冰·普罗米娅/雅", desc: "普罗米娅异色三异常 (0染色)", slots: ["1541", "1581", "1561"], bb: "b_ariel" },
   { group: "冰碎冰·普罗米娅/雅", desc: "普罗米娅+莱卡恩+苍角 (三冰染色)", slots: ["1541", "1141", "1131"], bb: "b_sharkboo" },
   { group: "霜灼·雅(独立烈霜条)", desc: "雅+莱卡恩+苍角 (独立条免疫染色!)", slots: ["1091", "1141", "1131"], bb: "b_sharkboo" }
 ];
@@ -511,7 +574,8 @@ const anomDilutionRows = ANOMALY_TEST_PAIRINGS.map((item) => {
     rawSlots[2].fourPc = "月光";
   }
   const aEnv = makeEnv({ bangbooId: item.bb || "b_snap" });
-  const optSlots = autoOptimizeTeamDiscs(rawSlots, aEnv, CHAR_MAP, SC_WEPS);
+  formMod.deduplicateSquadAuraSets(rawSlots, CHAR_MAP);
+  const optSlots = rawSlots;
   const sim = simulateTeamV2(optSlots, aEnv, CHAR_MAP, SC_WEPS);
   const sr0 = sim.slotResults[0];
   const tel = sr0.bd.anomTelemetry || {};
@@ -564,46 +628,108 @@ const anomBarSpecRows = Object.values(ANOMALY_BAR_SPECS).map((sp) => ({
     : Math.round(calcAuthenticDisorderMv(sp.bar, 9.5, 0) * 100)
 }));
 
+const payload = {
+  version: "3.4.1",
+  generatedAt: new Date().toISOString(),
+  agentCount: SC_CHARS.length,
+  presetCount: PRESET_TEAMS.length,
+  stageKeys: STAGE_KEYS,
+  charRowsData,
+  stageMatrixRows,
+  bossMatrixRows,
+  defCrossRows,
+  anomDilutionRows,
+  anomBarSpecRows
+};
+
+// ============================================================================
+// Drift Check Mode (--check) — Non-Destructive Regression Gate
+// ============================================================================
+if (CLI.check) {
+  if (!fs.existsSync(CLI.outJson)) {
+    console.error(`[FAIL] --check target JSON does not exist: ${CLI.outJson}`);
+    process.exit(1);
+  }
+  const existing = JSON.parse(fs.readFileSync(CLI.outJson, "utf8"));
+  const drifts = [];
+  const tol = CLI.driftTol;
+
+  const checkRel = (label, oldVal, newVal) => {
+    const a = Number(oldVal) || 0;
+    const b = Number(newVal) || 0;
+    const denom = Math.max(1e-6, Math.abs(a));
+    const rel = Math.abs(b - a) / denom;
+    if (rel > tol) {
+      drifts.push(`${label}: stored=${a} vs live=${b} (${fmtSignedPct((b - a) / denom, 2)})`);
+    }
+  };
+
+  if ((existing.agentCount || 0) !== payload.agentCount) {
+    drifts.push(`agentCount: stored=${existing.agentCount} vs live=${payload.agentCount}`);
+  }
+  if ((existing.presetCount || 0) !== payload.presetCount) {
+    drifts.push(`presetCount: stored=${existing.presetCount} vs live=${payload.presetCount}`);
+  }
+  if ((existing.defCrossRows?.length || 0) !== payload.defCrossRows.length) {
+    drifts.push(`defCrossRows.length: stored=${existing.defCrossRows?.length} vs live=${payload.defCrossRows.length}`);
+  }
+
+  const oldCharById = new Map((existing.charRowsData || []).map((r) => [r.cid, r]));
+  for (const r of payload.charRowsData) {
+    const prev = oldCharById.get(r.cid);
+    if (!prev) {
+      drifts.push(`char[${r.cid} ${r.name}]: missing in stored JSON`);
+      continue;
+    }
+    checkRel(`char[${r.name}].teamDps`, prev.teamDps, r.teamDps);
+    checkRel(`char[${r.name}].selfWeightedDps`, prev.selfWeightedDps, r.selfWeightedDps);
+  }
+
+  const oldStageById = new Map((existing.stageMatrixRows || []).map((r) => [r.id, r]));
+  for (const r of payload.stageMatrixRows) {
+    const prev = oldStageById.get(r.id);
+    if (!prev) {
+      drifts.push(`preset[${r.id}]: missing in stored JSON`);
+      continue;
+    }
+    checkRel(`preset[${r.id}].baseDps`, prev.baseDps, r.baseDps);
+  }
+
+  if (drifts.length > 0) {
+    console.error(`[DRIFT] Detected ${drifts.length} discrepancies exceeding ${(tol * 100).toFixed(2)}% vs ${path.relative(REPO_ROOT, CLI.outJson)}:`);
+    drifts.slice(0, 25).forEach((d) => console.error(`  - ${d}`));
+    if (drifts.length > 25) console.error(`  ... and ${drifts.length - 25} more.`);
+    process.exit(1);
+  }
+  console.log(`[OK] Zero drift (> ${(tol * 100).toFixed(2)}%) vs ${path.relative(REPO_ROOT, CLI.outJson)} (${payload.agentCount} chars, ${payload.presetCount} presets, ${payload.defCrossRows.length} def rows).`);
+  process.exit(0);
+}
+
+if (CLI.dryRun) {
+  console.log(`[DRY-RUN] Computed ${payload.agentCount} chars, ${payload.presetCount} presets, ${payload.stageKeys.length} stages, ${payload.defCrossRows.length} def rows, ${payload.anomDilutionRows.length} anomaly pairings. Skipping file writes.`);
+  process.exit(0);
+}
+
 // ============================================================================
 // Write Machine-Readable JSON + Comprehensive Markdown Report
 // ============================================================================
-const reportsDir = path.join(REPO_ROOT, "docs", "reports");
-fs.mkdirSync(reportsDir, { recursive: true });
-
-const jsonOut = path.join(reportsDir, "zzz-v3.4-dilution-data.json");
-fs.writeFileSync(
-  jsonOut,
-  JSON.stringify(
-    {
-      version: "3.4.1",
-      generatedAt: new Date().toISOString(),
-      agentCount: SC_CHARS.length,
-      presetCount: PRESET_TEAMS.length,
-      charRowsData,
-      stageMatrixRows,
-      bossMatrixRows,
-      defCrossRows,
-      anomDilutionRows,
-      anomBarSpecRows
-    },
-    null,
-    2
-  )
-);
+fs.mkdirSync(path.dirname(CLI.outJson), { recursive: true });
+fs.mkdirSync(path.dirname(CLI.outMd), { recursive: true });
+fs.writeFileSync(CLI.outJson, JSON.stringify(payload, null, 2));
 
 const md = [];
-md.push(`# 绝区零 v3.4 全环境 · 首领 Boss · 全 ${SC_CHARS.length} 角色乘区伤害稀释与边际收益精算报告`);
+md.push(`# 绝区零 v3.4.1 全环境 · 首领 Boss · 全 ${SC_CHARS.length} 角色乘区伤害稀释与边际收益精算报告`);
 md.push("");
-md.push("> 📐 **计算口径**：基于 v3.4 正式服（`2026/12/02` 长日终尽）解包数值，由本仓库实轴物理引擎（`formulas.ts` 独立乘区内核 + `dt=0.05s` 周期稳态合轴状态机 + `anomalyEngine.ts` 虚拟代理人/20s烈霜/风涡流/流明折光模型）通过 `npm run calc:dilution` 自动生成。S 级默认 `0+1`、A 级默认 `6+5`、潜能激发 Lv.6、28 有效副词条 6 盘合法性自动寻优配平。");
-md.push("> 📊 **离线 Excel 完整 6 分页表格（含热力色阶与可视化柱状图）**：[`docs/reports/zzz-v3.4-dilution-analysis.xlsx`](./reports/zzz-v3.4-dilution-analysis.xlsx)");
+md.push("> 📐 **计算口径**：基于 v3.4.1 正式服（`2026/12/12` 实装环境，含 12/11 当期式舆 3.4.1 第五防线 3 间与 v3.4.1 危局 3 增益）由本仓库最新实轴物理引擎（`formulas.ts` 同相位秽盾协方差与独立乘区内核 + `anomalyEngine.ts` 常规紊乱底色虚拟代理人/20s烈霜/风涡流/流明折光模型）通过 `npm run calc:dilution` 自动生成。S 级默认 `0+1`、A 级默认 `6+5`、潜能激发 Lv.6、28 有效副词条 6 盘合法性自动寻优配平。");
+md.push("> 📊 **离线 Excel 完整 6 分页表格**：[`docs/reports/zzz-v3.4-dilution-analysis.xlsx`](./reports/zzz-v3.4-dilution-analysis.xlsx)（可由 `python3 scripts/export-xlsx.py --kind dilution` 一键复现）");
 md.push("> 🌐 **在线实时自定义精算（03 伤害分析 → 实时乘区稀释体检）**：<https://h-void.github.io/zzz-dmg-calculator/>");
 md.push("");
 md.push("## 目录");
 md.push("1. [核心结论与七大乘区反稀释铁律](#一核心结论与七大乘区反稀释铁律)");
 md.push(`2. [全 ${SC_CHARS.length} 角色入队乘区饱和度、词条边际收益与 5 号盘最优解](#二全-${SC_CHARS.length}-角色入队乘区饱和度词条边际收益与-5-号盘最优解)`);
-md.push("3. [6 大 v3.4 危局 / 式舆 / 高塔天气环境稀释与 5 号盘变阵矩阵](#三6-大-v34-危局--式舆--高塔天气环境稀释与-5-号盘变阵矩阵)");
+md.push("3. [8 大 v3.4.1 危局 / 12·11 式舆 3 间 / 高塔天气环境稀释与 5 号盘变阵矩阵](#三8-大-v341-危局--1211-式舆-3-间--高塔天气环境稀释与-5-号盘变阵矩阵)");
 md.push("4. [8 类首领 Boss 防御 / 抗性 / 失衡 / 秽盾 / 积蓄抗压制表](#四8-类首领-boss-防御--抗性--失衡--秽盾--积蓄抗压制表)");
-md.push("5. [减防 × 穿透同区反稀释 vs 跨区互稀释二维精确速查表](#五减防--穿透同区反稀释-vs-跨区互稀释二维精确速查表)");
+md.push("5. [减防 × 穿透同区反稀释 vs 跨区互稀释二维精确速查表（32 档含秽盾+80%防）](#五减防--穿透同区反稀释-vs-跨区互稀释二维精确速查表32-档含秽盾80防)");
 md.push("6. [异常同属性染色稀释、单色覆写丢跳与 t_rem 紊乱底色专项表](#六异常同属性染色稀释单色覆写丢跳与-t_rem-紊乱底色专项表)");
 md.push("");
 
@@ -611,11 +737,11 @@ md.push("## 一、核心结论与七大乘区反稀释铁律");
 md.push("");
 md.push("| 乘区维度 | 核心机制 / 饱和触发源 | 实测边际收益变化 | 反稀释破局与配装铁律 |");
 md.push("| :--- | :--- | :--- | :--- |");
-md.push("| **1. 攻击 / 防御 / 贯穿基础区** | 嘉音/柚叶(+1200攻)、千夏(+1050攻)、知更鸟(+1000防)、卢西娅(+900贯穿) | `+1` 大攻/大防词条从 2.2% 降至 1.2%~1.6% | 5/6号盘【局外百分比】可吃局内%二次放大；**耀妮队 40% 减防压低穿透后，5 号【攻击%】常反超属伤与穿透** |");
+md.push("| **1. 攻击 / 防御 / 生命 / 贯穿基础区** | 嘉音/柚叶(+1200攻)、千夏(+1050攻)、知更鸟(+1000防)、卢西娅(+900贯穿) | `+1` 主属词条从 2.2% 降至 1.2%~1.6% | 5/6号盘【局外百分比】吃局内%二次放大；**卢西娅/照/知更鸟 5 号盘必须优先锁定【生命%】保核心阈值** |");
 md.push("| **2. 双暴区 vs 二次撕裂** | 山大王4(+30%CD)、嘉音(+25%CD)、霜寒(+10%CD) | `+40%` 暴伤由单人 +22% 跌至入队 `+9.3%~11.4%` | 常规暴击超 100% 即 0 收益；**唯独【锋御·挽昼 / 克拉蕾】暴击上限 200% 触发二次撕裂平方反稀释收益** |");
-md.push("| **3. 通用增伤 vs 独立乘区** | 莱特(+75%)、知更鸟+雪兔4(+55%)、静听4+月光4(+42%)；贯穿/异常/紊乱/污染直伤为独立乘区 | `+30%` 通用增伤被稀释至 **`+8.5%~13.5%`**；独立乘区全额生效 | 无减防队伍入队增伤常达 `2.6×~3.6×`，5 号盘换【穿透 24%】通常净赚 `1.5%~4.8%`；命破四专武贯穿增伤与洛克茜污染直伤均享独立乘算 |");
-md.push("| **4. 防御区（秽盾+80%防 / 减防 × 穿透）** | 挽昼+星之碑4(40%无视防)、妮可(40%减防) × 5 号穿透盘 × 秽盾+80%加防 | 0 减防下 24% 穿透 `+15.1%`（秽盾下更高）；40% 无视防下骤降至 `+11.0%` | **减防与秽盾+80%加防加算抵消、与穿透率乘算稀释**；命破无视基础防御与秽盾+80%加防，但仍受秽盾 -25% 通用减伤 |");
-md.push("| **5. 抗性乘区（伤害/失衡/积蓄三通道）** | 顺弱点首领(-20%抗→1.20×) vs 逆抗首领(+20%抗→0.80×) | `+15%` 减抗：顺弱 `+12.5%` → 逆抗 **`+18.8%`** | 元素抗性同时缩放伤害、失衡值与异常积蓄；逆抗首领减抗含金量暴涨 **+50%** |");
+md.push("| **3. 通用增伤 vs 独立乘区** | 莱特(+75%)、知更鸟+雪兔4(+55%)、静听4+月光4(+42%)；贯穿/异常/紊乱/橘福福终伤为独立乘区 | `+30%` 通用增伤被稀释至 **`+8.5%~13.5%`**；独立乘区全额生效 | 无减防队伍入队增伤常达 `2.6×~3.6×`，5 号盘换【穿透 24%】通常净赚 `1.5%~4.8%`；橘福福潜能连携+10%/大招+25%终伤与命破贯穿增伤均享独立乘算 |");
+md.push("| **4. 防御区（同相位秽盾+80%防 / 减防 × 穿透）** | 挽昼+星之碑4(40%无视防)、妮可(40%减防) × 5 号穿透盘 × 秽盾+80%加防 | 0 减防下 24% 穿透 `+15.1%`（秽盾下更高）；40% 无视防下骤降至 `+11.0%` | **减防与秽盾+80%加防加算抵消、与穿透率乘算稀释**；秽盾加防与减伤同相位发生，命破无视+80%加防但仍吃通用减伤 |");
+md.push("| **5. 抗性乘区（伤害/失衡/积蓄三通道）** | 顺弱点首领(-20%抗→1.20×) vs 逆抗首领(+20%抗→0.80×) | `+15%` 减抗：顺弱 `+12.5%` → 逆抗 **`+18.8%`** | 元素抗性同时缩放伤害、失衡值与异常积蓄；逆抗首领减抗含金量暴涨 **+50%**；常规紊乱吃被覆盖**底色属性**抗性 |");
 md.push("| **6. 失衡易伤与实轴覆盖** | 5800 韧性疯狗首领 + 8s 短失衡窗口大幅压缩 `sShare` | 纯失衡拐收益缩水 `25%~35%` | 短失衡环境优先上【以太帷幕（叶瞬光常驻 2.05×）】、【扳机常驻 35% 易伤】或【卡薇蕾/蕾菲维三异常轮椅】 |");
 md.push("| **7. 虚拟代理人快照 & 反应体系** | 低精通/低增伤/0穿透同色队友分摊积蓄条；风触发涡流、流明走折光虚芒 | 同条染色按完整虚拟代理人比例折损，同条连爆递增 +2% 积蓄税 | 避开低精通同色工具人（**柚叶甜吓**与**雅/仪玄/叶瞬光独立条**免疫染色）；优先选感电/侵蚀/灼烧/20s烈霜作紊乱底色 |");
 md.push("");
@@ -631,20 +757,20 @@ for (const c of charRowsData) {
 }
 md.push("");
 
-md.push("## 三、6 大 v3.4 危局 / 式舆 / 高塔天气环境稀释与 5 号盘变阵矩阵");
+md.push("## 三、8 大 v3.4.1 危局 / 12·11 式舆 3 间 / 高塔天气环境稀释与 5 号盘变阵矩阵");
 md.push("");
-md.push("| 体系分类 | 预设队伍 | 无Buff基准DPS | 基准5号盘 | 危局·淬火 | 危局·环缭 | 危局·炽灭 | 式舆·炎霆 | 帷幕/命破 | 鏖战高塔(安全轴) | 危局·环缭+24%穿透余量 | 跨天气 5 号盘变阵 |");
-md.push("| :--- | :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |");
+md.push("| 体系分类 | 预设队伍 | 无Buff基准DPS | 基准5号盘 | 危局·淬火 | 危局·环缭 | 危局·炽灭 | 式舆5-1(特佩什) | 式舆5-2(阿瓦鲁斯) | 式舆5-3(空域戒卫) | 帷幕/命破 | 鏖战高塔 | 跨天气 5 号盘变阵 |");
+md.push("| :--- | :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |");
 for (const s of stageMatrixRows) {
   md.push(
-    `| ${s.cat} | **${s.name}** | ${fmtInt(s.baseDps)} | ${s.baseD5} | ${fmtSignedPct(s.perStage.da_34_armorer.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_encircle.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_blazing.gainVsNone)} | ${fmtSignedPct(s.perStage.shiyu_333_r2.gainVsNone)} | ${fmtSignedPct(s.perStage.da_veil.gainVsNone)} | ${fmtSignedPct(s.perStage.tower_high.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_encircle.remPen24)} | ${s.shiftNote} |`
+    `| ${s.cat} | **${s.name}** | ${fmtInt(s.baseDps)} | ${s.baseD5} | ${fmtSignedPct(s.perStage.da_34_armorer.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_encircle.gainVsNone)} | ${fmtSignedPct(s.perStage.da_34_blazing.gainVsNone)} | ${fmtSignedPct(s.perStage.shiyu_341_r1.gainVsNone)} | ${fmtSignedPct(s.perStage.shiyu_341_r2.gainVsNone)} | ${fmtSignedPct(s.perStage.shiyu_341_r3.gainVsNone)} | ${fmtSignedPct(s.perStage.da_veil.gainVsNone)} | ${fmtSignedPct(s.perStage.tower_high.gainVsNone)} | ${s.shiftNote} |`
   );
 }
 md.push("");
 
 md.push("## 四、8 类首领 Boss 防御 / 抗性 / 失衡 / 秽盾 / 积蓄抗压制表");
 md.push("");
-md.push("> 说明：以 **B1 标准首领（953防 / 0%抗 / 4200韧 / 12s失衡）= 100.0%** 为基准，衡量各强队在不同高压 Boss 机制下的真实输出保持率。B7 秽盾按正式服机制施加 `+80%防御`（命破无视）与 `-25%通用减伤`（含命破全职业生效）。");
+md.push("> 说明：以 **B1 标准首领（953防 / 0%抗 / 4200韧 / 12s失衡）= 100.0%** 为基准，衡量各强队在不同高压 Boss 机制下的真实输出保持率。B7 秽盾按正式服机制与同相位协方差公式施加 `+80%防御`（命破无视）与 `-25%通用减伤`（含命破全职业生效）。");
 md.push("");
 md.push("| 体系分类 | 预设队伍 | B1标准DPS | B2顺弱(-20%抗) | B3逆抗(+20%抗) | B4重甲(1588防) | B5脆皮(600防/200%易伤) | B6疯狗(5800韧/8s) | B7秽盾(+80%防/-25%伤) | B8防异常(1.4x) | 失衡占比(标准→疯狗) |");
 md.push("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |");
@@ -655,7 +781,7 @@ for (const b of bossMatrixRows) {
 }
 md.push("");
 
-md.push("## 五、减防 × 穿透同区反稀释 vs 跨区互稀释二维精确速查表");
+md.push("## 五、减防 × 穿透同区反稀释 vs 跨区互稀释二维精确速查表（32 档含秽盾+80%防）");
 md.push("");
 md.push("| 首领防御档位 | 队伍已有减防 / 无视防御 | 0穿乘区 | 24%穿乘区 | 30%穿乘区 | 54%穿乘区 | 0穿换24%穿透净增幅 | 有丽娜30%穿再叠24%穿 | 0穿续叠+20%减防 | 有24%穿续叠+20%减防 | 24%穿反超30%属伤临界点 |");
 md.push("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |");
@@ -691,7 +817,5 @@ for (const sp of anomBarSpecRows) {
 }
 md.push("");
 
-const mdOut = path.join(REPO_ROOT, "docs", "dilution-analysis-v3.4.md");
-fs.writeFileSync(mdOut, md.join("\n"));
-
-console.log(`Done! Generated:\n  - ${path.relative(REPO_ROOT, mdOut)}\n  - ${path.relative(REPO_ROOT, jsonOut)}`);
+fs.writeFileSync(CLI.outMd, md.join("\n"));
+console.log(`Done! Generated:\n  - ${path.relative(REPO_ROOT, CLI.outMd)}\n  - ${path.relative(REPO_ROOT, CLI.outJson)}`);

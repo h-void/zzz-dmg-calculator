@@ -557,17 +557,40 @@ export function analyzeTeamDilution(
     };
   });
 
-  // 2. Disc [5] Showdown (ELEM vs PEN vs ATK%/HP%/DEF%)
-  const statMain = ch.wt === "Rupture" ? "HP%" : ch.wt === "Armorer" ? "DEF%" : "ATK%";
-  const d5Cands = ch.wt === "Rupture" ? ["ELEM", "HP%"] : ["ELEM", "PEN", statMain];
-  const useTeamMetric = ["Support", "Defense", "Stun"].includes(ch.wt);
+  // 2. Disc [5] Showdown (ELEM vs PEN vs ATK%/HP%/DEF% — includes HP%/DEF% for Lucia/Zhao/Robin/Ben & custom scalers!)
+  const hpScalingSupport =
+    ch.id === "1451" || ch.id === "1341" || ch.id === "1661" || ch.customTeamBuff?.convFrom === "init_hp";
+  const defScalingSupport =
+    ch.id === "1121" || ch.customTeamBuff?.convFrom === "init_def";
+  const statMain =
+    ch.wt === "Rupture" || hpScalingSupport
+      ? "HP%"
+      : ch.wt === "Armorer" || defScalingSupport
+      ? "DEF%"
+      : "ATK%";
   const targetBuildMode = targetCfg?.buildMode || "auto";
-  const curD5 =
+  const rawCurD5 =
     targetBuildMode === "pieces"
       ? targetCfg?.pieces?.[4]?.main || srTarget.st?.d5 || "ELEM"
-      : targetBuildMode === "panel" && targetCfg
-      ? inferPanelDisc5Main(targetCfg, d5Cands, statMain)
+      : targetBuildMode === "panel"
+      ? undefined
       : srTarget.st?.d5 || "ELEM";
+  const d5CandSet = new Set<string>(
+    ch.wt === "Rupture" ? ["ELEM", "HP%"] : ["ELEM", "PEN", statMain]
+  );
+  if (hpScalingSupport || defScalingSupport) d5CandSet.add("ATK%");
+  if (rawCurD5 && ["ELEM", "PEN", "ATK%", "HP%", "DEF%"].includes(rawCurD5)) {
+    d5CandSet.add(rawCurD5);
+  }
+  const d5Cands = [...d5CandSet];
+  const useTeamMetric = ["Support", "Defense", "Stun"].includes(ch.wt);
+  const curD5 =
+    targetBuildMode === "panel" && targetCfg
+      ? inferPanelDisc5Main(targetCfg, d5Cands, statMain)
+      : rawCurD5 || "ELEM";
+  if (!d5Cands.includes(curD5) && ["ELEM", "PEN", "ATK%", "HP%", "DEF%"].includes(curD5)) {
+    d5Cands.push(curD5);
+  }
 
   const d5Raw: Array<{ main: string; selfDmg: number; teamDps: number }> = d5Cands.map((cand) => {
     if (cand === curD5) {

@@ -16,10 +16,13 @@ import {
   resolveAgentAnomalyBar,
   resolveBarParentElem
 } from "./anomalyEngine";
+import { CORE_BUFF_SCALE } from "./constants";
 import { calcBuildupResMult, calcDazeResMult } from "./formulas";
 import {
   REF_HUGO_TOTALIZE_MV_PCT,
   REF_HUGO_TOTALIZE_REM_SEC,
+  VORTEX_ICD_SEC,
+  calcAlicePhysicalDisorderMvBonus,
   calcHugoTotalizeDazeRefundRatio,
   calcHugoTotalizeMvPct,
   calcPolarityDisorderFromBase
@@ -1640,10 +1643,53 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
 
   const decibelSync = env?.swapConfig?.decibelSync || "aligned";
   const initDecibelBase = decibelSync === "double_ult" ? 2350 : decibelSync === "sequential" ? 1550 : 1950;
+  const potOnGlobal = env?.potAwakening !== false;
   const velinaMember = activeMembers.find((m) => m.ch.id === "1561") || null;
   const velinaBuildupResShred = velinaMember
-    ? (0.14 + (velinaMember.aa?.active ? 0.07 : 0))
+    ? (0.07 + (velinaMember.aa?.active ? 0.07 : 0))
     : 0;
+  const hasSethAa = activeMembers.some((m) => m.ch.id === "1271" && m.aa?.active);
+  const hasGraceM2 = activeMembers.some((m) => m.ch.id === "1181" && Number(m.m ?? m.cfg?.m ?? 0) >= 2);
+  const hasAriaM1 = activeMembers.some((m) => m.ch.id === "1501" && Number(m.m ?? m.cfg?.m ?? 0) >= 1);
+  const nangongMember = activeMembers.find((m) => m.ch.id === "1511") || null;
+  const sethM2Member = activeMembers.find((m) => m.ch.id === "1271" && Number(m.m ?? m.cfg?.m ?? 0) >= 2) || null;
+  const yuzuhaMember = activeMembers.find((m) => m.ch.id === "1411") || null;
+
+  const resolveStageBuildup = (ch: any): number => {
+    let b = 0;
+    const sb = env?.stageBuffs;
+    if (sb && typeof sb === "object") {
+      b += Number(sb.buildup) || 0;
+      if (Array.isArray(sb.rules)) {
+        const anomCount = activeMembers.filter((x) => x.ch.wt === "Anomaly").length;
+        const armorerCount = activeMembers.filter((x) => x.ch.wt === "Armorer").length;
+        const teamHasVeil = activeMembers.some((x) =>
+          ["1451", "1431", "1501", "1551", "1341", "1491"].includes(x.ch.id)
+        );
+        const teamHasAnomCrit = activeMembers.some(
+          (x) =>
+            ["1261", "1641"].includes(x.ch.id) ||
+            (x.ch.id === "1501" && Number(x.m ?? x.cfg?.m ?? 0) >= 1)
+        );
+        for (const r of sb.rules) {
+          if (!r || !r.buildup) continue;
+          if (Array.isArray(r.roles) && r.roles.length > 0 && !r.roles.includes(ch.wt)) continue;
+          if (Array.isArray(r.elems) && r.elems.length > 0 && !r.elems.includes(ch.eb)) continue;
+          if (r.requireTeam) {
+            if (r.requireTeam === "veil" && !teamHasVeil) continue;
+            if (r.requireTeam === "anomCrit" && !teamHasAnomCrit) continue;
+            if (r.requireTeam === "anomaly" && anomCount < 1) continue;
+            if (r.requireTeam === "armorer" && armorerCount < 1) continue;
+          }
+          b += Number(r.buildup) || 0;
+        }
+      }
+    }
+    if (env?.bossRoomMods?.buildupBonus) {
+      b += Number(env.bossRoomMods.buildupBonus) || 0;
+    }
+    return b;
+  };
 
   const agentStates = new Map<string, AgentRuntime>();
   activeMembers.forEach((m, idx) => {
@@ -1651,6 +1697,12 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     const st = m.sheet;
     const fp = m.fourPc || m.cfg?.fourPc || ch.def4pc || "啄木";
     const twoPc = m.twoPc || m.cfg?.twoPc || ch.def2pc || "";
+    const potOn =
+      m.cfg?.potOverride === "on"
+        ? true
+        : m.cfg?.potOverride === "off"
+        ? false
+        : potOnGlobal;
 
     // Authentic ZZZ specialty resource dispatch: Rupture Adrenaline (2.0/s) & Armorer Sharpness are ER%-immune!
     let resourceType: "energy" | "adrenaline" | "sharpness" = "energy";
@@ -1686,19 +1738,76 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
       (ch.wt === "Stun" ? 0.18 : 0);
     const dazeMult = Math.max(0.25, (impVal / 118.0) * (1 + dazeBonus) * dazeResM);
 
-    const coreLv = Math.max(0, Math.min(6, Math.round(Number(m.cfg?.coreLv ?? 6))));
-    const coreScale = 0.45 + (coreLv / 6.0) * 0.55;
+    const rawCoreLv = Number(m.cfg?.coreLv ?? m.coreLv ?? 6);
+    const coreLv = Number.isFinite(rawCoreLv) ? Math.max(0, Math.min(6, Math.round(rawCoreLv))) : 6;
+    const coreScale = CORE_BUFF_SCALE[coreLv] ?? 1.0;
     const initErForAm = st?.init_er ?? erPerSec;
     let amVal = st ? st.init_am + (st.eff?.c_am_flat || 0) : ch.am || 100;
     if (ch.id === "1561" && initErForAm > 1.2) {
       amVal += Math.min(84, (initErForAm - 1.2) * 50) * coreScale;
-    } else if (ch.id === "1651" && initErForAm > 1.2) {
-      amVal += Math.min(140, ((initErForAm - 1.2) / 0.12) * 10) * coreScale;
+    } else if (ch.id === "1651" && m.aa?.active && initErForAm > 1.2) {
+      amVal += Math.min(140, Math.floor((initErForAm - 1.2 + 1e-9) / 0.12) * 10);
     }
-    const buildupBonus = st?.eff?.buildup || 0;
+    if (potOn && ch.id === "1171" && initErForAm >= 1.8) {
+      amVal += Math.min(25, ((initErForAm - 1.8) / 0.1) * 2.5);
+    } else if (potOn && ch.id === "1331") {
+      amVal += 18;
+    }
+
+    const agentBar = resolveAgentAnomalyBar(ch);
+    const parentElem = resolveBarParentElem(agentBar);
+    const mLv = Number(m.m ?? m.cfg?.m ?? 0);
+    const ariaM1Self = ch.id === "1501" && mLv >= 1 ? 0.10 : 0;
+    const graceM2Self = ch.id === "1181" && mLv >= 2 ? 0.085 : 0;
+    const effBuildupClean = Math.max(0, (st?.eff?.buildup || 0) - ariaM1Self - graceM2Self);
+    const aaBuildup = m.aa?.active
+      ? ch.id === "1171"
+        ? 0.45
+        : ch.id === "1221"
+        ? 0.35
+        : ch.id === "1261" || ch.id === "1541"
+        ? 0.30
+        : ch.id === "1511" || ch.id === "1561"
+        ? 0.15
+        : ch.id === "1621"
+        ? 0.30
+        : 0
+      : 0;
+    const vivPotBuildup = potOn && ch.id === "1331" ? 0.28 : 0;
+    const cCrEst =
+      (st?.init_cr ?? ch.cr ?? 0.05) +
+      (ch.prof?.self_cr || 0) * coreScale +
+      (st?.f4?.c_cr || 0) +
+      (st?.eff?.c_cr || 0);
+    const miyabiCrBuildup = ch.prof?.cr_to_buildup ? Math.min(0.80, Math.max(0, cCrEst)) : 0;
+    const bbBuildup = bangboo?.elemBuildup?.[parentElem] || 0;
+    const stageBuildup = resolveStageBuildup(ch);
+    let teamBuildup = 0;
+    if (nangongMember && ch.id !== "1511") {
+      const nUp = Number(nangongMember.uptime ?? nangongMember.cfg?.uptime ?? 1.0);
+      teamBuildup += (0.135 + (nangongMember.aa?.active ? 0.15 : 0)) * nUp;
+    } else if (ch.id === "1511") {
+      teamBuildup += 0.135 * Number(m.uptime ?? m.cfg?.uptime ?? 1.0);
+    }
+    if (sethM2Member && ch.id !== "1271") {
+      teamBuildup += 0.15 * Number(sethM2Member.uptime ?? sethM2Member.cfg?.uptime ?? 1.0);
+    }
+    if (yuzuhaMember) {
+      const yAm = Number(yuzuhaMember.sheet?.init_am ?? yuzuhaMember.ch?.am ?? 100);
+      if (yAm > 100) {
+        teamBuildup += Math.min(0.20, (yAm - 100) * 0.002) * Number(yuzuhaMember.uptime ?? yuzuhaMember.cfg?.uptime ?? 1.0);
+      }
+    }
+    const buildupBonus =
+      effBuildupClean + aaBuildup + vivPotBuildup + miyabiCrBuildup + bbBuildup + stageBuildup + teamBuildup;
+
     const buildupResShred =
-      (freedomBluesElems.has(ch.eb) ? 0.20 : 0) +
-      (ch.eb !== "Lumiflux" ? velinaBuildupResShred : 0);
+      (freedomBluesElems.has(parentElem) ? 0.20 : 0) +
+      (parentElem !== "Lumiflux" ? velinaBuildupResShred : 0) +
+      (hasSethAa && parentElem !== "Lumiflux" ? 0.20 : 0) +
+      (hasGraceM2 && parentElem === "Electric" ? 0.085 : 0) +
+      (hasAriaM1 && parentElem === "Ether" ? 0.10 : 0) +
+      (st?.eff?.buildup_res_shred || 0);
     const buildupResM = calcBuildupResMult(elemRes, buildupResShred);
     const anomMult = Math.max(0.25, (amVal / 115.0) * (1 + buildupBonus) * buildupResM);
 
@@ -1772,6 +1881,9 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
   let autoStunTriggered = false;
   let autoStunStartSec: number | null = null;
   let autoStunEndSec: number | null = null;
+  let realStunSecCycle = 0;
+  let carriedStunAtWrap = 0;
+  let cycleNewStunStartSec: number | null = null;
   let totalizeTriggered = false;
 
   const anomGauges: Record<string, number> = {};
@@ -1779,6 +1891,8 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
   const barProcCounts: Record<string, number> = {};
   const activeAnomalies: Record<string, { start: number; until: number; ownerCid: string; ownerAtk: number }> = {};
   let lastDisorderSec = -99;
+  let lastVortexSec = -99;
+  let vortexIcdHits = 0;
 
   const hasSunbringer = activeMembers.some((m) => m.ch.id === "1601");
   const sunMember = activeMembers.find((m) => m.ch.id === "1601") || null;
@@ -1963,6 +2077,9 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
       autoStunTriggered = inStun;
       autoStunStartSec = inStun ? 0 : null;
       autoStunEndSec = null;
+      realStunSecCycle = 0;
+      cycleNewStunStartSec = null;
+      vortexIcdHits = 0;
       totalizeTriggered = false;
       jinmieTotalMv = 0;
       voidflareCount = 0;
@@ -2132,7 +2249,8 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
             if (!aSpec || aSpec.canTriggerDisorder === false) continue;
             const rem = activeInfo.until - tEv;
             const aExt = barDurExt[aBar] || 0;
-            const baseMv = calcAuthenticDisorderMv(aBar, rem, aExt);
+            const aliceExtraMv = calcAlicePhysicalDisorderMvBonus(activeMembers, aBar, rem);
+            const baseMv = calcAuthenticDisorderMv(aBar, rem, aExt, aliceExtraMv);
             if (baseMv > bestBaseMv) {
               bestBaseMv = baseMv;
               bestBar = aBar;
@@ -2627,7 +2745,10 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
             dazeGauge = 0;
             if (record) {
               peakDaze = dazeThreshold;
-              if (!autoStunTriggered) {
+              if (cycleNewStunStartSec === null) {
+                cycleNewStunStartSec = tNext;
+              }
+              if (!autoStunTriggered || autoStunStartSec === 0) {
                 autoStunTriggered = true;
                 autoStunStartSec = tNext;
                 autoStunEndSec = Math.min(cycleSec + 4.0, tNext + maxStunDur + 1.0);
@@ -2636,6 +2757,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
             grantDecibels(leadDazeCid, 200, record);
           }
         } else {
+          if (record) realStunSecCycle += segDt;
           if (stunPauseRem > EPS) {
             const consumedPause = Math.min(segDt, stunPauseRem);
             stunPauseRem = Math.max(0, stunPauseRem - consumedPause);
@@ -2699,9 +2821,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
               icefireUntil = Math.max(icefireUntil, tNext + durSec);
             }
 
-            let disorderFiredHere = false;
-
-            // Wind (风化/污染/涡流): Windswept sets 30s (+20s Roxy AA) Contamination & triggers Vortex on active non-Wind anomaly!
+            // Wind (风化/污染/涡流): Windswept sets 30s (+20s Roxy AA) Contamination & triggers Vortex on active non-Wind anomaly (with 3.0s ICD)!
             if (bar === "Wind") {
               windsweptUntil = Math.max(windsweptUntil, tNext + durSec);
               let bestVortexBar: AnomalyBarCode | null = null;
@@ -2726,96 +2846,55 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
                 const uElem = resolveBarParentElem(bestVortexBar);
                 contaminatedBar = bestVortexBar;
                 contaminatedElem = uElem;
-                delete activeAnomalies[bestVortexBar];
-                grantDecibels(actorCid, 220, record);
-                const mvPct = Math.round(bestVortexMv * 100);
-                if (record) {
-                  vortexEvents.push({
-                    t: tNext,
-                    triggerBar: "Wind",
-                    underlayBar: bestVortexBar,
-                    underlayZh: uSpec.zhName,
-                    underlayElem: uElem,
-                    actorCid,
-                    tRem: bestVortexRem,
-                    mvPct,
-                    triggeredByWind: true
-                  });
-                  if (actorBlock) {
-                    actorBlock._vortexEvent = {
-                      t: Number(tNext.toFixed(2)),
+                if (tNext - lastVortexSec < VORTEX_ICD_SEC - EPS) {
+                  if (record) {
+                    vortexIcdHits += 1;
+                    pushDebuffWin("windswept", `风化·污染(${uSpec.zhName})`, tNext, tNext + durSec);
+                  }
+                } else {
+                  lastVortexSec = tNext;
+                  delete activeAnomalies[bestVortexBar];
+                  grantDecibels(actorCid, 220, record);
+                  const mvPct = Math.round(bestVortexMv * 100);
+                  if (record) {
+                    vortexEvents.push({
+                      t: tNext,
+                      triggerBar: "Wind",
                       underlayBar: bestVortexBar,
                       underlayZh: uSpec.zhName,
-                      tRem: Number(bestVortexRem.toFixed(1)),
+                      underlayElem: uElem,
+                      actorCid,
+                      tRem: bestVortexRem,
                       mvPct,
                       triggeredByWind: true
-                    };
+                    });
+                    if (actorBlock) {
+                      actorBlock._vortexEvent = {
+                        t: Number(tNext.toFixed(2)),
+                        underlayBar: bestVortexBar,
+                        underlayZh: uSpec.zhName,
+                        tRem: Number(bestVortexRem.toFixed(1)),
+                        mvPct,
+                        triggeredByWind: true
+                      };
+                    }
+                    settlementEvents.push({
+                      t: tNext,
+                      kind: "vortex",
+                      cid: actorCid,
+                      label: `涡流·${uSpec.zhName} ${mvPct}%`,
+                      mvValue: mvPct,
+                      detail: `风化引爆底色【${uSpec.zhName}】(余${bestVortexRem.toFixed(1)}s) 触发【风化涡流】AoE结算 (${mvPct}%)，目标进入${uSpec.zhName}污染状态`
+                    });
+                    pushDebuffWin("windswept", `风化·污染(${uSpec.zhName})`, tNext, tNext + durSec);
                   }
-                  settlementEvents.push({
-                    t: tNext,
-                    kind: "vortex",
-                    cid: actorCid,
-                    label: `涡流·${uSpec.zhName} ${mvPct}%`,
-                    mvValue: mvPct,
-                    detail: `风化引爆底色【${uSpec.zhName}】(余${bestVortexRem.toFixed(1)}s) 触发【风化涡流】AoE结算 (${mvPct}%)，目标进入${uSpec.zhName}污染状态`
-                  });
-                  pushDebuffWin("windswept", `风化·污染(${uSpec.zhName})`, tNext, tNext + durSec);
                 }
               } else if (record) {
                 pushDebuffWin("windswept", ext > 0 ? "风化·污染50s" : "风化·污染30s", tNext, tNext + durSec);
               }
             } else if (barSpec.canTriggerDisorder !== false) {
-              // Regular Disorder check (ONLY between bars with canTriggerDisorder !== false; Wind triggers Vortex!)
-              let bestUnderlay: AnomalyBarCode | null = null;
-              let bestUnderlayMv = -1;
-              let bestUnderlayRem = 0;
-              for (const [otherBarStr, activeInfo] of Object.entries(activeAnomalies)) {
-                const otherBar = otherBarStr as AnomalyBarCode;
-                if (otherBar === bar || activeInfo.until <= tNext + EPS) continue;
-                const otherSpec = ANOMALY_BAR_SPECS[otherBar];
-                if (!otherSpec || otherSpec.canTriggerDisorder === false) continue;
-                const tRem = activeInfo.until - tNext;
-                const otherExt = barDurExt[otherBar] || 0;
-                const mv = calcAuthenticDisorderMv(otherBar, tRem, otherExt);
-                if (mv > bestUnderlayMv) {
-                  bestUnderlayMv = mv;
-                  bestUnderlay = otherBar;
-                  bestUnderlayRem = tRem;
-                }
-              }
-              if (bestUnderlay) {
-                if (tNext - lastDisorderSec < DISORDER_ICD_SEC - EPS) {
-                  if (record) {
-                    disorderEvents.push({
-                      t: tNext,
-                      triggerBar: bar,
-                      underlayBar: bestUnderlay,
-                      underlayZh: ANOMALY_BAR_SPECS[bestUnderlay].zhName,
-                      tRem: bestUnderlayRem,
-                      mvPct: 0,
-                      icdBlocked: true
-                    });
-                  }
-                } else {
-                  disorderFiredHere = true;
-                  lastDisorderSec = tNext;
-                  delete activeAnomalies[bestUnderlay];
-                  grantDecibels(actorCid, 220, record);
-                  if (record) {
-                    disorderEvents.push({
-                      t: tNext,
-                      triggerBar: bar,
-                      underlayBar: bestUnderlay,
-                      underlayZh: ANOMALY_BAR_SPECS[bestUnderlay].zhName,
-                      tRem: bestUnderlayRem,
-                      mvPct: Math.round(bestUnderlayMv * 100),
-                      icdBlocked: false
-                    });
-                  }
-                }
-              }
-
-              // Non-Wind non-Lumiflux Anomaly proc while Windswept is active -> ALSO triggers Vortex & updates Contamination!
+              // While Windswept is active, non-Wind non-Lumiflux Anomaly procs are intercepted into Wind Vortex
+              // (REPLACING Regular Disorder — never double-settling Disorder + Vortex on the same proc!) with 3.0s Vortex ICD.
               const windIsActiveNow =
                 tNext < windsweptUntil - EPS ||
                 Boolean(activeAnomalies.Wind && activeAnomalies.Wind.until > tNext + EPS);
@@ -2824,43 +2903,107 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
                 const prevContam = contaminatedBar;
                 contaminatedBar = bar;
                 contaminatedElem = uElem;
-                const vMv = calcAuthenticVortexMv(bar, durSec, ext);
-                const mvPct = Math.round(vMv * 100);
-                if (!disorderFiredHere) {
-                  grantDecibels(actorCid, 220, record);
+                // Overwrite any prior non-Wind non-Lumiflux active anomaly slot cleanly
+                for (const otherBarStr of Object.keys(activeAnomalies)) {
+                  if (otherBarStr !== "Wind" && otherBarStr !== "Lumiflux" && otherBarStr !== bar) {
+                    delete activeAnomalies[otherBarStr];
+                  }
                 }
-                if (record) {
-                  vortexEvents.push({
-                    t: tNext,
-                    triggerBar: bar,
-                    underlayBar: bar,
-                    underlayZh: barSpec.zhName,
-                    underlayElem: uElem,
-                    actorCid,
-                    tRem: durSec,
-                    mvPct,
-                    triggeredByWind: false
-                  });
-                  if (actorBlock) {
-                    actorBlock._vortexEvent = {
-                      t: Number(tNext.toFixed(2)),
+                if (tNext - lastVortexSec < VORTEX_ICD_SEC - EPS) {
+                  if (record) {
+                    vortexIcdHits += 1;
+                    if (prevContam !== bar) {
+                      pushDebuffWin("windswept", `风化·污染(${barSpec.zhName})`, tNext, Math.max(tNext + durSec, windsweptUntil));
+                    }
+                  }
+                } else {
+                  lastVortexSec = tNext;
+                  const vMv = calcAuthenticVortexMv(bar, durSec, ext);
+                  const mvPct = Math.round(vMv * 100);
+                  grantDecibels(actorCid, 220, record);
+                  if (record) {
+                    vortexEvents.push({
+                      t: tNext,
+                      triggerBar: bar,
                       underlayBar: bar,
                       underlayZh: barSpec.zhName,
-                      tRem: Number(durSec.toFixed(1)),
+                      underlayElem: uElem,
+                      actorCid,
+                      tRem: durSec,
                       mvPct,
                       triggeredByWind: false
-                    };
+                    });
+                    if (actorBlock) {
+                      actorBlock._vortexEvent = {
+                        t: Number(tNext.toFixed(2)),
+                        underlayBar: bar,
+                        underlayZh: barSpec.zhName,
+                        tRem: Number(durSec.toFixed(1)),
+                        mvPct,
+                        triggeredByWind: false
+                      };
+                    }
+                    settlementEvents.push({
+                      t: tNext,
+                      kind: "vortex",
+                      cid: actorCid,
+                      label: `涡流·${barSpec.zhName} ${mvPct}%`,
+                      mvValue: mvPct,
+                      detail: `风化状态下触发【${barSpec.zhName}】引起【风化涡流】AoE结算 (${mvPct}%)，刷新单一污染属性为${barSpec.zhName}`
+                    });
+                    if (prevContam !== bar) {
+                      pushDebuffWin("windswept", `风化·污染(${barSpec.zhName})`, tNext, Math.max(tNext + durSec, windsweptUntil));
+                    }
                   }
-                  settlementEvents.push({
-                    t: tNext,
-                    kind: "vortex",
-                    cid: actorCid,
-                    label: `涡流·${barSpec.zhName} ${mvPct}%`,
-                    mvValue: mvPct,
-                    detail: `风化状态下触发【${barSpec.zhName}】引起【风化涡流】AoE结算 (${mvPct}%)，刷新单一污染属性为${barSpec.zhName}`
-                  });
-                  if (prevContam !== bar) {
-                    pushDebuffWin("windswept", `风化·污染(${barSpec.zhName})`, tNext, Math.max(tNext + durSec, windsweptUntil));
+                }
+              } else {
+                // Regular Disorder check (ONLY when Windswept is NOT active; includes Alice Physical Disorder bonus!)
+                let bestUnderlay: AnomalyBarCode | null = null;
+                let bestUnderlayMv = -1;
+                let bestUnderlayRem = 0;
+                for (const [otherBarStr, activeInfo] of Object.entries(activeAnomalies)) {
+                  const otherBar = otherBarStr as AnomalyBarCode;
+                  if (otherBar === bar || activeInfo.until <= tNext + EPS) continue;
+                  const otherSpec = ANOMALY_BAR_SPECS[otherBar];
+                  if (!otherSpec || otherSpec.canTriggerDisorder === false) continue;
+                  const tRem = activeInfo.until - tNext;
+                  const otherExt = barDurExt[otherBar] || 0;
+                  const aliceExtraMv = calcAlicePhysicalDisorderMvBonus(activeMembers, otherBar, tRem);
+                  const mv = calcAuthenticDisorderMv(otherBar, tRem, otherExt, aliceExtraMv);
+                  if (mv > bestUnderlayMv) {
+                    bestUnderlayMv = mv;
+                    bestUnderlay = otherBar;
+                    bestUnderlayRem = tRem;
+                  }
+                }
+                if (bestUnderlay) {
+                  if (tNext - lastDisorderSec < DISORDER_ICD_SEC - EPS) {
+                    if (record) {
+                      disorderEvents.push({
+                        t: tNext,
+                        triggerBar: bar,
+                        underlayBar: bestUnderlay,
+                        underlayZh: ANOMALY_BAR_SPECS[bestUnderlay].zhName,
+                        tRem: bestUnderlayRem,
+                        mvPct: 0,
+                        icdBlocked: true
+                      });
+                    }
+                  } else {
+                    lastDisorderSec = tNext;
+                    delete activeAnomalies[bestUnderlay];
+                    grantDecibels(actorCid, 220, record);
+                    if (record) {
+                      disorderEvents.push({
+                        t: tNext,
+                        triggerBar: bar,
+                        underlayBar: bestUnderlay,
+                        underlayZh: ANOMALY_BAR_SPECS[bestUnderlay].zhName,
+                        tRem: bestUnderlayRem,
+                        mvPct: Math.round(bestUnderlayMv * 100),
+                        icdBlocked: false
+                      });
+                    }
                   }
                 }
               }
@@ -2938,6 +3081,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     astralStacks = 0;
   }
   lastDisorderSec -= cycleSec;
+  lastVortexSec -= cycleSec;
 
   agentStates.forEach((st) => {
     st.hormoneUntil = st.hormoneUntil > cycleSec ? st.hormoneUntil - cycleSec : -1;
@@ -2957,15 +3101,23 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     }
   }
 
-  // Carry over Daze cleanly (cap partial non-stun carry-over so Cycle 1 models natural stun entry)
+  // Carry over Stun / Daze cleanly across Cycle 0 -> Cycle 1 periodic boundary (no hard wipe of active stun!)
   if (inStun) {
-    // If Cycle 0 ended inside stun, wrap remaining stun duration cleanly or reset for next rotation
-    inStun = false;
-    stunRemSec = 0;
-    stunPauseRem = 0;
+    if (stunRemSec <= 1e-6) {
+      inStun = false;
+      stunRemSec = 0;
+      stunPauseRem = 0;
+      carriedStunAtWrap = 0;
+    } else {
+      stunPauseRem = Math.max(0, stunPauseRem);
+      carriedStunAtWrap = stunRemSec;
+    }
     dazeGauge = 0;
-  } else if (dazeGauge > dazeThreshold * 0.65) {
-    dazeGauge = dazeThreshold * 0.65;
+  } else {
+    carriedStunAtWrap = 0;
+    if (dazeGauge > dazeThreshold * 0.65) {
+      dazeGauge = dazeThreshold * 0.65;
+    }
   }
 
   runSingleCycle(true);
@@ -3205,8 +3357,14 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     exposedSec,
     stunStartSec,
     stunEndSec,
-    outStunSec: Math.max(2.0, stunStartSec),
-    inStunSec: Math.max(2.5, stunEndSec - stunStartSec),
+    outStunSec:
+      carriedStunAtWrap > 1e-6 && realStunSecCycle > 0
+        ? Math.max(2.0, cycleSec - realStunSecCycle)
+        : Math.max(2.0, stunStartSec),
+    inStunSec:
+      carriedStunAtWrap > 1e-6 && realStunSecCycle > 0
+        ? Math.max(2.5, realStunSecCycle)
+        : Math.max(2.5, stunEndSec - stunStartSec),
     bossStunIntervalSec,
     nicoleCov: hasNicole ? nicoleCovByCid[carryCid] : null,
     rinaCov: hasRina ? rinaCovByCid[carryCid] : null,
@@ -3239,6 +3397,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     autoStunTriggered,
     autoStunStartSec,
     autoStunEndSec,
+    carriedStunAtWrap: Number(carriedStunAtWrap.toFixed(2)),
     dazeFillRatio,
     totalizeTriggered,
     stunDesyncBlocks,
@@ -3252,6 +3411,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     vortexEvents,
     vortexCount,
     vortexAvgMv,
+    vortexIcdHits,
     refringeEvents,
     refringeCount,
     voidflareCount,

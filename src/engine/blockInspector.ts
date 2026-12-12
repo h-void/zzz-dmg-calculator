@@ -6,6 +6,7 @@
 // using shared pure math primitives from `formulas.ts` (zero drift with simulator.ts).
 // ============================================================================
 
+import { CORE_BUFF_SCALE } from "./constants";
 import {
   calcCritMult,
   calcDirectDmgMult,
@@ -81,35 +82,95 @@ export function getMoveCatLabelZh(cat: string): string {
 }
 
 function resolveSlotCoreScale(sr: any): number {
-  const lv = Number(sr?.cfg?.coreLv ?? sr?.coreLv ?? 6);
-  const clamped = Math.max(0, Math.min(6, Math.round(lv)));
-  return 0.45 + (clamped / 6.0) * 0.55;
+  const rawLv = Number(sr?.cfg?.coreLv ?? sr?.coreLv ?? 6);
+  const clamped = Number.isFinite(rawLv) ? Math.max(0, Math.min(6, Math.round(rawLv))) : 6;
+  return CORE_BUFF_SCALE[clamped] ?? 1.0;
 }
 
-/**
- * Evaluates instantaneous multipliers and expected damage for a single timeline block
- * by adjusting the slot's average multipliers for this block's exact stun window,
- * skill category bonus, short-duration buff overlaps, truncation, and resource scaling.
- */
-export function evaluateTimelineBlockDetail(
-  blk: any,
-  sim: any,
-  env: any,
-  tl: any
-): TimelineBlockDamageDetail | null {
-  if (!blk || !sim?.slotResults?.length) return null;
-  const tele =
-    (blk.id !== undefined ? tl?.blockTelemetryById?.[blk.id] : null) ??
-    (blk.uid !== undefined ? tl?.blockTelemetryById?.[blk.uid] : null) ??
-    tl?.annotatedBlocks?.find(
-      (ab: any) => (blk.id !== undefined && ab.id === blk.id) || (blk.uid !== undefined && ab.uid === blk.uid)
-    ) ??
-    null;
-  const b = tele ? { ...blk, ...tele } : blk;
+interface AgentBlockContext {
+  sr: any;
+  bd: any;
+  ch: any;
+  wt: string;
+  activeResults: any[];
+  nicoleSlot: any;
+  rinaSlot: any;
+  hasNicole: boolean;
+  hasRina: boolean;
+  hasHormone: boolean;
+  hasAstral: boolean;
+  hasSwing: boolean;
+  hasMoonlight: boolean;
+  hasProto: boolean;
+  hasIceOrFrost: boolean;
+  inStunVal: number;
+  outStunVal: number;
+  miasma: ReturnType<typeof resolveMiasmaParams>;
+  miasmaMult: number;
+  universalBaseDmg: number;
+  avgDirectDmgMult: number;
+  windCtx: any;
+  lumCtx: any;
+  windElemShare: number;
+  windElemBonus: number;
+  sheerDmgZone: number;
+  sharpDmgZone: number;
+  anomDmgZone: number;
+  refAvgDmgM: number;
+  refAvgAnomDmgM: number;
+  cdResMult: number;
+  canUseCritForBlock: boolean;
+  nicoleShredFull: number;
+  rinaPenFull: number;
+  enemyDef: number;
+  penFlat: number;
+  agentLv: number;
+  directShare: number;
+  anomSettleShare: number;
+  jinmieShare: number;
+}
 
-  const sr = sim.slotResults.find((r: any) => r.ch?.id === b.cid) || sim.slotResults[0];
-  if (!sr || !sr.bd) return null;
+interface BlockInstantPhysics {
+  realStunFrac: number;
+  covNicole: number;
+  covRina: number;
+  covHormone: number;
+  covFrostbite: number;
+  covProto: number;
+  covSwing: number;
+  covMoonlight: number;
+  avgAstral: number;
+  covWindContam: number;
+  truncFactor: number;
+  resourceFactor: number;
+  catSpecBonus: number;
+  instDirectDmgMult: number;
+  blockStunMult: number;
+  blockDmgM: number;
+  blockBaseVal: number;
+  blockCritM: number;
+  blockDefM: number;
+  blockResM: number;
+  directMultRatio: number;
+  anomMultRatio: number;
+  mvShare: number;
+  anomRaw: number;
+  jinmieRaw: number;
+  rawMv: number;
+  effMv: number;
+}
 
+interface AgentNormCacheEntry {
+  simRef: any;
+  envSig: string;
+  pctByBlock: Map<any, number>;
+  pctById: Map<string | number, number>;
+  pctByFallbackKey: Map<string, number>;
+}
+
+const _AGENT_NORM_CACHE = new WeakMap<object, Map<string, AgentNormCacheEntry>>();
+
+function buildAgentBlockContext(sr: any, sim: any, env: any): AgentBlockContext {
   const bd = sr.bd;
   const ledger = bd.ledger;
   const ch = sr.ch;
@@ -127,31 +188,11 @@ export function evaluateTimelineBlockDetail(
   const hasProto = activeResults.some((r) => r.fourPc === "原始");
   const hasIceOrFrost = activeResults.some((r) => r.ch?.eb === "Ice");
 
-  const realStunFrac = Number(b._realStunFrac ?? (b.phase === "stun" ? 1 : 0));
-  const covNicole = Number(b._covNicole ?? 0);
-  const covRina = Number(b._covRina ?? 0);
-  const covHormone = Number(b._covHormone ?? 0);
-  const covFrostbite = Number(b._covFrostbite ?? 0);
-  const covProto = Number(b._covProto ?? 0);
-  const covSwing = Number(b._covSwing ?? 0);
-  const covMoonlight = Number(b._covMoonlight ?? 0);
-  const avgAstral = Number(b._avgAstral ?? 0);
-
-  const truncFactor = Number(b._effFactor ?? 1.0);
-  const resourceFactor = Number(b._resourceScale ?? 1.0);
-
-  // Instantaneous Stun multiplier for this block
   const inStunVal = Number(bd.inStunVal ?? env?.stunMultBase ?? 1.5);
   const outStunVal = Number(bd.outStunVal ?? 1.0);
-  const blockStunMult = realStunFrac * inStunVal + (1 - realStunFrac) * outStunVal;
-
-  // Authentic Miasma Shield params (DMG Taken reduction applies to ALL specialties incl. Rupture!)
-  const miasma = resolveMiasmaParams(env);
+  const miasma = resolveMiasmaParams(env, env?.bossRoomMods);
   const miasmaMult = calcMiasmaDmgTakenMult(miasma);
 
-  // Instantaneous Skill-Category DMG% multiplier adjustment (strictly universal base + per-cat bonus, no double-count!)
-  const catKey = b.cat === "qa" || b.cat === "parry" ? "dash" : b.cat;
-  const catSpecBonus = Number(bd.catSpecBonus?.[catKey] || 0);
   const avgSkillWeighted = Number(ledger?.dmg?.skillCatWeighted || 0);
   const universalBaseDmg = Number(bd.universalDmgBonus ?? bd.baseDmgBonus ?? 0);
   const avgDirectDmgMult = Number(bd.directDmgMult ?? ledger?.dmg?.directDmgMult ?? 1.0);
@@ -175,47 +216,12 @@ export function evaluateTimelineBlockDetail(
             (windElemShare > 0 ? windElemShare * (windCtx.tempestCoef || 0.10) : Math.max(0, avgDirectDmgMult - 1.0))
         )
       : 0;
-  // Reconcile instantaneous Wind Contamination window if timeline annotated `_covWindContam`
-  const covWindContam =
-    b._covWindContam !== undefined
-      ? Math.max(0, Math.min(1, Number(b._covWindContam)))
-      : windElemShare;
-  const instDirectDmgMult =
-    b._covWindContam !== undefined && windCtx?.active && ch.eb !== "Lumiflux" && windCtx.windUptime > 1e-6
-      ? 1.0 + covWindContam * (windElemBonus / Math.max(1e-6, windCtx.windUptime))
-      : avgDirectDmgMult;
 
   const sheerDmgZone = Number(bd.sheerDmgZone ?? (wt === "Rupture" ? Math.max(0, Number(ledger?.dmg?.indepMult ?? 1) - 1) : 0));
   const sharpDmgZone = Number(bd.sharpDmgZone ?? (wt === "Armorer" ? Math.max(0, Number(ledger?.dmg?.indepMult ?? 1) - 1) : 0));
+  const anomDmgZone = Number(bd.anomDmgZone ?? bd.dmgZones?.anomDmgZone ?? 0);
 
-  // Adjust DMG% for instantaneous short-buff overlaps vs cycle average
-  let shortBuffDelta = 0;
-  if (hasAstral && tl) {
-    const avgStacks = Number(tl.astralStacksAvg ?? sim.qaSwap?.astralStacks ?? 0);
-    shortBuffDelta += (avgAstral - avgStacks) * 0.08;
-  }
-  if (hasSwing && tl) {
-    const avgSwing = Number(tl.swingCov ?? 1.0);
-    shortBuffDelta += (covSwing - avgSwing) * 0.15;
-  }
-  if (hasMoonlight && tl) {
-    const avgMl = Number(tl.moonlightCov ?? 1.0);
-    shortBuffDelta += (covMoonlight - avgMl) * 0.18;
-  }
-  if (hasProto && tl) {
-    const avgProto = Number(tl.protoCov ?? 0.7);
-    shortBuffDelta += (covProto - avgProto) * 0.15;
-  }
-
-  const instUniversalDmg = universalBaseDmg + shortBuffDelta;
-  const blockDmgM =
-    wt === "Rupture"
-      ? calcSheerDmgMult(instUniversalDmg, catSpecBonus, sheerDmgZone, instDirectDmgMult, miasmaMult)
-      : wt === "Armorer"
-      ? calcSharpDmgMult(instUniversalDmg, catSpecBonus, sharpDmgZone, instDirectDmgMult, miasmaMult)
-      : calcDirectDmgMult(instUniversalDmg, catSpecBonus, instDirectDmgMult, miasmaMult);
-
-  // Reference cycle-average Direct/Skill DMG multiplier for ratio comparison (prevents Anomaly anomDmgM mismatch! #8 H2)
+  // Reference cycle-average Direct/Skill DMG multiplier for direct channel ratio comparison
   const refAvgDmgM =
     bd.directDmgM !== undefined
       ? Number(bd.directDmgM)
@@ -227,32 +233,12 @@ export function evaluateTimelineBlockDetail(
       ? calcDirectDmgMult(universalBaseDmg, avgSkillWeighted, avgDirectDmgMult, miasmaMult)
       : Number(bd.dmgM || 1.0);
 
-  // Adjust Base ATK for Hormone Punk window using shared formulas.ts `calcHormoneAtkPct` (0.25 * fUptime)
-  let blockBaseVal = Number(bd.baseVal || 0);
-  if (hasHormone && wt !== "Armorer") {
-    const avgHorm = Number(tl?.hormoneCovByCid?.[ch.id] ?? 0.55);
-    const fUptime = Number(sr.cfg?.fourPcUptime ?? 1.0);
-    const hormAtkPct = calcHormoneAtkPct(fUptime);
-    const hormAtkDelta = (covHormone - avgHorm) * hormAtkPct * Number(sr.st?.init_atk || 0);
-    if (wt === "Rupture") {
-      blockBaseVal = Math.max(100, blockBaseVal + 0.3 * hormAtkDelta);
-    } else {
-      blockBaseVal = Math.max(100, blockBaseVal + hormAtkDelta);
-    }
-  }
+  // Reference cycle-average Anomaly/Settlement DMG multiplier (excludes skill-category bonus & direct-only Wind Contamination!)
+  const refAvgAnomDmgM = Math.max(0.1, (1.0 + universalBaseDmg) * (1.0 + anomDmgZone) * miasmaMult);
 
-  // Adjust CRIT multiplier for Frostbite (+10% CD) including Miyabi (1091) and `critDmgResMult` (#8 H2)
   const cdResMult = Number(bd.critDmgResMult ?? 1.0);
   const canUseCritForBlock = wt !== "Armorer" && (!ch.prof?.anom_split || ch.id === "1091");
-  let blockCritM = Number(bd.critM || 1.0);
-  if (hasIceOrFrost && canUseCritForBlock) {
-    const avgFb = Number(tl?.frostbiteCovByCid?.[ch.id] ?? sim.ctx?.anomCtx?.frostbiteUptime ?? 0);
-    const cdDelta = (covFrostbite - avgFb) * 0.10;
-    blockCritM = calcCritMult(Number(bd.c_cr || 0), Math.max(0, Number(bd.c_cd || 0) + cdDelta), false, cdResMult);
-  }
 
-  // Adjust DEF multiplier via shared formulas.ts (fixes Rina M1 PEN 0.390 drift, Nicole coreScale, baseShred, & Miasma +80% DEF!)
-  let blockDefM = Number(bd.defM || 1.0);
   const nicoleShredFull = nicoleSlot
     ? calcNicoleShredBuff(resolveSlotCoreScale(nicoleSlot), Number(nicoleSlot.cfg?.uptime ?? 1.0), 1.0)
     : 0.40;
@@ -266,29 +252,190 @@ export function evaluateTimelineBlockDetail(
       )
     : 0.30;
 
+  const enemyDef = Math.max(0, Number(env?.enemyDef ?? 953));
+  const penFlat = Number(bd.s_pen_flat || 0);
+  const agentLv = Number(sr.cfg?.agentLv ?? 60);
+
+  // Separate Direct vs Anomaly/Settlement vs Jinmie damage shares from simulator subParts
+  const sp = bd.subParts || {};
+  const directPart =
+    Math.max(0, Number(sp.direct || 0)) +
+    Math.max(0, Number(sp.sheer || 0)) +
+    Math.max(0, Number(sp.sharp || 0)) +
+    Math.max(0, Number(sp.maim || 0)) +
+    Math.max(0, Number(sp.totalize || 0));
+  const jinmiePart = Math.max(0, Number(sp.jinmie || 0));
+  const anomSettlePart =
+    Math.max(0, Number(sp.anom || 0)) +
+    Math.max(0, Number(sp.disorder || 0)) +
+    Math.max(0, Number(sp.vortex || 0)) +
+    Math.max(0, Number(sp.abloom || 0)) +
+    Math.max(0, Number(sp.luminize || 0)) +
+    Math.max(0, Number(sp.shock_proc || 0)) +
+    Math.max(0, Number(sp.corruption || 0));
+  const totalPart = directPart + anomSettlePart + jinmiePart;
+
+  let directShare = 1.0;
+  let anomSettleShare = 0.0;
+  let jinmieShare = 0.0;
+  if (totalPart > 1e-6) {
+    directShare = directPart / totalPart;
+    anomSettleShare = anomSettlePart / totalPart;
+    jinmieShare = jinmiePart / totalPart;
+  } else if (ch.prof?.anom_split) {
+    directShare = Math.max(0, Math.min(1, Number(ch.prof.anom_split.direct ?? 0.2)));
+    anomSettleShare = 1.0 - directShare;
+  }
+
+  return {
+    sr,
+    bd,
+    ch,
+    wt,
+    activeResults,
+    nicoleSlot,
+    rinaSlot,
+    hasNicole,
+    hasRina,
+    hasHormone,
+    hasAstral,
+    hasSwing,
+    hasMoonlight,
+    hasProto,
+    hasIceOrFrost,
+    inStunVal,
+    outStunVal,
+    miasma,
+    miasmaMult,
+    universalBaseDmg,
+    avgDirectDmgMult,
+    windCtx,
+    lumCtx,
+    windElemShare,
+    windElemBonus,
+    sheerDmgZone,
+    sharpDmgZone,
+    anomDmgZone,
+    refAvgDmgM,
+    refAvgAnomDmgM,
+    cdResMult,
+    canUseCritForBlock,
+    nicoleShredFull,
+    rinaPenFull,
+    enemyDef,
+    penFlat,
+    agentLv,
+    directShare,
+    anomSettleShare,
+    jinmieShare
+  };
+}
+
+function computeBlockInstantPhysics(
+  b: any,
+  actx: AgentBlockContext,
+  sim: any,
+  tl: any
+): BlockInstantPhysics {
+  const { sr, bd, ch, wt } = actx;
+
+  const realStunFrac = Number(b._realStunFrac ?? (b.phase === "stun" ? 1 : 0));
+  const covNicole = Number(b._covNicole ?? 0);
+  const covRina = Number(b._covRina ?? 0);
+  const covHormone = Number(b._covHormone ?? 0);
+  const covFrostbite = Number(b._covFrostbite ?? 0);
+  const covProto = Number(b._covProto ?? 0);
+  const covSwing = Number(b._covSwing ?? 0);
+  const covMoonlight = Number(b._covMoonlight ?? 0);
+  const avgAstral = Number(b._avgAstral ?? 0);
+
+  const truncFactor = Number(b._effFactor ?? 1.0);
+  const resourceFactor = Number(b._resourceScale ?? 1.0);
+
+  const blockStunMult = realStunFrac * actx.inStunVal + (1 - realStunFrac) * actx.outStunVal;
+
+  const catKey = b.cat === "qa" || b.cat === "parry" ? "dash" : b.cat;
+  const catSpecBonus = Number(bd.catSpecBonus?.[catKey] || 0);
+
+  const covWindContam =
+    b._covWindContam !== undefined
+      ? Math.max(0, Math.min(1, Number(b._covWindContam)))
+      : actx.windElemShare;
+  const instDirectDmgMult =
+    b._covWindContam !== undefined && actx.windCtx?.active && ch.eb !== "Lumiflux" && actx.windCtx.windUptime > 1e-6
+      ? 1.0 + covWindContam * (actx.windElemBonus / Math.max(1e-6, actx.windCtx.windUptime))
+      : actx.avgDirectDmgMult;
+
+  let shortBuffDelta = 0;
+  if (actx.hasAstral && tl) {
+    const avgStacks = Number(tl.astralStacksAvg ?? sim.qaSwap?.astralStacks ?? 0);
+    shortBuffDelta += (avgAstral - avgStacks) * 0.08;
+  }
+  if (actx.hasSwing && tl) {
+    const avgSwing = Number(tl.swingCov ?? 1.0);
+    shortBuffDelta += (covSwing - avgSwing) * 0.15;
+  }
+  if (actx.hasMoonlight && tl) {
+    const avgMl = Number(tl.moonlightCov ?? 1.0);
+    shortBuffDelta += (covMoonlight - avgMl) * 0.18;
+  }
+  if (actx.hasProto && tl) {
+    const avgProto = Number(tl.protoCov ?? 0.7);
+    shortBuffDelta += (covProto - avgProto) * 0.15;
+  }
+
+  const instUniversalDmg = actx.universalBaseDmg + shortBuffDelta;
+  const blockDmgM =
+    wt === "Rupture"
+      ? calcSheerDmgMult(instUniversalDmg, catSpecBonus, actx.sheerDmgZone, instDirectDmgMult, actx.miasmaMult)
+      : wt === "Armorer"
+      ? calcSharpDmgMult(instUniversalDmg, catSpecBonus, actx.sharpDmgZone, instDirectDmgMult, actx.miasmaMult)
+      : calcDirectDmgMult(instUniversalDmg, catSpecBonus, instDirectDmgMult, actx.miasmaMult);
+
+  // Anomaly/Settlement DMG% multiplier: strictly excludes skill-category bonus & direct-only Wind Contamination
+  const blockAnomDmgM = Math.max(0.1, (1.0 + instUniversalDmg) * (1.0 + actx.anomDmgZone) * actx.miasmaMult);
+
+  let blockBaseVal = Number(bd.baseVal || 0);
+  if (actx.hasHormone && wt !== "Armorer") {
+    const avgHorm = Number(tl?.hormoneCovByCid?.[ch.id] ?? 0.55);
+    const fUptime = Number(sr.cfg?.fourPcUptime ?? 1.0);
+    const hormAtkPct = calcHormoneAtkPct(fUptime);
+    const hormAtkDelta = (covHormone - avgHorm) * hormAtkPct * Number(sr.st?.init_atk || 0);
+    if (wt === "Rupture") {
+      blockBaseVal = Math.max(100, blockBaseVal + 0.3 * hormAtkDelta);
+    } else {
+      blockBaseVal = Math.max(100, blockBaseVal + hormAtkDelta);
+    }
+  }
+
+  let blockCritM = Number(bd.critM || 1.0);
+  if (actx.hasIceOrFrost && actx.canUseCritForBlock) {
+    const avgFb = Number(tl?.frostbiteCovByCid?.[ch.id] ?? sim.ctx?.anomCtx?.frostbiteUptime ?? 0);
+    const cdDelta = (covFrostbite - avgFb) * 0.10;
+    blockCritM = calcCritMult(Number(bd.c_cr || 0), Math.max(0, Number(bd.c_cd || 0) + cdDelta), false, actx.cdResMult);
+  }
+
+  let blockDefM = Number(bd.defM || 1.0);
   if (wt !== "Rupture") {
     const avgShred = Number(bd.baseShred ?? bd.shred ?? 0);
     const avgPen = Number(bd.rawTotalPen ?? bd.totalPen ?? 0);
     let instShred = avgShred;
     let instPen = avgPen;
-    if (hasNicole && ch.id !== "1031") {
+    if (actx.hasNicole && ch.id !== "1031") {
       const avgNic = Number(tl?.nicoleCovByCid?.[ch.id] ?? sim.qaSwap?.nicoleCov ?? 0.7);
-      instShred = Math.max(0, avgShred + (covNicole - avgNic) * nicoleShredFull);
+      instShred = Math.max(0, avgShred + (covNicole - avgNic) * actx.nicoleShredFull);
     }
-    if (hasRina && ch.id !== "1211") {
+    if (actx.hasRina && ch.id !== "1211") {
       const avgRin = Number(tl?.rinaCovByCid?.[ch.id] ?? sim.qaSwap?.rinaCovM0 ?? 0.7);
-      instPen = Math.max(0, avgPen + (covRina - avgRin) * rinaPenFull);
+      instPen = Math.max(0, avgPen + (covRina - avgRin) * actx.rinaPenFull);
     }
-    const enemyDef = Math.max(0, Number(env?.enemyDef ?? 953));
-    const penFlat = Number(bd.s_pen_flat || 0);
-    const agentLv = Number(sr.cfg?.agentLv ?? 60);
     blockDefM = calcMiasmaAwareDefMult({
-      enemyDef,
+      enemyDef: actx.enemyDef,
       defShred: instShred,
       penRatio: instPen,
-      penFlat,
-      agentLv,
-      miasma
+      penFlat: actx.penFlat,
+      agentLv: actx.agentLv,
+      miasma: actx.miasma
     });
   } else {
     blockDefM = 1.0;
@@ -296,26 +443,240 @@ export function evaluateTimelineBlockDetail(
 
   const blockResM = Number(bd.resM || 1.0);
 
-  // Compute relative multiplier ratio of this block vs slot's cycle-average multipliers
-  const avgProd =
-    Math.max(1, Number(bd.baseVal || 1)) *
-    Math.max(0.1, Number(bd.critM || 1)) *
-    Math.max(0.1, refAvgDmgM) *
-    Math.max(0.1, Number(bd.defM || 1)) *
-    Math.max(0.1, Number(bd.stunMult || 1));
-  const instProd = blockBaseVal * blockCritM * blockDmgM * blockDefM * blockStunMult;
-  const multRatio = avgProd > 0 ? instProd / avgProd : 1.0;
+  // Direct channel relative multiplier ratio (includes CRIT, skill category DMG%, direct Wind Contamination)
+  const avgBase = Math.max(1, Number(bd.baseVal || 1));
+  const avgCrit = Math.max(0.1, Number(bd.critM || 1));
+  const avgDef = Math.max(0.1, Number(bd.defM || 1));
+  const avgStun = Math.max(0.1, Number(bd.stunMult || 1));
 
-  // Estimate block damage from agent's single-rotation DPR weighted by block MV share & relative multiplier
-  // Note: `_mvShareOfAgent` & `agentCycleDpr` ALREADY include `resourceFactor`, so do NOT double-multiply by `resourceFactor` (#8 H2)!
-  const agentCycleDpr = Number(sr.weightedDmg || 0) * 20.0;
-  const teamCycleDpr = Math.max(1, Number(sim.teamDpr || 1));
-  const mvShare = Number(b._mvShareOfAgent ?? 0);
+  const avgDirectProd = avgBase * avgCrit * Math.max(0.1, actx.refAvgDmgM) * avgDef * avgStun;
+  const instDirectProd = blockBaseVal * blockCritM * blockDmgM * blockDefM * blockStunMult;
+  const directMultRatio = avgDirectProd > 0 ? instDirectProd / avgDirectProd : 1.0;
+
+  // Anomaly / Settlement channel relative multiplier ratio (strictly NO direct critM, NO catSpecBonus, NO directDmgMult!)
+  const anomBaseRatio = blockBaseVal / avgBase;
+  const anomDmgRatio = blockAnomDmgM / actx.refAvgAnomDmgM;
+  const anomDefRatio = blockDefM / avgDef;
+  const anomStunRatio = blockStunMult / avgStun;
+  const anomMultRatio = Math.max(0.05, anomBaseRatio * anomDmgRatio * anomDefRatio * anomStunRatio);
+
+  const mvShare = Math.max(0, Number(b._mvShareOfAgent ?? 0));
   const rawMv = Math.max(10, Number(b.mv) || 1000);
   const effMv = Number(b._effMv ?? rawMv * truncFactor * resourceFactor);
+  const anomRaw = Math.max(0, Number(b.anom ?? 140)) * truncFactor * resourceFactor;
+  const jinmieRaw = Math.max(0, Number(b._jinmieSettledMv) || 0);
 
-  const blockDmg = Math.max(0, agentCycleDpr * mvShare * multRatio);
-  const pctOfAgent = agentCycleDpr > 0 ? blockDmg / agentCycleDpr : 0;
+  return {
+    realStunFrac,
+    covNicole,
+    covRina,
+    covHormone,
+    covFrostbite,
+    covProto,
+    covSwing,
+    covMoonlight,
+    avgAstral,
+    covWindContam,
+    truncFactor,
+    resourceFactor,
+    catSpecBonus,
+    instDirectDmgMult,
+    blockStunMult,
+    blockDmgM,
+    blockBaseVal,
+    blockCritM,
+    blockDefM,
+    blockResM,
+    directMultRatio,
+    anomMultRatio,
+    mvShare,
+    anomRaw,
+    jinmieRaw,
+    rawMv,
+    effMv
+  };
+}
+
+function makeBlockFallbackKey(b: any): string {
+  return `${Number(b.startSec ?? 0).toFixed(3)}|${String(b.cat || "")}|${String(b.label || "")}`;
+}
+
+function getOrComputeAgentNormTable(
+  actx: AgentBlockContext,
+  sim: any,
+  env: any,
+  tl: any
+): AgentNormCacheEntry | null {
+  if (!tl || typeof tl !== "object" || !Array.isArray(tl.annotatedBlocks) || tl.annotatedBlocks.length === 0) {
+    return null;
+  }
+  const cid = String(actx.ch.id);
+  const envSig = `${actx.enemyDef}|${actx.inStunVal}|${actx.miasma.uptime}|${actx.miasma.dmgRed}|${actx.miasma.defBonus}`;
+  let byCid = _AGENT_NORM_CACHE.get(tl);
+  if (!byCid) {
+    byCid = new Map<string, AgentNormCacheEntry>();
+    _AGENT_NORM_CACHE.set(tl, byCid);
+  }
+  const cached = byCid.get(cid);
+  if (cached && cached.simRef === sim && cached.envSig === envSig) {
+    return cached;
+  }
+
+  const agentBlocks: any[] = tl.annotatedBlocks.filter((ab: any) => ab && ab.cid === actx.ch.id);
+  if (agentBlocks.length === 0) return null;
+
+  const physList = agentBlocks.map((ab) => computeBlockInstantPhysics(ab, actx, sim, tl));
+  const sumAnomRaw = physList.reduce((s, p) => s + p.anomRaw, 0);
+  const sumJinmieRaw = physList.reduce((s, p) => s + p.jinmieRaw, 0);
+
+  // If Jinmie has explicit detonation blocks, route Jinmie DPR strictly to those blocks; else fold into settlement pool
+  const jinmieShareEff = sumJinmieRaw > 1e-6 ? actx.jinmieShare : 0;
+  const anomShareEff = actx.anomSettleShare + (sumJinmieRaw > 1e-6 ? 0 : actx.jinmieShare);
+
+  const wDirectList = new Array<number>(agentBlocks.length);
+  const wAnomList = new Array<number>(agentBlocks.length);
+  const wJinmieList = new Array<number>(agentBlocks.length);
+  let zDirect = 0;
+  let zAnom = 0;
+  let zJinmie = 0;
+
+  for (let i = 0; i < agentBlocks.length; i++) {
+    const p = physList[i];
+    const anomBaseShare = sumAnomRaw > 1e-6 ? p.anomRaw / sumAnomRaw : p.mvShare;
+    const wd = Math.max(0, p.mvShare * p.directMultRatio);
+    const wa = Math.max(0, anomBaseShare * p.anomMultRatio);
+    const wj = sumJinmieRaw > 1e-6 ? p.jinmieRaw : 0;
+    wDirectList[i] = wd;
+    wAnomList[i] = wa;
+    wJinmieList[i] = wj;
+    zDirect += wd;
+    zAnom += wa;
+    zJinmie += wj;
+  }
+
+  const n = agentBlocks.length;
+  const pctByBlock = new Map<any, number>();
+  const pctById = new Map<string | number, number>();
+  const pctByFallbackKey = new Map<string, number>();
+
+  // Strict conservation: each channel normalizes to sum === 1.0, and shares sum === 1.0
+  let totalPct = 0;
+  const rawPcts = new Array<number>(n);
+  for (let i = 0; i < n; i++) {
+    const normD = zDirect > 1e-12 ? wDirectList[i] / zDirect : 1.0 / n;
+    const normA = zAnom > 1e-12 ? wAnomList[i] / zAnom : 1.0 / n;
+    const normJ = zJinmie > 1e-12 ? wJinmieList[i] / zJinmie : 0;
+    const pct = actx.directShare * normD + anomShareEff * normA + jinmieShareEff * normJ;
+    rawPcts[i] = pct;
+    totalPct += pct;
+  }
+
+  const invTotal = totalPct > 1e-12 ? 1.0 / totalPct : 0;
+  for (let i = 0; i < n; i++) {
+    const ab = agentBlocks[i];
+    const pct = invTotal > 0 ? rawPcts[i] * invTotal : 1.0 / n;
+    pctByBlock.set(ab, pct);
+    if (ab.id !== undefined) pctById.set(ab.id, pct);
+    if (ab.uid !== undefined) pctById.set(ab.uid, pct);
+    pctByFallbackKey.set(makeBlockFallbackKey(ab), pct);
+  }
+
+  const entry: AgentNormCacheEntry = {
+    simRef: sim,
+    envSig,
+    pctByBlock,
+    pctById,
+    pctByFallbackKey
+  };
+  byCid.set(cid, entry);
+  return entry;
+}
+
+/**
+ * Evaluates instantaneous multipliers and expected damage for a single timeline block
+ * by adjusting the slot's average multipliers for this block's exact stun window,
+ * skill category bonus, short-duration buff overlaps, truncation, and resource scaling.
+ * Strictly separates Direct vs Anomaly/Settlement channels and enforces 100.0% per-agent
+ * damage conservation across all blocks of an agent in the timeline.
+ */
+export function evaluateTimelineBlockDetail(
+  blk: any,
+  sim: any,
+  env: any,
+  tl: any
+): TimelineBlockDamageDetail | null {
+  if (!blk || !sim?.slotResults?.length) return null;
+  const tele =
+    (blk.id !== undefined ? tl?.blockTelemetryById?.[blk.id] : null) ??
+    (blk.uid !== undefined ? tl?.blockTelemetryById?.[blk.uid] : null) ??
+    tl?.annotatedBlocks?.find(
+      (ab: any) => (blk.id !== undefined && ab.id === blk.id) || (blk.uid !== undefined && ab.uid === blk.uid)
+    ) ??
+    null;
+  const b = tele ? { ...blk, ...tele } : blk;
+
+  const sr = sim.slotResults.find((r: any) => r.ch?.id === b.cid) || sim.slotResults[0];
+  if (!sr || !sr.bd) return null;
+
+  const actx = buildAgentBlockContext(sr, sim, env);
+  const { bd, ch, wt, activeResults, hasNicole, hasRina, hasHormone, hasAstral, hasSwing, hasMoonlight, hasProto, hasIceOrFrost, miasmaMult, windCtx, lumCtx, windElemShare, windElemBonus, nicoleShredFull, rinaPenFull } = actx;
+
+  const phys = computeBlockInstantPhysics(b, actx, sim, tl);
+  const {
+    realStunFrac,
+    covNicole,
+    covRina,
+    covHormone,
+    covFrostbite,
+    covProto,
+    covSwing,
+    covMoonlight,
+    avgAstral,
+    covWindContam,
+    truncFactor,
+    resourceFactor,
+    catSpecBonus,
+    instDirectDmgMult,
+    blockStunMult,
+    blockDmgM,
+    blockBaseVal,
+    blockCritM,
+    blockDefM,
+    blockResM,
+    directMultRatio,
+    anomMultRatio,
+    mvShare,
+    rawMv,
+    effMv
+  } = phys;
+
+  // Estimate block damage with strict channel separation (Direct vs Anomaly/Settlement) and 100.0% conservation
+  const agentCycleDpr = Number(sr.weightedDmg || 0) * 20.0;
+  const teamCycleDpr = Math.max(1, Number(sim.teamDpr || 1));
+
+  const normTable = getOrComputeAgentNormTable(actx, sim, env, tl);
+  let pctOfAgent: number;
+  if (normTable) {
+    const matchedPct =
+      normTable.pctByBlock.get(blk) ??
+      (tele ? normTable.pctByBlock.get(tele) : undefined) ??
+      (b.id !== undefined ? normTable.pctById.get(b.id) : undefined) ??
+      (b.uid !== undefined ? normTable.pctById.get(b.uid) : undefined) ??
+      normTable.pctByFallbackKey.get(makeBlockFallbackKey(b));
+    if (matchedPct !== undefined) {
+      pctOfAgent = matchedPct;
+    } else {
+      const combinedRatio =
+        actx.directShare * directMultRatio + (actx.anomSettleShare + actx.jinmieShare) * anomMultRatio;
+      pctOfAgent = Math.max(0, mvShare * combinedRatio);
+    }
+  } else {
+    const combinedRatio =
+      actx.directShare * directMultRatio + (actx.anomSettleShare + actx.jinmieShare) * anomMultRatio;
+    pctOfAgent = Math.max(0, mvShare * combinedRatio);
+  }
+
+  const blockDmg = Math.max(0, agentCycleDpr * pctOfAgent);
   const pctOfTeam = blockDmg / teamCycleDpr;
 
   // Build instantaneous buff status badges

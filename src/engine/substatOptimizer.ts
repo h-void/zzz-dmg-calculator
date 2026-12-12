@@ -9,12 +9,15 @@
 // ============================================================================
 
 import {
+  calcDazeResMult,
   calcMiasmaAwareDefMult,
+  calcRinaPenBuff,
   getDiscSlotMains,
   getEligibleDiscSlotMask,
   getMaxSubstatSlots,
   getPerStatRollCap,
-  isDiscRollVectorFeasible
+  isDiscRollVectorFeasible,
+  resolveMiasmaParams
 } from "./formulas";
 import type {
   AgentDef,
@@ -285,7 +288,14 @@ function evalSingleDef(k: CompiledSlotKernel, penFlat: number, shred: number): n
   const scaleDn = shred >= 1.0 ? 0 : 1.0 - shred;
   const effDn = k.enemyDef * scaleDn * penFactor - penFlat;
   const mDn = effDn <= 0 ? 1.0 : dk / (dk + effDn);
-  return u * mUp + (1.0 - u) * mDn;
+  const r = m.dmgRed > 0 ? (m.dmgRed >= 0.85 ? 0.85 : m.dmgRed) : 0;
+  if (r <= 1e-6) {
+    return u * mUp + (1.0 - u) * mDn;
+  }
+  // Exact in-phase Miasma Shield covariance: E[D · T] / E[T], ensuring defM * dmgTakenMult === u*mUp*(1-r) + (1-u)*mDn
+  const dmgTakenRaw = 1.0 - u * r;
+  const dmgTaken = dmgTakenRaw > 0.15 ? dmgTakenRaw : 0.15;
+  return (u * mUp * (1.0 - r) + (1.0 - u) * mDn) / dmgTaken;
 }
 
 /**
@@ -801,16 +811,15 @@ export function buildExactTeamUtilityEvaluator(
     }
 
     // Stunner Daze Power sensitivity (Trigger CR->Daze, Ju Fufu ATK->IMP, Dialyn CR->IMP)
-    if (wt === "Stun" && sens.dDazePower > 0) {
+    const hasSubstatDazeScaling = (cid === "1361" && aaActive) || (cid === "1391" && potOn) || cid === "1481";
+    if (wt === "Stun" && sens.dDazePower > 0 && hasSubstatDazeScaling) {
       let dazeExtra = 0;
       if (cid === "1361" && aaActive) {
         const crNow = initCr + selfCrOffset;
         if (crNow > 0.40) dazeExtra = Math.min(0.75, (crNow - 0.40) * 1.5) * 0.65;
       }
-      if (dazeExtra > 0 || initImpExtra > 0) {
-        const dp = ((baseEffImp + initImpExtra) / 165.0) * ((1 + baseDazeAdd + dazeExtra) / 1.18) * dazeLvMult;
-        val += dp * sens.dDazePower;
-      }
+      const dp = ((baseEffImp + initImpExtra) / 165.0) * ((1 + baseDazeAdd + dazeExtra) / 1.18) * dazeLvMult;
+      val += dp * sens.dDazePower;
     }
 
     // Custom workshop conversion
@@ -875,6 +884,252 @@ export function buildExactTeamUtilityEvaluator(
 
   return (s: EvalSubState) =>
     evalTeamBuffValue(s.initAtk, s.initHp, s.initDef, s.initCr, s.initAp, s.initImpExtra) - v0;
+}
+
+/**
+ * Computes closed-form first-order `TeammateSensitivities` (in `weightedDmg` units) for `targetSlotIdx`
+ * directly from a converged `simulateTeamV2` result with ZERO extra simulation calls.
+ * Matches `buildTeammateGradients` in `simulator.ts` so disc-pool optimization and substat optimization
+ * value Astra ATK (3429), Lucia HP (24k), Robin HP (26k), Trigger CR (90%), and 山大王/赤翼 CR (50%) identically.
+ */
+export function computeTeammateSensitivitiesFromSim(
+  slotResults: any[],
+  targetSlotIdx: number,
+  env: any
+): { sens: TeammateSensitivities; teammatesWeightedRef: number } {
+  const zero: TeammateSensitivities = {
+    dAtkFlat: 0, dAtkPct: 0, dHpPct: 0, dDefFlat: 0, dDefPct: 0, dSheer: 0,
+    dDmg: 0, dCr: 0, dCd: 0, dLacDmg: 0, dPen: 0, dDefShred: 0, dResShred: 0,
+    dAp: 0, dAnomDmg: 0, dDisorderDmg: 0, dBuildup: 0, dStunMult: 0, dSharpMult: 0,
+    dRefringe: 0, dDazePower: 0
+  };
+  if (!Array.isArray(slotResults) || slotResults.length <= 1) {
+    const selfSr = slotResults?.[0];
+    const ref = Math.max(15000, Number(selfSr?.weightedDmg || 0));
+    if (selfSr?.ch?.wt === "Stun") zero.dDazePower = ref * 0.25;
+    return { sens: zero, teammatesWeightedRef: ref };
+  }
+
+  const out: TeammateSensitivities = { ...zero };
+  const miasma = resolveMiasmaParams(env, env?.bossRoomMods);
+  const enemyDef = Math.max(0, Number(env?.enemyDef ?? 953));
+  let mateWeightedSum = 0;
+
+  for (let j = 0; j < slotResults.length; j++) {
+    const sr = slotResults[j];
+    if (!sr || sr.slotIdx === targetSlotIdx || !sr.bd || !sr.ch) continue;
+    const bd = sr.bd;
+    const st = sr.st;
+    const ch = sr.ch;
+    const wt = ch.wt;
+    const wDmg = Math.max(0, Number(sr.weightedDmg) || 0);
+    mateWeightedSum += wDmg;
+    if (wDmg <= 1e-6) continue;
+
+    const dmgZones = bd.dmgZones || {};
+    const baseDmgSum = Math.max(0.5, 1.0 + (bd.baseDmgBonus || 0) + (dmgZones.skillCatDmgBonus || 0));
+    const critM = Math.max(0.5, bd.critM || 1.0);
+    const effCr = Math.min(1.0, Math.max(0, bd.c_cr || 0));
+    const cdResM = bd.critDmgResMult ?? 1.0;
+    const sp = ch.prof?.anom_split;
+    const directFrac = sp ? (sp.direct || 0) : 1.0;
+    const anomFrac = sp ? ((sp.anom || 0) + (sp.abloom || 0)) : 0;
+    const disFrac = sp ? (sp.disorder || 0) : 0;
+
+    if (wt === "Armorer") {
+      const cDef = Math.max(100, bd.combat_def || bd.baseVal || 2000);
+      out.dDefFlat += wDmg / cDef;
+      out.dDefPct += wDmg * ((st?.init_def || cDef) / cDef);
+    } else if (wt === "Rupture") {
+      const sheer = Math.max(100, bd.baseVal || 2200);
+      out.dSheer += wDmg / sheer;
+      out.dAtkFlat += wDmg * (0.3 / sheer);
+      out.dAtkPct += wDmg * ((0.3 * (st?.init_atk || 2000)) / sheer);
+      out.dHpPct += wDmg * ((0.1 * (st?.init_hp || 18000)) / sheer);
+    } else if (ch.id === "1581") {
+      const cAtk = Math.max(100, bd.combat_atk || 2500);
+      const daf = (wDmg * directFrac) / cAtk;
+      out.dAtkFlat += daf;
+      out.dAtkPct += daf * (st?.init_atk || cAtk);
+    } else {
+      const cAtk = Math.max(100, bd.combat_atk || 2500);
+      const daf = wDmg / cAtk;
+      out.dAtkFlat += daf;
+      out.dAtkPct += daf * (st?.init_atk || cAtk);
+    }
+
+    const isRemielle = ch.id === "1581";
+    out.dDmg += (wDmg * (isRemielle ? directFrac : 1.0)) / baseDmgSum;
+    out.dCr +=
+      wt === "Armorer"
+        ? wDmg * (((bd.c_cd || 0.7) * 1.35) / critM)
+        : wDmg * directFrac * ((bd.c_cr || 0) < 1.0 ? ((bd.c_cd || 1.0) * cdResM) / critM : 0);
+    out.dCd += wt === "Armorer" ? 0 : wDmg * directFrac * ((effCr * cdResM) / critM);
+    out.dLacDmg += wt === "Armorer" ? wDmg * ((Math.min(2.0, bd.c_cr || 1.0) * (1 + (bd.c_cd || 0.7) * 0.5)) / critM) : 0;
+
+    if (wt !== "Rupture") {
+      const defScale = Math.max(0, 1.0 + miasma.defBonus * miasma.uptime - (bd.baseShred || 0));
+      const pen = Math.min(1.0, bd.totalPen || 0);
+      const k = bd.defLvFactor || 794;
+      const denom = k + Math.max(0, enemyDef * defScale * (1 - pen) - (bd.s_pen_flat || 0));
+      if (denom > 1 && defScale > 0) {
+        const defScaleW = isRemielle ? directFrac : 1.0;
+        out.dPen += wDmg * defScaleW * ((enemyDef * defScale) / denom);
+        out.dDefShred += wDmg * ((enemyDef * (1 - pen)) / denom);
+      }
+    }
+    const resM = Math.max(0.2, bd.resM || 1.0);
+    out.dResShred += wDmg / resM;
+    const cAp = Math.max(100, bd.c_ap || 250);
+    out.dAp += sp ? (wDmg * (1 - directFrac)) / cAp : 0;
+    out.dAnomDmg += sp ? (wDmg * anomFrac) / Math.max(0.5, 1.0 + (dmgZones.anomDmgZone || 0)) : 0;
+    out.dDisorderDmg += sp ? (wDmg * disFrac) / Math.max(0.5, 1.0 + (dmgZones.disorderDmgZone || 0)) : 0;
+    out.dBuildup += sp ? wDmg * (1 - directFrac) * 0.35 : 0;
+    const stunM = Math.max(0.5, bd.stunMult || 1.25);
+    out.dStunMult += wDmg * ((bd.sShare || 0.5) / stunM);
+    out.dSharpMult += wt === "Armorer" ? wDmg / Math.max(0.5, bd.sharpIndepM || 1.0) : 0;
+    out.dRefringe += sp && ch.eb !== "Lumiflux" ? (wDmg * (1 - directFrac)) / Math.max(0.5, bd.refringeM || 1.0) : 0;
+    out.dDazePower += wDmg * 0.055;
+  }
+
+  return { sens: out, teammatesWeightedRef: Math.max(15000, mateWeightedSum) };
+}
+
+export interface DiscPoolTeamUtilParams {
+  ch: AgentDef;
+  mLevel: number;
+  fourPc: string;
+  aaActive: boolean;
+  potOn: boolean;
+  uptime: number;
+  fourPcUptime: number;
+  bst: any;
+  baseSrSt: any;
+  ctx: any;
+  sens: TeammateSensitivities;
+  teammatesWeightedRef: number;
+}
+
+const ER_SUSTAIN_CIDS = new Set(["1311", "1491", "1131", "1151", "1211", "1451", "1661", "1621"]);
+
+/**
+ * Builds a template-consistent live team-utility evaluator (in `weightedDmg` units) for
+ * Meet-in-the-Middle disc-pool optimization. Combines:
+ *  - `buildExactTeamUtilityEvaluator` (all stat-threshold & 4pc CR-cliff conversions: Astra 3429 ATK,
+ *    Lucia 24k HP, Robin 26k HP, Zhao 27k HP, Ju Fufu 3400 ATK, Trigger 90% CR, 山大王/赤翼 50% CR)
+ *  - Fixed baseline zero-reference so candidates across different (fourPc, twoPc, d4, d5, d6)
+ *    are scored on the exact same team-utility scale
+ *  - Template-level non-substat support conversions (Rina PEN, Yuzuha AM buildup, Stunner d6 IMP/2pc daze, ER sustain).
+ */
+export function buildDiscPoolTeamUtilFn(
+  params: DiscPoolTeamUtilParams
+): ((s: EvalSubState) => number) | null {
+  const { ch, mLevel, fourPc, aaActive, potOn, uptime, fourPcUptime, bst, baseSrSt, ctx, sens, teammatesWeightedRef } = params;
+  const cid = ch.id;
+  const wt = ch.wt;
+  const coreScale = bst?.coreBuffScale ?? 1.0;
+
+  const isKotsBlocked = fourPc === "山大王" && ctx?.kotsOwnerCid && ctx.kotsOwnerCid !== cid;
+  const isRedwingBlocked = fourPc === "赤翼" && ctx?.redwingOwnerCid && ctx.redwingOwnerCid !== cid;
+  const effFourPc = isKotsBlocked || isRedwingBlocked ? "无" : fourPc;
+
+  const calcStunTemplateDazeParams = (st: any) => {
+    const eff = st?.eff || {};
+    const impBuff = (eff.c_imp_pct || 0) + (cid === "1161" && aaActive ? 0.20 : 0) + (cid === "1141" && potOn ? 0.15 : 0);
+    const impExtra0 =
+      cid === "1391" && potOn && (st?.init_atk || 0) > 2800
+        ? Math.min(20, Math.floor(((st.init_atk || 0) - 2800) / 100) * 3.4) * coreScale
+        : cid === "1481" && (st?.init_cr || 0) > 0.50
+        ? Math.min(100, ((st.init_cr || 0) - 0.50) * 200) * coreScale
+        : 0;
+    const baseEffImp = ((st?.init_imp || 100) - impExtra0 + (eff.c_imp_flat || 0)) * (1 + impBuff);
+    let baseDazeAdd =
+      (st?.d2a?.daze_pct || 0) +
+      (st?.d2b?.daze_pct || 0) +
+      (st?.f4?.daze_pct || 0) +
+      (eff.daze_pct || 0) +
+      (ctx?.teamDazeBuff || 0);
+    if (cid === "1251" && aaActive) baseDazeAdd += 0.20 * 0.55;
+    else if (cid === "1391" && potOn) baseDazeAdd += 0.25;
+    else if (cid === "1011" && aaActive) baseDazeAdd += 0.08;
+    const dazeResM = Math.max(0.2, calcDazeResMult(ctx?.enemyElemResByElem?.[ch.eb] ?? 0));
+    const dazeLvMult = (st?.mods?.daze_lv_mult || 1.0) * dazeResM;
+    return { baseEffImp, baseDazeAdd, dazeLvMult, impExtra0 };
+  };
+
+  const curStunP = calcStunTemplateDazeParams(bst);
+  const refStunP = calcStunTemplateDazeParams(baseSrSt);
+  const selfCrOffset = (ch.prof?.self_cr || 0) * coreScale + (bst?.eff?.c_cr || 0);
+
+  // Use fixed template-independent baseline state so cross-template main-stat/2pc gains are preserved
+  const fixedZeroRef = {
+    initAtk: Math.max(1500, Math.min(1900, Number(baseSrSt?.init_atk) || 1900)),
+    initHp: Math.max(12000, Math.min(18000, Number(baseSrSt?.init_hp) || 18000)),
+    initDef: Math.max(800, Math.min(1200, Number(baseSrSt?.init_def) || 1200)),
+    initCr: Math.max(0.20, Math.min(0.45, Number(baseSrSt?.init_cr) || 0.45)),
+    initAp: Math.max(100, Math.min(200, Number(baseSrSt?.init_ap) || 200)),
+    initImpExtra: 0,
+    luciaCapAdd: baseSrSt?.mods?.tb_lucia_sheer_cap_add || 0,
+    luciaRateAdd: baseSrSt?.mods?.tb_lucia_sheer_rate_add || 0
+  };
+
+  const dynFn = buildExactTeamUtilityEvaluator(
+    ch,
+    mLevel,
+    effFourPc,
+    aaActive,
+    potOn,
+    coreScale,
+    uptime,
+    fourPcUptime,
+    ctx?.anomCount || 0,
+    selfCrOffset,
+    curStunP.baseEffImp,
+    curStunP.baseDazeAdd,
+    curStunP.dazeLvMult,
+    sens,
+    fixedZeroRef,
+    (ch as any).customTeamBuff?.enabled ? (ch as any).customTeamBuff : null
+  );
+
+  // Template-constant support deltas relative to baseline sheet (Rina PEN, Yuzuha AM, Stunner base DP, ER sustain)
+  let staticDelta = 0;
+  if (cid === "1211" && sens.dPen > 0) {
+    const m1Mult = mLevel >= 1 ? 1.3 : 1.0;
+    const rinaCov = Number(ctx?.qaSwap?.rinaCovM0 ?? 0.85);
+    const curPenBuff = calcRinaPenBuff(Number(bst?.init_pen || 0), coreScale, m1Mult, uptime, rinaCov);
+    const refPenBuff = calcRinaPenBuff(Number(baseSrSt?.init_pen || 0), coreScale, m1Mult, uptime, rinaCov);
+    staticDelta += (curPenBuff - refPenBuff) * sens.dPen;
+  }
+  if (cid === "1411" && sens.dBuildup > 0) {
+    const curAmB = Math.min(0.20, Math.max(0, Number(bst?.init_am || 100) - 100) * 0.002) * uptime;
+    const refAmB = Math.min(0.20, Math.max(0, Number(baseSrSt?.init_am || 100) - 100) * 0.002) * uptime;
+    staticDelta += (curAmB - refAmB) * sens.dBuildup;
+  }
+  if (wt === "Stun" && sens.dDazePower > 0) {
+    // Include d6 IMP / 震星 2pc / 山大王 2pc template delta (cancels fixedZeroRef's baseDp inside dynFn when active!)
+    const curBaseDp = (curStunP.baseEffImp / 165.0) * ((1 + curStunP.baseDazeAdd) / 1.18) * curStunP.dazeLvMult;
+    const refBaseDp = (refStunP.baseEffImp / 165.0) * ((1 + refStunP.baseDazeAdd) / 1.18) * refStunP.dazeLvMult;
+    staticDelta += (curBaseDp - refBaseDp) * sens.dDazePower;
+  }
+  if (ER_SUSTAIN_CIDS.has(cid)) {
+    const curEr = ((bst?.init_er || 1.2) + (bst?.eff?.c_er_flat || 0)) * (1 + (bst?.eff?.c_er_rate || 0));
+    const refEr = ((baseSrSt?.init_er || 1.2) + (baseSrSt?.eff?.c_er_flat || 0)) * (1 + (baseSrSt?.eff?.c_er_rate || 0));
+    const curErB = Math.min(0.025, Math.max(0, curEr - 1.5) * 0.018);
+    const refErB = Math.min(0.025, Math.max(0, refEr - 1.5) * 0.018);
+    staticDelta += (curErB - refErB) * teammatesWeightedRef;
+  }
+
+  if (!dynFn && Math.abs(staticDelta) < 1e-9) {
+    return null;
+  }
+  if (!dynFn) {
+    return () => staticDelta;
+  }
+  if (Math.abs(staticDelta) < 1e-9) {
+    return dynFn;
+  }
+  return (s: EvalSubState) => dynFn(s) + staticDelta;
 }
 
 // ============================================================================
@@ -1757,7 +2012,7 @@ export function buildLegalDefaultSixPieces(
 }
 
 // ============================================================================
-// 5. Exact Pareto Meet-in-the-Middle Disc-Pool Optimizer (Replaces 4500-Cap Loop)
+// 5. Bounded Multi-Anchor Pareto Meet-in-the-Middle Disc-Pool Optimizer
 // ============================================================================
 
 export interface DiscPoolOptCandidate {
@@ -1768,6 +2023,8 @@ export interface DiscPoolOptCandidate {
   d5: string;
   d6: string;
   aggSubs: SubstatRollVector;
+  /** Pre-summed 10-element roll vector matching SUB_KEY_ORDER (zero-churn fast path for compiled kernel) */
+  subVec?: number[];
   score: number;
 }
 
@@ -1777,8 +2034,22 @@ export interface DiscPoolOptParams {
   relevantKeys: DiscSubKey[];
   forbiddenUids?: Set<string>;
   fallbackPieces?: DiscPiece[] | null;
+  /** Optional marginal substat weights for Top-N half-group pruning & 2pc pre-filtering */
+  subWeights?: Partial<Record<DiscSubKey, number>>;
+  /** Optional character-relevant 2pc utility scorer (used to pre-filter 2+2+2 & sort templates) */
+  scoreSet2pc?: (setId: string) => number;
+  /** Optional character-relevant 4pc priority scorer (used to evaluate best 4pc templates first) */
+  scoreSet4pc?: (setId: string) => number;
+  /** Optional per-slot piece cap inside a pattern (default 8 set-specific / 10 flex) */
+  maxSlotPieces?: number;
+  /** Optional Top-N cap on surviving front half-triples per pattern (default 24 / 36 flex) */
+  maxHalfFronts?: number;
+  /** Optional Top-N cap on surviving back half-triples per pattern (default 32 / 44 flex) */
+  maxHalfBacks?: number;
+  /** Optional hard evaluation budget guard across all patterns (default 36000) */
+  maxEvaluations?: number;
   /**
-   * Fast scoring callback for a 6-piece combination (typically compiled kernel per (4pc,2pc,d4,d5,d6)).
+   * Fast scoring callback for a 6-piece combination (typically CompiledSlotKernel + TeamUtilFn).
    */
   evalCombo: (cand: Omit<DiscPoolOptCandidate, "score">) => number;
   /**
@@ -1800,6 +2071,12 @@ export interface DiscPoolOptOutput {
   prunedPoolSize: number;
   templatesTested: number;
 }
+
+const HP_SUPPORT_CIDS = new Set(["1451", "1341", "1661"]);
+const ATK_SUPPORT_CIDS = new Set(["1311", "1491", "1131", "1151", "1411", "1421", "1391"]);
+const CR_STUN_CIDS = new Set(["1361", "1481", "1621"]);
+const ER_PREF_CIDS = new Set(["1311", "1491", "1131", "1151", "1211", "1451", "1661", "1621", "1561", "1651", "1031", "1301", "1521"]);
+const AURA_4PC_SETS = new Set(["月光", "静听", "山大王", "赤翼", "雪兔", "原始", "摇摆", "自由"]);
 
 function elemMatchesAgent(p: DiscPiece, chEb: string): boolean {
   if (p.main !== "ELEM") return true;
@@ -1823,6 +2100,134 @@ function resolveSetsFromSix(pieces: DiscPiece[]): { fourPc: string; twoPc: strin
   return { fourPc, twoPc };
 }
 
+function resolveDefaultSubWeightsForPool(
+  ch: AgentDef,
+  provided?: Partial<Record<DiscSubKey, number>>
+): number[] {
+  const w = new Array<number>(10).fill(0);
+  if (provided) {
+    for (let i = 0; i < 10; i++) {
+      w[i] = Math.max(0, Number(provided[SUB_KEY_ORDER[i]]) || 0);
+    }
+  } else if (ch.id === "1091" || ch.prof?.cr_to_buildup) {
+    w[IDX_CR] = 1.1; w[IDX_CD] = 1.0; w[IDX_ATKP] = 1.0; w[IDX_AP] = 0.85; w[IDX_PEN] = 0.45; w[IDX_ATKF] = 0.35;
+  } else if (ch.wt === "Rupture") {
+    w[IDX_CR] = 1.0; w[IDX_CD] = 1.0; w[IDX_HPP] = 1.1; w[IDX_ATKP] = 0.45; w[IDX_HPF] = 0.35;
+  } else if (ch.wt === "Armorer") {
+    w[IDX_CR] = 1.1; w[IDX_CD] = 1.1; w[IDX_DEFP] = 1.0; w[IDX_PEN] = 0.45; w[IDX_DEFF] = 0.35;
+  } else if (ch.wt === "Anomaly") {
+    w[IDX_AP] = 1.1; w[IDX_ATKP] = 1.0; w[IDX_PEN] = 0.45; w[IDX_ATKF] = 0.40;
+  } else if (ch.wt === "Stun") {
+    w[IDX_CR] = 1.1; w[IDX_CD] = 0.9; w[IDX_ATKP] = 0.85; w[IDX_PEN] = 0.4; w[IDX_ATKF] = 0.3;
+  } else if (ch.wt === "Support" || ch.wt === "Defense") {
+    w[IDX_ATKP] = 1.0; w[IDX_CR] = 0.7; w[IDX_CD] = 0.7; w[IDX_ATKF] = 0.4;
+  } else {
+    w[IDX_CR] = 1.0; w[IDX_CD] = 1.0; w[IDX_ATKP] = 1.0; w[IDX_PEN] = 0.45; w[IDX_ATKF] = 0.35;
+  }
+
+  // Always boost threshold-critical support/stunner stats so cliff-reaching discs are prioritized
+  if (HP_SUPPORT_CIDS.has(ch.id)) {
+    w[IDX_HPP] = Math.max(w[IDX_HPP], 2.4);
+    w[IDX_HPF] = Math.max(w[IDX_HPF], 1.0);
+  }
+  if (ATK_SUPPORT_CIDS.has(ch.id)) {
+    w[IDX_ATKP] = Math.max(w[IDX_ATKP], 2.4);
+    w[IDX_ATKF] = Math.max(w[IDX_ATKF], 1.0);
+  }
+  if (CR_STUN_CIDS.has(ch.id) || ch.wt === "Stun") {
+    w[IDX_CR] = Math.max(w[IDX_CR], ch.wt === "Stun" ? 1.8 : 2.2);
+  }
+  if (ch.id === "1581") {
+    w[IDX_AP] = Math.max(w[IDX_AP], 2.0);
+    w[IDX_ATKP] = Math.max(w[IDX_ATKP], 1.5);
+  }
+  if (ch.id === "1121") {
+    w[IDX_DEFP] = Math.max(w[IDX_DEFP], 2.0);
+    w[IDX_DEFF] = Math.max(w[IDX_DEFF], 0.85);
+  }
+  return w;
+}
+
+/**
+ * Scores a 2-piece disc set's effective utility for a given agent so 2+2+2 enumeration
+ * and template ordering pick genuinely synergistic sets rather than truncating by slot count.
+ */
+export function scoreTwoPcSetForAgent(setId: string, ch: AgentDef, w: number[]): number {
+  if (!setId || setId === "无") return 0;
+  const eb = ch.eb;
+  let score = 0;
+  if (setId === "啄木") score += (0.08 / 0.024) * Math.max(0.2, w[IDX_CR]);
+  else if (setId === "折枝") score += (0.16 / 0.048) * Math.max(0.2, w[IDX_CD]);
+  else if (setId === "激素" || setId === "静听") score += (0.10 / 0.030) * Math.max(0.15, w[IDX_ATKP]);
+  else if (setId === "云岿" || setId === "雪兔") score += (0.10 / 0.030) * w[IDX_HPP];
+  else if (setId === "荆棘" || setId === "灵魂" || setId === "星碑") score += (0.16 / 0.048) * w[IDX_DEFP];
+  else if (setId === "河豚") score += ch.id === "1211" ? 8.0 : ch.wt === "Rupture" ? 0 : 3.0;
+  else if (setId === "震星" || setId === "山大王") score += ch.wt === "Stun" ? 4.2 : 0.1;
+  else if (setId === "自由" || setId === "混沌爵士" || setId === "谶羽") score += (30.0 / 9.0) * w[IDX_AP];
+  else if (setId === "法厄同") score += (ch.wt === "Anomaly" || ch.id === "1411" || ch.id === "1561") ? 4.0 : 0.15;
+  else if (setId === "摇摆" || setId === "月光" || setId === "赤翼") {
+    score += (ER_PREF_CIDS.has(ch.id) || ch.wt === "Support") ? 3.8 : 0.35;
+  } else if (setId === "拂晓") score += (ch.prof?.shares?.basic || 0) * 5.0;
+  else if (setId === "如影") score += ((ch.prof?.shares?.dash || 0) + (ch.prof?.shares?.aftershock || 0)) * 5.0;
+  else if ((setId === "沧浪" || setId === "獠牙") && eb === "Physical") score += ch.wt === "Support" ? 0.5 : 3.3;
+  else if (setId === "炎狱" && eb === "Fire") score += ch.wt === "Support" ? 0.5 : 3.3;
+  else if ((setId === "极地" || setId === "囚徒") && eb === "Ice") score += ch.wt === "Support" ? 0.5 : 3.3;
+  else if (setId === "雷暴" && eb === "Electric") score += ch.wt === "Support" ? 0.5 : 3.3;
+  else if (setId === "呼啸" && eb === "Wind") score += ch.wt === "Support" ? 0.5 : 3.3;
+  else if ((setId === "混沌重" || setId === "流光" || setId === "拂晓行纪") && eb === "Ether") {
+    score += ch.wt === "Support" ? 0.5 : 3.3;
+  }
+  return score;
+}
+
+function scoreFourPcPriorityForAgent(setId: string, ch: AgentDef, twoPcScore: number): number {
+  let score = twoPcScore;
+  if (setId === ch.def4pc) score += 12.0;
+  if (ch.wt === "Support" && (setId === "月光" || setId === "静听" || setId === "摇摆" || setId === "自由")) score += 10.0;
+  if (ch.wt === "Stun" && (setId === "山大王" || setId === "赤翼" || setId === "震星" || setId === "原始")) score += 10.0;
+  if (ch.wt === "Defense" && (setId === "雪兔" || setId === "原始" || setId === "静听" || setId === "摇摆")) score += 10.0;
+  if (AURA_4PC_SETS.has(setId)) score += 3.0;
+  return score;
+}
+
+function scoreMainStatForAgent(slotIdx: number, main: string, elemMatch: boolean, ch: AgentDef): number {
+  if (slotIdx < 3) return 0;
+  const cid = ch.id;
+  const wt = ch.wt;
+  if (slotIdx === 3) {
+    if (HP_SUPPORT_CIDS.has(cid)) return main === "HP%" ? 9.0 : main === "CR" || main === "CD" ? 3.5 : 1.0;
+    if (ATK_SUPPORT_CIDS.has(cid)) return main === "ATK%" ? 9.0 : main === "CR" || main === "CD" ? 3.5 : 1.0;
+    if (cid === "1121") return main === "DEF%" ? 8.0 : main === "CR" || main === "CD" ? 4.0 : 1.0;
+    if (CR_STUN_CIDS.has(cid)) return main === "CR" ? 9.0 : main === "CD" ? 4.5 : main === "ATK%" ? 3.5 : 1.0;
+    if (wt === "Anomaly" && cid !== "1091") return main === "AP" ? 9.0 : main === "ATK%" ? 5.5 : 1.5;
+    if (wt === "Rupture") return main === "CR" || main === "CD" ? 8.5 : main === "HP%" ? 7.0 : 1.0;
+    if (wt === "Armorer") return main === "CD" || main === "CR" ? 8.5 : main === "DEF%" ? 6.5 : 1.0;
+    if (wt === "Stun") return main === "CR" ? 8.5 : main === "CD" || main === "ATK%" ? 5.5 : 1.5;
+    return main === "CR" || main === "CD" ? 8.5 : main === "ATK%" ? 6.0 : 1.5;
+  }
+  if (slotIdx === 4) {
+    if (main === "ELEM" && !elemMatch) return 0;
+    if (cid === "1211") return main === "PEN" ? 10.0 : main === "ATK%" || main === "ELEM" ? 3.0 : 0.5;
+    if (HP_SUPPORT_CIDS.has(cid)) return main === "HP%" ? 9.5 : main === "ELEM" || main === "PEN" ? 2.5 : 1.0;
+    if (ATK_SUPPORT_CIDS.has(cid)) return main === "ATK%" ? 9.5 : main === "ELEM" || main === "PEN" ? 3.0 : 1.0;
+    if (cid === "1121") return main === "DEF%" ? 8.5 : main === "ELEM" || main === "PEN" ? 4.0 : 1.0;
+    if (wt === "Rupture") return main === "ELEM" ? 8.5 : main === "HP%" ? 8.0 : main === "ATK%" ? 3.0 : 0.5;
+    if (wt === "Armorer") return main === "ELEM" || main === "PEN" ? 8.5 : main === "DEF%" ? 7.5 : 1.0;
+    return main === "ELEM" || main === "PEN" ? 8.5 : main === "ATK%" ? 7.5 : 1.0;
+  }
+  // slotIdx === 5
+  if (HP_SUPPORT_CIDS.has(cid)) return main === "HP%" ? 9.5 : main === "ER" ? 8.0 : 1.0;
+  if (ATK_SUPPORT_CIDS.has(cid)) return main === "ATK%" ? 9.0 : main === "ER" ? 8.0 : main === "AM" && cid === "1411" ? 8.5 : 1.0;
+  if (cid === "1211" || cid === "1031" || cid === "1561" || cid === "1651") {
+    return main === "ER" ? 9.0 : main === "AM" ? 8.5 : main === "ATK%" ? 5.5 : 1.0;
+  }
+  if (wt === "Stun") return main === "IMP" ? 9.5 : main === "ER" ? 7.0 : main === "ATK%" ? 5.0 : 1.0;
+  if (wt === "Anomaly" && cid !== "1091") return main === "AM" ? 9.0 : main === "ATK%" ? 8.0 : main === "ER" ? 5.0 : 1.0;
+  if (wt === "Rupture") return main === "HP%" ? 9.0 : main === "ATK%" ? 4.0 : 1.0;
+  if (wt === "Armorer") return main === "DEF%" ? 9.0 : main === "ER" ? 4.0 : 1.0;
+  return main === "ATK%" ? 9.0 : main === "AM" && cid === "1091" ? 7.5 : main === "ER" ? 4.5 : 1.0;
+}
+
 /**
  * Keeps strictly Pareto-undominated items under a monotonic vector objective.
  * Item `a` dominates `b` iff `a.vec[i] >= b.vec[i]` for all i, with strict > on at least one i
@@ -1833,7 +2238,11 @@ function paretoPrune<T extends { vec: number[] }>(items: T[]): T[] {
   const dim = items[0].vec.length;
   // Sort descending by sum of coordinates so dominators appear early
   const ordered = items
-    .map((item, idx) => ({ item, idx, sum: item.vec.reduce((a, b) => a + b, 0) }))
+    .map((item, idx) => {
+      let sum = 0;
+      for (let d = 0; d < dim; d++) sum += item.vec[d];
+      return { item, idx, sum };
+    })
     .sort((a, b) => b.sum - a.sum || a.idx - b.idx);
 
   const kept: T[] = [];
@@ -1860,16 +2269,36 @@ function paretoPrune<T extends { vec: number[] }>(items: T[]): T[] {
 }
 
 /**
- * Provably exact Enka / Disc-Pool 6-piece optimizer:
- *  1. True multi-objective Pareto pruning per `(slot, set, main, elemMatch)` bucket (ZERO optimality loss!)
- *  2. Enumerates ALL pool-supported `(4pc, 2pc)`, `(4pc + flex)`, `(2+2+2)`, and rainbow templates
- *  3. Meet-in-the-Middle split (`{1,2,3}` Pareto half-sums × `{4,5,6}` Pareto half-sums)
- *  4. Optional Top-K full-team exact verification.
+ * Bounded multi-anchor Pareto Meet-in-the-Middle 6-piece disc-pool optimizer:
+ *  1. True multi-objective Pareto pruning per `(slot, set, main, elemMatch)` bucket (0 optimality loss)
+ *  2. Multi-anchor diversity capping (preserves per-key extremes for support/CR cliffs + top marginal score)
+ *  3. Best-first `(4pc + 2pc)`, `(4pc + flex)`, 2pc-gain pre-filtered `(2+2+2)`, and rainbow enumeration
+ *  4. Bounded Meet-in-the-Middle half-groups (`fronts × backs`) + hard evaluation budget guard
+ *  5. Template-diverse Top-K exact full-team verification.
  */
 export function optimizeDiscPoolExact(params: DiscPoolOptParams): DiscPoolOptOutput {
   const { discPool, ch, relevantKeys, forbiddenUids, fallbackPieces, evalCombo, verifyTopK } = params;
   const keys = relevantKeys.length > 0 ? relevantKeys : (["CR", "CD", "ATK%", "PEN", "ATK_FLAT"] as DiscSubKey[]);
   const K = keys.length;
+  const relIdx = keys.map((sk) => SUB_KEY_INDEX[sk] ?? 0);
+  const subW = resolveDefaultSubWeightsForPool(ch, params.subWeights);
+  const activeAnchorKeyIndices: number[] = [];
+  for (let j = 0; j < K; j++) {
+    if (subW[relIdx[j]] >= 0.35) activeAnchorKeyIndices.push(j);
+  }
+
+  const get2pcScore = (sid: string): number =>
+    params.scoreSet2pc ? params.scoreSet2pc(sid) : scoreTwoPcSetForAgent(sid, ch, subW);
+  const get4pcScore = (sid: string): number =>
+    params.scoreSet4pc ? params.scoreSet4pc(sid) : scoreFourPcPriorityForAgent(sid, ch, get2pcScore(sid));
+
+  const maxSlotPiecesSet = Math.max(6, params.maxSlotPieces ?? 8);
+  const maxSlotPiecesFlex = Math.max(8, (params.maxSlotPieces ?? 8) + 2);
+  const maxFrontsSet = Math.max(12, params.maxHalfFronts ?? 20);
+  const maxFrontsFlex = Math.max(18, (params.maxHalfFronts ?? 20) + 10);
+  const maxBacksSet = Math.max(16, params.maxHalfBacks ?? 26);
+  const maxBacksFlex = Math.max(22, (params.maxHalfBacks ?? 26) + 10);
+  const maxEvaluations = Math.max(2000, params.maxEvaluations ?? 22000);
 
   // 1. Partition by slot 0..5
   const bySlot: DiscPiece[][] = [[], [], [], [], [], []];
@@ -1894,123 +2323,214 @@ export function optimizeDiscPoolExact(params: DiscPoolOptParams): DiscPoolOptOut
     }
   }
 
-  // 2. True Pareto pruning inside each (slot, set, main, elemMatch) bucket
-  const pieceVec = (p: DiscPiece): number[] => {
-    const v = new Array<number>(K + 1);
-    for (let j = 0; j < K; j++) v[j] = Number(p.subs?.[keys[j]]) || 0;
-    v[K] = typeof p.mainScale === "number" && p.mainScale > 0 ? p.mainScale : 1.0;
-    return v;
+  // Pre-extract fast numeric metadata per unique DiscPiece
+  interface PieceMeta {
+    piece: DiscPiece;
+    pid: number;
+    slotIdx: number;
+    set: string;
+    main: string;
+    elemMatch: boolean;
+    mainTag: string;
+    mainScale: number;
+    subVec: number[]; // length 10 matching SUB_KEY_ORDER
+    vec: number[]; // length K + 1 for Pareto dominance
+    marginalScore: number;
+    subOnlyScore: number;
+  }
+
+  let nextPieceId = 1;
+  const makePieceMeta = (p: DiscPiece, slotIdx: number): PieceMeta => {
+    const subVec = new Array<number>(10);
+    let subOnlyScore = 0;
+    for (let i = 0; i < 10; i++) {
+      const val = Number(p.subs?.[SUB_KEY_ORDER[i]]) || 0;
+      subVec[i] = val;
+      subOnlyScore += val * subW[i];
+    }
+    const ms = typeof p.mainScale === "number" && p.mainScale > 0 ? p.mainScale : 1.0;
+    const vec = new Array<number>(K + 1);
+    for (let j = 0; j < K; j++) vec[j] = subVec[relIdx[j]];
+    vec[K] = ms;
+    const elemMatch = elemMatchesAgent(p, ch.eb);
+    const main = p.main || (slotIdx === 0 ? "HP_FLAT" : slotIdx === 1 ? "ATK_FLAT" : slotIdx === 2 ? "DEF_FLAT" : slotIdx === 3 ? "CR" : slotIdx === 4 ? "ELEM" : "ATK%");
+    const mainTag = main === "ELEM" ? `${main}:${elemMatch ? "M" : "X"}` : main;
+    const mainPri = scoreMainStatForAgent(slotIdx, main, elemMatch, ch) * ms;
+    const marginalScore = subOnlyScore + mainPri + (ms - 1.0) * 6.0;
+    return {
+      piece: p,
+      pid: nextPieceId++,
+      slotIdx,
+      set: p.set || "无",
+      main,
+      elemMatch,
+      mainTag,
+      mainScale: ms,
+      subVec,
+      vec,
+      marginalScore,
+      subOnlyScore
+    };
   };
 
-  const paretoBySlot: DiscPiece[][] = bySlot.map((list) => {
-    const buckets = new Map<string, Array<{ piece: DiscPiece; vec: number[] }>>();
+  // 2. True Pareto pruning inside each (slot, set, main, elemMatch) bucket
+  const paretoBySlot: PieceMeta[][] = bySlot.map((list, slotIdx) => {
+    const buckets = new Map<string, PieceMeta[]>();
     for (const p of list) {
-      const eTag = p.main === "ELEM" ? (elemMatchesAgent(p, ch.eb) ? "M" : "X") : "";
-      const bKey = `${p.set || "无"}|${p.main || ""}|${eTag}`;
+      const pm = makePieceMeta(p, slotIdx);
+      const bKey = `${pm.set}|${pm.mainTag}`;
       const arr = buckets.get(bKey);
-      const entry = { piece: p, vec: pieceVec(p) };
-      if (arr) arr.push(entry);
-      else buckets.set(bKey, [entry]);
+      if (arr) arr.push(pm);
+      else buckets.set(bKey, [pm]);
     }
-    const out: DiscPiece[] = [];
+    const out: PieceMeta[] = [];
     for (const arr of buckets.values()) {
       const kept = paretoPrune(arr);
-      for (const x of kept) out.push(x.piece);
+      for (const x of kept) out.push(x);
     }
     return out;
   });
 
   const prunedPoolSize = paretoBySlot.reduce((s, a) => s + a.length, 0);
 
+  // Multi-anchor diversity cap: never loses top marginal discs OR extreme-stat discs for support/CR cliffs!
+  const capPiecesDiverse = (list: PieceMeta[], slotIdx: number, cap: number): PieceMeta[] => {
+    if (list.length <= cap) return list;
+    const picked = new Set<PieceMeta>();
+    const out: PieceMeta[] = [];
+    const add = (pm: PieceMeta) => {
+      if (!picked.has(pm) && out.length < cap) {
+        picked.add(pm);
+        out.push(pm);
+      }
+    };
+
+    const sorted = [...list].sort((a, b) => b.marginalScore - a.marginalScore || a.pid - b.pid);
+    // For slots 4/5/6, preserve best piece of top distinct main stats first
+    if (slotIdx >= 3) {
+      const seenMain = new Set<string>();
+      for (const pm of sorted) {
+        if (!seenMain.has(pm.mainTag)) {
+          seenMain.add(pm.mainTag);
+          add(pm);
+          if (seenMain.size >= Math.max(4, Math.floor(cap * 0.6))) break;
+        }
+      }
+    }
+    // Preserve extreme piece for each active substat key (CR / ATK% / HP% / AP / CD / DEF%)
+    for (const j of activeAnchorKeyIndices) {
+      let best: PieceMeta | null = null;
+      let bestVal = 0;
+      for (const pm of sorted) {
+        const v = pm.vec[j];
+        if (v > bestVal + 1e-9 || (v === bestVal && best && pm.marginalScore > best.marginalScore)) {
+          bestVal = v;
+          best = pm;
+        }
+      }
+      if (best && bestVal > 0) add(best);
+    }
+    // Fill remaining slots by highest marginalScore
+    for (const pm of sorted) {
+      if (out.length >= cap) break;
+      add(pm);
+    }
+    return out;
+  };
+
   // Index Pareto pieces by set per slot
-  const slotBySet: Array<Map<string, DiscPiece[]>> = paretoBySlot.map((list) => {
-    const mp = new Map<string, DiscPiece[]>();
-    for (const p of list) {
-      const sid = p.set || "无";
-      const arr = mp.get(sid);
-      if (arr) arr.push(p);
-      else mp.set(sid, [p]);
+  const slotBySet: Array<Map<string, PieceMeta[]>> = paretoBySlot.map((list) => {
+    const mp = new Map<string, PieceMeta[]>();
+    for (const pm of list) {
+      const arr = mp.get(pm.set);
+      if (arr) arr.push(pm);
+      else mp.set(pm.set, [pm]);
     }
     return mp;
   });
 
-  // Compute slot coverage bitmask for every set present in the pool
+  // Compute slot coverage bitmask & best piece quality per set
   const setMasks = new Map<string, number>();
+  const setPieceQuality = new Map<string, number>();
   for (let slot = 0; slot < 6; slot++) {
-    for (const sid of slotBySet[slot].keys()) {
+    for (const [sid, arr] of slotBySet[slot].entries()) {
       if (sid === "无") continue;
       setMasks.set(sid, (setMasks.get(sid) || 0) | (1 << slot));
+      let bestSlotQ = 0;
+      for (const pm of arr) {
+        if (pm.subOnlyScore > bestSlotQ) bestSlotQ = pm.subOnlyScore;
+      }
+      setPieceQuality.set(sid, (setPieceQuality.get(sid) || 0) + bestSlotQ);
     }
   }
 
-  // Also keep global Pareto pieces per slot (ignoring set) for flex / rainbow positions
-  const flexBySlot: DiscPiece[][] = paretoBySlot.map((list) => {
-    const buckets = new Map<string, Array<{ piece: DiscPiece; vec: number[] }>>();
-    for (const p of list) {
-      const eTag = p.main === "ELEM" ? (elemMatchesAgent(p, ch.eb) ? "M" : "X") : "";
-      const bKey = `${p.main || ""}|${eTag}`;
-      const arr = buckets.get(bKey);
-      const entry = { piece: p, vec: pieceVec(p) };
-      if (arr) arr.push(entry);
-      else buckets.set(bKey, [entry]);
+  // Global Pareto pieces per slot (ignoring set) for flex / rainbow positions
+  const flexBySlot: PieceMeta[][] = paretoBySlot.map((list, slotIdx) => {
+    const buckets = new Map<string, PieceMeta[]>();
+    for (const pm of list) {
+      const arr = buckets.get(pm.mainTag);
+      if (arr) arr.push(pm);
+      else buckets.set(pm.mainTag, [pm]);
     }
-    const out: DiscPiece[] = [];
+    const out: PieceMeta[] = [];
     for (const arr of buckets.values()) {
-      for (const x of paretoPrune(arr)) out.push(x.piece);
+      for (const x of paretoPrune(arr)) out.push(x);
     }
-    return out;
+    return capPiecesDiverse(out, slotIdx, maxSlotPiecesFlex);
   });
 
   let evaluatedCount = 0;
   let templatesTested = 0;
   const topKLimit = Math.max(8, params.topKVerifyCount ?? 24);
   const topHeap: DiscPoolOptCandidate[] = [];
+  const bestByTemplate = new Map<string, DiscPoolOptCandidate>();
   const seenComboKey = new Set<string>();
-  const pieceIdMap = new WeakMap<DiscPiece, number>();
-  let nextPieceId = 1;
-  const getPid = (p: DiscPiece): number => {
-    let id = pieceIdMap.get(p);
-    if (id === undefined) {
-      id = nextPieceId++;
-      pieceIdMap.set(p, id);
-    }
-    return id;
-  };
 
   const recordCandidate = (
-    p0: DiscPiece,
-    p1: DiscPiece,
-    p2: DiscPiece,
-    p3: DiscPiece,
-    p4: DiscPiece,
-    p5: DiscPiece
-  ) => {
-    const sig = `${getPid(p0)}:${getPid(p1)}:${getPid(p2)}:${getPid(p3)}:${getPid(p4)}:${getPid(p5)}`;
-    if (seenComboKey.has(sig)) return;
+    p0: PieceMeta,
+    p1: PieceMeta,
+    p2: PieceMeta,
+    p3: PieceMeta,
+    p4: PieceMeta,
+    p5: PieceMeta
+  ): boolean => {
+    if (evaluatedCount >= maxEvaluations) return false;
+    const sig = `${p0.pid}:${p1.pid}:${p2.pid}:${p3.pid}:${p4.pid}:${p5.pid}`;
+    if (seenComboKey.has(sig)) return true;
     seenComboKey.add(sig);
-    const pieces: [DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece] = [p0, p1, p2, p3, p4, p5];
 
+    const pieces: [DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece] = [
+      p0.piece, p1.piece, p2.piece, p3.piece, p4.piece, p5.piece
+    ];
     const { fourPc, twoPc } = resolveSetsFromSix(pieces);
+
+    const subVec = new Array<number>(10);
     const aggSubs: SubstatRollVector = {};
-    for (let i = 0; i < 6; i++) {
-      const subs = pieces[i].subs;
-      if (!subs) continue;
-      for (const sk in subs) {
-        const val = Number(subs[sk]) || 0;
-        if (val > 0) aggSubs[sk] = (aggSubs[sk] || 0) + val;
-      }
+    const sv0 = p0.subVec, sv1 = p1.subVec, sv2 = p2.subVec, sv3 = p3.subVec, sv4 = p4.subVec, sv5 = p5.subVec;
+    for (let i = 0; i < 10; i++) {
+      const s = sv0[i] + sv1[i] + sv2[i] + sv3[i] + sv4[i] + sv5[i];
+      subVec[i] = s;
+      if (s > 0) aggSubs[SUB_KEY_ORDER[i]] = s;
     }
+
     const candBase: Omit<DiscPoolOptCandidate, "score"> = {
       pieces,
       fourPc,
       twoPc,
-      d4: p3.main || "CR",
-      d5: p4.main || "ELEM",
-      d6: p5.main || "ATK%",
-      aggSubs
+      d4: p3.main,
+      d5: p4.main,
+      d6: p5.main,
+      aggSubs,
+      subVec
     };
     const score = evalCombo(candBase);
     evaluatedCount++;
+
+    const tplSig = `${fourPc}|${twoPc}`;
+    const prevTplBest = bestByTemplate.get(tplSig);
+    if (!prevTplBest || score > prevTplBest.score) {
+      bestByTemplate.set(tplSig, { ...candBase, score });
+    }
 
     if (topHeap.length < topKLimit) {
       topHeap.push({ ...candBase, score });
@@ -2019,174 +2539,346 @@ export function optimizeDiscPoolExact(params: DiscPoolOptParams): DiscPoolOptOut
       topHeap[topHeap.length - 1] = { ...candBase, score };
       topHeap.sort((a, b) => b.score - a.score);
     }
+    return evaluatedCount < maxEvaluations;
   };
 
   interface HalfTriple {
-    pA: DiscPiece;
-    pB: DiscPiece;
-    pC: DiscPiece;
+    pA: PieceMeta;
+    pB: PieceMeta;
+    pC: PieceMeta;
     vec: number[];
+    score: number;
   }
 
-  const buildPrunedFrontTriples = (aList: DiscPiece[], bList: DiscPiece[], cList: DiscPiece[]): HalfTriple[] => {
-    if (!aList.length || !bList.length || !cList.length) return [];
+  const selectTopTriplesDiverse = (items: HalfTriple[], cap: number): HalfTriple[] => {
+    if (items.length <= cap) return items;
+    const sorted = [...items].sort((a, b) => b.score - a.score);
+    const picked = new Set<HalfTriple>();
+    const out: HalfTriple[] = [];
+    const add = (t: HalfTriple) => {
+      if (!picked.has(t) && out.length < cap) {
+        picked.add(t);
+        out.push(t);
+      }
+    };
+    // Always preserve top-1 triple per active anchor substat key so cliff combos survive
+    for (const j of activeAnchorKeyIndices) {
+      let best: HalfTriple | null = null;
+      let bestVal = -1;
+      for (const t of sorted) {
+        if (t.vec[j] > bestVal + 1e-9) {
+          bestVal = t.vec[j];
+          best = t;
+        }
+      }
+      if (best && bestVal > 0) add(best);
+    }
+    for (const t of sorted) {
+      if (out.length >= cap) break;
+      add(t);
+    }
+    return out;
+  };
+
+  const buildPrunedFrontTriples = (
+    aRaw: PieceMeta[],
+    bRaw: PieceMeta[],
+    cRaw: PieceMeta[],
+    isFlex: boolean
+  ): HalfTriple[] => {
+    if (!aRaw.length || !bRaw.length || !cRaw.length) return [];
+    const slotCap = isFlex ? maxSlotPiecesFlex : maxSlotPiecesSet;
+    const aList = capPiecesDiverse(aRaw, 0, slotCap);
+    const bList = capPiecesDiverse(bRaw, 1, slotCap);
+    const cList = capPiecesDiverse(cRaw, 2, slotCap);
     const raw: HalfTriple[] = [];
-    for (const p0 of aList) {
-      for (const p1 of bList) {
-        for (const p2 of cList) {
+    for (let i = 0; i < aList.length; i++) {
+      const p0 = aList[i];
+      for (let j = 0; j < bList.length; j++) {
+        const p1 = bList[j];
+        for (let l = 0; l < cList.length; l++) {
+          const p2 = cList[l];
           const vec = new Array<number>(K + 3);
-          for (let j = 0; j < K; j++) {
-            const sk = keys[j];
-            vec[j] = (Number(p0.subs?.[sk]) || 0) + (Number(p1.subs?.[sk]) || 0) + (Number(p2.subs?.[sk]) || 0);
+          for (let d = 0; d < K; d++) {
+            vec[d] = p0.vec[d] + p1.vec[d] + p2.vec[d];
           }
-          vec[K] = p0.mainScale ?? 1.0;
-          vec[K + 1] = p1.mainScale ?? 1.0;
-          vec[K + 2] = p2.mainScale ?? 1.0;
-          raw.push({ pA: p0, pB: p1, pC: p2, vec });
+          vec[K] = p0.mainScale;
+          vec[K + 1] = p1.mainScale;
+          vec[K + 2] = p2.mainScale;
+          raw.push({
+            pA: p0,
+            pB: p1,
+            pC: p2,
+            vec,
+            score: p0.marginalScore + p1.marginalScore + p2.marginalScore
+          });
         }
       }
     }
-    return paretoPrune(raw);
+    const preCap = isFlex ? 120 : 88;
+    const preFiltered = raw.length > preCap ? selectTopTriplesDiverse(raw, preCap) : raw;
+    const pruned = paretoPrune(preFiltered);
+    const halfCap = isFlex ? maxFrontsFlex : maxFrontsSet;
+    return pruned.length > halfCap ? selectTopTriplesDiverse(pruned, halfCap) : pruned;
   };
 
-  const buildPrunedBackTriples = (aList: DiscPiece[], bList: DiscPiece[], cList: DiscPiece[]): HalfTriple[] => {
-    if (!aList.length || !bList.length || !cList.length) return [];
+  const buildPrunedBackTriples = (
+    aRaw: PieceMeta[],
+    bRaw: PieceMeta[],
+    cRaw: PieceMeta[],
+    isFlex: boolean
+  ): HalfTriple[] => {
+    if (!aRaw.length || !bRaw.length || !cRaw.length) return [];
+    const slotCap = isFlex ? maxSlotPiecesFlex : maxSlotPiecesSet;
+    const aList = capPiecesDiverse(aRaw, 3, slotCap);
+    const bList = capPiecesDiverse(bRaw, 4, slotCap);
+    const cList = capPiecesDiverse(cRaw, 5, slotCap);
     const groups = new Map<string, HalfTriple[]>();
-    for (const p3 of aList) {
-      for (const p4 of bList) {
-        const e5 = p4.main === "ELEM" ? (elemMatchesAgent(p4, ch.eb) ? "M" : "X") : "";
-        for (const p5 of cList) {
-          const gKey = `${p3.main}|${p4.main}:${e5}|${p5.main}`;
+    for (let i = 0; i < aList.length; i++) {
+      const p3 = aList[i];
+      for (let j = 0; j < bList.length; j++) {
+        const p4 = bList[j];
+        for (let l = 0; l < cList.length; l++) {
+          const p5 = cList[l];
+          const gKey = `${p3.mainTag}|${p4.mainTag}|${p5.mainTag}`;
           const vec = new Array<number>(K + 3);
-          for (let j = 0; j < K; j++) {
-            const sk = keys[j];
-            vec[j] = (Number(p3.subs?.[sk]) || 0) + (Number(p4.subs?.[sk]) || 0) + (Number(p5.subs?.[sk]) || 0);
+          for (let d = 0; d < K; d++) {
+            vec[d] = p3.vec[d] + p4.vec[d] + p5.vec[d];
           }
-          vec[K] = p3.mainScale ?? 1.0;
-          vec[K + 1] = p4.mainScale ?? 1.0;
-          vec[K + 2] = p5.mainScale ?? 1.0;
+          vec[K] = p3.mainScale;
+          vec[K + 1] = p4.mainScale;
+          vec[K + 2] = p5.mainScale;
+          const entry: HalfTriple = {
+            pA: p3,
+            pB: p4,
+            pC: p5,
+            vec,
+            score: p3.marginalScore + p4.marginalScore + p5.marginalScore
+          };
           const arr = groups.get(gKey);
-          const entry = { pA: p3, pB: p4, pC: p5, vec };
           if (arr) arr.push(entry);
           else groups.set(gKey, [entry]);
         }
       }
     }
+
+    // Rank main-stat groups by their best triple score so we keep all competitive (d4, d5, d6) shapes
+    const rankedGroups = [...groups.values()]
+      .map((arr) => {
+        let bestS = -1e9;
+        for (let i = 0; i < arr.length; i++) {
+          if (arr[i].score > bestS) bestS = arr[i].score;
+        }
+        return { arr, bestS };
+      })
+      .sort((a, b) => b.bestS - a.bestS)
+      .slice(0, isFlex ? 16 : 12);
+
+    const halfCap = isFlex ? maxBacksFlex : maxBacksSet;
+    const perGroupCap = Math.max(2, Math.ceil(halfCap / Math.max(1, rankedGroups.length)) + 1);
     const out: HalfTriple[] = [];
-    for (const arr of groups.values()) {
-      for (const x of paretoPrune(arr)) out.push(x);
+    for (const grp of rankedGroups) {
+      const pre = grp.arr.length > 28 ? selectTopTriplesDiverse(grp.arr, 28) : grp.arr;
+      const pruned = paretoPrune(pre);
+      const kept = pruned.length > perGroupCap ? selectTopTriplesDiverse(pruned, perGroupCap) : pruned;
+      for (const x of kept) out.push(x);
     }
-    return out;
+    return out.length > halfCap ? selectTopTriplesDiverse(out, halfCap) : out;
   };
 
+  const frontCache = new Map<string, HalfTriple[]>();
+  const backCache = new Map<string, HalfTriple[]>();
+
   // Helper: evaluate a 6-slot assignment pattern where slotSets[i] is a specific setId or "*" (flex)
-  const evalSlotPattern = (slotSets: [string, string, string, string, string, string]) => {
-    const lists: DiscPiece[][] = slotSets.map((sid, i) =>
-      sid === "*" ? flexBySlot[i] : slotBySet[i].get(sid) || []
-    );
-    if (lists.some((l) => l.length === 0)) return;
-    const fronts = buildPrunedFrontTriples(lists[0], lists[1], lists[2]);
-    if (fronts.length === 0) return;
-    const backs = buildPrunedBackTriples(lists[3], lists[4], lists[5]);
-    if (backs.length === 0) return;
+  const evalSlotPattern = (
+    slotSets: [string, string, string, string, string, string],
+    phaseBudgetLimit: number
+  ): boolean => {
+    if (evaluatedCount >= phaseBudgetLimit) return false;
+    const fKey = `${slotSets[0]}|${slotSets[1]}|${slotSets[2]}`;
+    let fronts = frontCache.get(fKey);
+    if (fronts === undefined) {
+      const l0 = slotSets[0] === "*" ? flexBySlot[0] : slotBySet[0].get(slotSets[0]) || [];
+      const l1 = slotSets[1] === "*" ? flexBySlot[1] : slotBySet[1].get(slotSets[1]) || [];
+      const l2 = slotSets[2] === "*" ? flexBySlot[2] : slotBySet[2].get(slotSets[2]) || [];
+      if (!l0.length || !l1.length || !l2.length) {
+        fronts = [];
+      } else {
+        const isFlexFront = slotSets[0] === "*" || slotSets[1] === "*" || slotSets[2] === "*";
+        fronts = buildPrunedFrontTriples(l0, l1, l2, isFlexFront);
+        fronts.sort((a, b) => b.score - a.score);
+      }
+      frontCache.set(fKey, fronts);
+    }
+    if (fronts.length === 0) return true;
+
+    const bKey = `${slotSets[3]}|${slotSets[4]}|${slotSets[5]}`;
+    let backs = backCache.get(bKey);
+    if (backs === undefined) {
+      const l3 = slotSets[3] === "*" ? flexBySlot[3] : slotBySet[3].get(slotSets[3]) || [];
+      const l4 = slotSets[4] === "*" ? flexBySlot[4] : slotBySet[4].get(slotSets[4]) || [];
+      const l5 = slotSets[5] === "*" ? flexBySlot[5] : slotBySet[5].get(slotSets[5]) || [];
+      if (!l3.length || !l4.length || !l5.length) {
+        backs = [];
+      } else {
+        const isFlexBack = slotSets[3] === "*" || slotSets[4] === "*" || slotSets[5] === "*";
+        backs = buildPrunedBackTriples(l3, l4, l5, isFlexBack);
+        backs.sort((a, b) => b.score - a.score);
+      }
+      backCache.set(bKey, backs);
+    }
+    if (backs.length === 0) return true;
+
     for (let f = 0; f < fronts.length; f++) {
       const fr = fronts[f];
       for (let b = 0; b < backs.length; b++) {
         const bk = backs[b];
-        recordCandidate(fr.pA, fr.pB, fr.pC, bk.pA, bk.pB, bk.pC);
+        if (!recordCandidate(fr.pA, fr.pB, fr.pC, bk.pA, bk.pB, bk.pC)) return false;
+        if (evaluatedCount >= phaseBudgetLimit) return false;
       }
     }
+    return true;
   };
 
-  // 3A. Enumerate ALL pool-supported (4pc + 2pc) templates (15 slot-patterns per pair, filtered by masks!)
-  const sets4 = [...setMasks.entries()].filter(([, mask]) => popcount6(mask) >= 4).map(([sid]) => sid);
-  const sets2 = [...setMasks.entries()].filter(([, mask]) => popcount6(mask) >= 2).map(([sid]) => sid);
-
-  // All 15 ways to pick 2 slots out of 6 for the 2pc (remaining 4 slots are 4pc)
+  // All 15 ways to pick 2 slots out of 6
   const pairsOf6: Array<[number, number]> = [];
   for (let i = 0; i < 6; i++) {
     for (let j = i + 1; j < 6; j++) pairsOf6.push([i, j]);
   }
 
+  // Sort sets4 & sets2 best-first by character-relevant utility (NOT arbitrary map insertion order!)
+  const sets4 = [...setMasks.entries()]
+    .filter(([, mask]) => popcount6(mask) >= 4)
+    .map(([sid]) => sid)
+    .sort((a, b) => {
+      const diff = get4pcScore(b) - get4pcScore(a);
+      if (Math.abs(diff) > 1e-6) return diff;
+      return (setPieceQuality.get(b) || 0) - (setPieceQuality.get(a) || 0);
+    });
+  const sets2 = [...setMasks.entries()]
+    .filter(([, mask]) => popcount6(mask) >= 2)
+    .map(([sid]) => sid)
+    .sort((a, b) => {
+      const diff = get2pcScore(b) - get2pcScore(a);
+      if (Math.abs(diff) > 1e-6) return diff;
+      return (setPieceQuality.get(b) || 0) - (setPieceQuality.get(a) || 0);
+    });
+
+  // Reserve guaranteed evaluation budget slices across 4pc+2pc/flex, 2+2+2, and pure rainbow
+  const phase4pcBudget = Math.floor(maxEvaluations * 0.70);
+  const phase222Budget = Math.floor(maxEvaluations * 0.88);
+
+  // 3A. Enumerate pool-supported (4pc + 2pc) & (4pc + flex) templates in best-first order
+  const pairs42: Array<{ s4: string; s2: string; pri: number }> = [];
   for (const s4 of sets4) {
     const m4 = setMasks.get(s4)!;
-    let foundAny2Pc = false;
+    const p4 = get4pcScore(s4);
     for (const s2 of sets2) {
       if (s2 === s4) continue;
       const m2 = setMasks.get(s2)!;
-      if ((m4 | m2) !== 63) continue; // Cannot cover all 6 slots!
-      let testedThisPair = false;
-      for (const [i2, j2] of pairsOf6) {
-        const pairMask = (1 << i2) | (1 << j2);
-        const quadMask = 63 ^ pairMask;
-        if ((m2 & pairMask) === pairMask && (m4 & quadMask) === quadMask) {
-          if (!testedThisPair) {
-            templatesTested++;
-            testedThisPair = true;
-            foundAny2Pc = true;
-          }
-          const pat: [string, string, string, string, string, string] = [s4, s4, s4, s4, s4, s4];
-          pat[i2] = s2;
-          pat[j2] = s2;
-          evalSlotPattern(pat);
+      if ((m4 | m2) !== 63) continue;
+      pairs42.push({ s4, s2, pri: p4 + get2pcScore(s2) });
+    }
+  }
+  pairs42.sort((a, b) => b.pri - a.pri);
+  const cappedPairs42 = pairs42.length > 48 ? pairs42.slice(0, 48) : pairs42;
+
+  const s4Had2pc = new Set<string>();
+  for (const { s4, s2 } of cappedPairs42) {
+    if (evaluatedCount >= phase4pcBudget) break;
+    const m4 = setMasks.get(s4)!;
+    const m2 = setMasks.get(s2)!;
+    let testedThisPair = false;
+    for (const [i2, j2] of pairsOf6) {
+      const pairMask = (1 << i2) | (1 << j2);
+      const quadMask = 63 ^ pairMask;
+      if ((m2 & pairMask) === pairMask && (m4 & quadMask) === quadMask) {
+        if (!testedThisPair) {
+          templatesTested++;
+          testedThisPair = true;
+          s4Had2pc.add(s4);
+        }
+        const pat: [string, string, string, string, string, string] = [s4, s4, s4, s4, s4, s4];
+        pat[i2] = s2;
+        pat[j2] = s2;
+        if (!evalSlotPattern(pat, phase4pcBudget)) break;
+      }
+    }
+  }
+
+  // Test 4pc + 2 flex slots for top-priority 4pc sets (or any 4pc that lacked a 2pc partner)
+  const flex4Candidates = sets4.filter((s4, idx) => !s4Had2pc.has(s4) || idx < 6);
+  for (const s4 of flex4Candidates) {
+    if (evaluatedCount >= phase4pcBudget) break;
+    const m4 = setMasks.get(s4)!;
+    templatesTested++;
+    for (const [i2, j2] of pairsOf6) {
+      const quadMask = 63 ^ ((1 << i2) | (1 << j2));
+      if ((m4 & quadMask) === quadMask) {
+        const pat: [string, string, string, string, string, string] = [s4, s4, s4, s4, s4, s4];
+        pat[i2] = "*";
+        pat[j2] = "*";
+        if (!evalSlotPattern(pat, phase4pcBudget)) break;
+      }
+    }
+  }
+
+  // 3B. Smart 2+2+2 enumeration pre-filtered by character-relevant 2pc gain (replaces slot-count top-6!)
+  if (sets2.length >= 3 && evaluatedCount < phase222Budget) {
+    const positiveSets2 = sets2.filter((s) => get2pcScore(s) > 0.25);
+    const poolSets2 = (positiveSets2.length >= 3 ? positiveSets2 : sets2).slice(0, 8);
+    const triples222: Array<{ sa: string; sb: string; sc: string; score: number }> = [];
+    for (let a = 0; a < poolSets2.length; a++) {
+      for (let b = a + 1; b < poolSets2.length; b++) {
+        for (let c = b + 1; c < poolSets2.length; c++) {
+          const sa = poolSets2[a], sb = poolSets2[b], sc = poolSets2[c];
+          const ma = setMasks.get(sa)!, mb = setMasks.get(sb)!, mc = setMasks.get(sc)!;
+          if ((ma | mb | mc) !== 63) continue;
+          const sScore =
+            get2pcScore(sa) +
+            get2pcScore(sb) +
+            get2pcScore(sc) +
+            0.05 * ((setPieceQuality.get(sa) || 0) + (setPieceQuality.get(sb) || 0) + (setPieceQuality.get(sc) || 0));
+          triples222.push({ sa, sb, sc, score: sScore });
         }
       }
     }
-    // Also test 4pc + 2 flex slots (handles pools where 4pc + best off-set pieces beats weak 2pc)
-    if (!foundAny2Pc || sets4.length <= 8) {
-      templatesTested++;
-      for (const [i2, j2] of pairsOf6) {
-        const quadMask = 63 ^ ((1 << i2) | (1 << j2));
-        if ((m4 & quadMask) === quadMask) {
-          const pat: [string, string, string, string, string, string] = [s4, s4, s4, s4, s4, s4];
-          pat[i2] = "*";
-          pat[j2] = "*";
-          evalSlotPattern(pat);
+    triples222.sort((a, b) => b.score - a.score);
+    const maxTriples222 = Math.min(triples222.length, 20);
+    for (let tIdx = 0; tIdx < maxTriples222; tIdx++) {
+      if (evaluatedCount >= phase222Budget) break;
+      const { sa, sb, sc } = triples222[tIdx];
+      const ma = setMasks.get(sa)!, mb = setMasks.get(sb)!, mc = setMasks.get(sc)!;
+      let tested = false;
+      for (const [i1, j1] of pairsOf6) {
+        if (evaluatedCount >= phase222Budget) break;
+        const pA = (1 << i1) | (1 << j1);
+        if ((ma & pA) !== pA) continue;
+        const rem4 = 63 ^ pA;
+        for (const [i2, j2] of pairsOf6) {
+          const pB = (1 << i2) | (1 << j2);
+          if ((pB & rem4) !== pB || (mb & pB) !== pB) continue;
+          const pC = rem4 ^ pB;
+          if ((mc & pC) !== pC) continue;
+          if (!tested) {
+            templatesTested++;
+            tested = true;
+          }
+          const pat: [string, string, string, string, string, string] = [sc, sc, sc, sc, sc, sc];
+          pat[i1] = sa;
+          pat[j1] = sa;
+          pat[i2] = sb;
+          pat[j2] = sb;
+          if (!evalSlotPattern(pat, phase222Budget)) break;
         }
       }
     }
   }
 
-  // 3B. Also test top 2+2+2 & pure flex rainbow fallback so 2+2+2 builds are never missed!
-  templatesTested++;
-  evalSlotPattern(["*", "*", "*", "*", "*", "*"]);
-
-  if (sets2.length >= 3) {
-    // Limit 2+2+2 enumeration to top 6 sets by total pool piece count (C(6,3)=20 triples max)
-    const topSets2 = [...sets2]
-      .sort((a, b) => popcount6(setMasks.get(b)!) - popcount6(setMasks.get(a)!))
-      .slice(0, 6);
-    for (let a = 0; a < topSets2.length; a++) {
-      for (let b = a + 1; b < topSets2.length; b++) {
-        for (let c = b + 1; c < topSets2.length; c++) {
-          const sa = topSets2[a], sb = topSets2[b], sc = topSets2[c];
-          const ma = setMasks.get(sa)!, mb = setMasks.get(sb)!, mc = setMasks.get(sc)!;
-          if ((ma | mb | mc) !== 63) continue;
-          let tested = false;
-          for (const [i1, j1] of pairsOf6) {
-            const pA = (1 << i1) | (1 << j1);
-            if ((ma & pA) !== pA) continue;
-            const rem4 = 63 ^ pA;
-            for (const [i2, j2] of pairsOf6) {
-              const pB = (1 << i2) | (1 << j2);
-              if ((pB & rem4) !== pB || (mb & pB) !== pB) continue;
-              const pC = rem4 ^ pB;
-              if ((mc & pC) !== pC) continue;
-              if (!tested) {
-                templatesTested++;
-                tested = true;
-              }
-              const pat: [string, string, string, string, string, string] = [sc, sc, sc, sc, sc, sc];
-              pat[i1] = sa;
-              pat[j1] = sa;
-              pat[i2] = sb;
-              pat[j2] = sb;
-              evalSlotPattern(pat);
-            }
-          }
-        }
-      }
-    }
+  // 3C. Pure flex rainbow fallback (guaranteed remaining budget slice!)
+  if (evaluatedCount < maxEvaluations) {
+    templatesTested++;
+    evalSlotPattern(["*", "*", "*", "*", "*", "*"], maxEvaluations);
   }
 
   topHeap.sort((a, b) => b.score - a.score);
@@ -2194,11 +2886,35 @@ export function optimizeDiscPoolExact(params: DiscPoolOptParams): DiscPoolOptOut
     throw new Error("未能在驱动盘池中找到有效组合");
   }
 
-  // 4. Optional exact full-team verification over Top-K distinct builds
+  // 4. Optional exact full-team verification over template-diverse Top-K distinct builds
   let winner = topHeap[0];
   if (verifyTopK) {
+    const verifyList: DiscPoolOptCandidate[] = [];
+    const seenVerify = new Set<string>();
+    const addVerify = (c: DiscPoolOptCandidate) => {
+      if (verifyList.length >= topKLimit) return;
+      const k = c.pieces.map((p) => p.uid || `${p.slot}:${p.set}:${p.main}`).join("|");
+      if (seenVerify.has(k)) return;
+      seenVerify.add(k);
+      verifyList.push(c);
+    };
+    // Keep top overall builds AND top distinct-(fourPc, twoPc) template runners-up
+    const primaryCount = Math.max(8, topKLimit - 8);
+    for (let i = 0; i < Math.min(primaryCount, topHeap.length); i++) {
+      addVerify(topHeap[i]);
+    }
+    const tplRunners = [...bestByTemplate.values()].sort((a, b) => b.score - a.score);
+    for (const c of tplRunners) {
+      if (verifyList.length >= topKLimit) break;
+      addVerify(c);
+    }
+    for (const c of topHeap) {
+      if (verifyList.length >= topKLimit) break;
+      addVerify(c);
+    }
+
     let bestVerified = -1e30;
-    for (const cand of topHeap) {
+    for (const cand of verifyList) {
       const exactScore = verifyTopK(cand);
       if (exactScore > bestVerified) {
         bestVerified = exactScore;

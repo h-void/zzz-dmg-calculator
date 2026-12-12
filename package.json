@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "test": "node --test tests/*.test.mjs",
     "calc:dilution": "node scripts/calc-dilution.mjs"
   },
   "devDependencies": {

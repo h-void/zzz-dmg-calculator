@@ -16,7 +16,7 @@
 // 8. Lumiflux (流明 / Remielle 1581) 「折光 / 虚耀 / 耀化」 Underlay-Coupled Luminize Settlement
 // ============================================================================
 
-import { calcMiasmaAwareDefMult, calcResMult } from "./formulas";
+import { calcMiasmaAwareDefMult, calcResMult, resolveCoreBuffScale } from "./formulas";
 import type { MiasmaParams } from "../types";
 
 export type SettlementAnomalyBar =
@@ -283,9 +283,7 @@ export function calcAriaAbloomStunMult(stunShare: number): number {
 // ----------------------------------------------------------------------------
 
 function resolveMemberCoreScale(m: any): number {
-  const lv = Number(m?.cfg?.coreLv ?? m?.coreLv ?? 6);
-  const clamped = Math.max(0, Math.min(6, Math.round(lv)));
-  return 0.45 + (clamped / 6.0) * 0.55;
+  return resolveCoreBuffScale(m?.cfg?.coreLv ?? m?.coreLv ?? 6);
 }
 
 /**

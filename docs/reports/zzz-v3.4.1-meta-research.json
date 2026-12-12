@@ -1,0 +1,1988 @@
+{
+  "version": "3.4.1",
+  "generatedAt": "2026-12-12T19:44:52.148Z",
+  "topicA": {
+    "vivianMatchups": [
+      {
+        "carryCid": "1651",
+        "carryName": "卡芙卡",
+        "anchorName": "柚叶",
+        "entries": [
+          {
+            "rivalCid": "1331",
+            "label": "薇薇安(潜能Lv.6)",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 124282,
+                "rivalShare": 0.376
+              },
+              "0+1": {
+                "teamDps": 130318,
+                "rivalShare": 0.397
+              },
+              "1+1": {
+                "teamDps": 146862,
+                "rivalShare": 0.417
+              },
+              "2+1": {
+                "teamDps": 171397,
+                "rivalShare": 0.4666
+              }
+            },
+            "relVsPotVivian01": 1
+          },
+          {
+            "rivalCid": "1331",
+            "label": "薇薇安(无潜能基线)",
+            "potOn": false,
+            "tiers": {
+              "0+0": {
+                "teamDps": 91872,
+                "rivalShare": 0.2946
+              },
+              "0+1": {
+                "teamDps": 96464,
+                "rivalShare": 0.3177
+              },
+              "1+1": {
+                "teamDps": 108355,
+                "rivalShare": 0.3341
+              },
+              "2+1": {
+                "teamDps": 125078,
+                "rivalShare": 0.3846
+              }
+            },
+            "relVsPotVivian01": 0.7402
+          },
+          {
+            "rivalCid": "1511",
+            "label": "南宫羽",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 97871,
+                "rivalShare": 0.1197
+              },
+              "0+1": {
+                "teamDps": 127100,
+                "rivalShare": 0.1231
+              },
+              "1+1": {
+                "teamDps": 153125,
+                "rivalShare": 0.1232
+              },
+              "2+1": {
+                "teamDps": 180790,
+                "rivalShare": 0.1625
+              }
+            },
+            "relVsPotVivian01": 0.9753
+          },
+          {
+            "rivalCid": "1581",
+            "label": "蕾米埃尔",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 116411,
+                "rivalShare": 0.3903
+              },
+              "0+1": {
+                "teamDps": 139826,
+                "rivalShare": 0.411
+              },
+              "1+1": {
+                "teamDps": 173562,
+                "rivalShare": 0.5196
+              },
+              "2+1": {
+                "teamDps": 240190,
+                "rivalShare": 0.5605
+              }
+            },
+            "relVsPotVivian01": 1.073
+          },
+          {
+            "rivalCid": "1171",
+            "label": "柏妮思(潜能Lv.6)",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 91541,
+                "rivalShare": 0.3382
+              },
+              "0+1": {
+                "teamDps": 93204,
+                "rivalShare": 0.3434
+              },
+              "1+1": {
+                "teamDps": 100055,
+                "rivalShare": 0.3858
+              },
+              "2+1": {
+                "teamDps": 113708,
+                "rivalShare": 0.3866
+              }
+            },
+            "relVsPotVivian01": 0.7152
+          }
+        ],
+        "vivianPotUplift01": 0.3509
+      },
+      {
+        "carryCid": "1541",
+        "carryName": "普罗米娅",
+        "anchorName": "柚叶",
+        "entries": [
+          {
+            "rivalCid": "1331",
+            "label": "薇薇安(潜能Lv.6)",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 154357,
+                "rivalShare": 0.4881
+              },
+              "0+1": {
+                "teamDps": 159918,
+                "rivalShare": 0.5122
+              },
+              "1+1": {
+                "teamDps": 182838,
+                "rivalShare": 0.5268
+              },
+              "2+1": {
+                "teamDps": 214878,
+                "rivalShare": 0.5708
+              }
+            },
+            "relVsPotVivian01": 1
+          },
+          {
+            "rivalCid": "1331",
+            "label": "薇薇安(无潜能基线)",
+            "potOn": false,
+            "tiers": {
+              "0+0": {
+                "teamDps": 114755,
+                "rivalShare": 0.373
+              },
+              "0+1": {
+                "teamDps": 118501,
+                "rivalShare": 0.4
+              },
+              "1+1": {
+                "teamDps": 134516,
+                "rivalShare": 0.4139
+              },
+              "2+1": {
+                "teamDps": 155700,
+                "rivalShare": 0.4619
+              }
+            },
+            "relVsPotVivian01": 0.741
+          },
+          {
+            "rivalCid": "1581",
+            "label": "蕾米埃尔",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 119161,
+                "rivalShare": 0.1579
+              },
+              "0+1": {
+                "teamDps": 138696,
+                "rivalShare": 0.1708
+              },
+              "1+1": {
+                "teamDps": 159594,
+                "rivalShare": 0.2286
+              },
+              "2+1": {
+                "teamDps": 214560,
+                "rivalShare": 0.2543
+              }
+            },
+            "relVsPotVivian01": 0.8673
+          },
+          {
+            "rivalCid": "1511",
+            "label": "南宫羽",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 104286,
+                "rivalShare": 0.1666
+              },
+              "0+1": {
+                "teamDps": 128011,
+                "rivalShare": 0.1708
+              },
+              "1+1": {
+                "teamDps": 154368,
+                "rivalShare": 0.1707
+              },
+              "2+1": {
+                "teamDps": 188017,
+                "rivalShare": 0.2272
+              }
+            },
+            "relVsPotVivian01": 0.8005
+          },
+          {
+            "rivalCid": "1561",
+            "label": "维琳娜",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 104725,
+                "rivalShare": 0.3148
+              },
+              "0+1": {
+                "teamDps": 114859,
+                "rivalShare": 0.3556
+              },
+              "1+1": {
+                "teamDps": 128373,
+                "rivalShare": 0.3718
+              },
+              "2+1": {
+                "teamDps": 143648,
+                "rivalShare": 0.407
+              }
+            },
+            "relVsPotVivian01": 0.7182
+          }
+        ],
+        "vivianPotUplift01": 0.3495
+      },
+      {
+        "carryCid": "1261",
+        "carryName": "简",
+        "anchorName": "柚叶",
+        "entries": [
+          {
+            "rivalCid": "1331",
+            "label": "薇薇安(潜能Lv.6)",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 134249,
+                "rivalShare": 0.4994
+              },
+              "0+1": {
+                "teamDps": 140195,
+                "rivalShare": 0.5207
+              },
+              "1+1": {
+                "teamDps": 161485,
+                "rivalShare": 0.5357
+              },
+              "2+1": {
+                "teamDps": 183626,
+                "rivalShare": 0.5919
+              }
+            },
+            "relVsPotVivian01": 1
+          },
+          {
+            "rivalCid": "1331",
+            "label": "薇薇安(无潜能基线)",
+            "potOn": false,
+            "tiers": {
+              "0+0": {
+                "teamDps": 89409,
+                "rivalShare": 0.4222
+              },
+              "0+1": {
+                "teamDps": 93770,
+                "rivalShare": 0.4493
+              },
+              "1+1": {
+                "teamDps": 107414,
+                "rivalShare": 0.464
+              },
+              "2+1": {
+                "teamDps": 121214,
+                "rivalShare": 0.5253
+              }
+            },
+            "relVsPotVivian01": 0.6689
+          },
+          {
+            "rivalCid": "1511",
+            "label": "南宫羽",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 97934,
+                "rivalShare": 0.1617
+              },
+              "0+1": {
+                "teamDps": 113075,
+                "rivalShare": 0.1759
+              },
+              "1+1": {
+                "teamDps": 136276,
+                "rivalShare": 0.1759
+              },
+              "2+1": {
+                "teamDps": 165436,
+                "rivalShare": 0.2349
+              }
+            },
+            "relVsPotVivian01": 0.8066
+          },
+          {
+            "rivalCid": "1171",
+            "label": "柏妮思(潜能Lv.6)",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 78578,
+                "rivalShare": 0.2909
+              },
+              "0+1": {
+                "teamDps": 79568,
+                "rivalShare": 0.2998
+              },
+              "1+1": {
+                "teamDps": 84412,
+                "rivalShare": 0.3402
+              },
+              "2+1": {
+                "teamDps": 96378,
+                "rivalShare": 0.3405
+              }
+            },
+            "relVsPotVivian01": 0.5676
+          },
+          {
+            "rivalCid": "1561",
+            "label": "维琳娜",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 97672,
+                "rivalShare": 0.3731
+              },
+              "0+1": {
+                "teamDps": 116230,
+                "rivalShare": 0.4018
+              },
+              "1+1": {
+                "teamDps": 129554,
+                "rivalShare": 0.4231
+              },
+              "2+1": {
+                "teamDps": 144431,
+                "rivalShare": 0.467
+              }
+            },
+            "relVsPotVivian01": 0.8291
+          }
+        ],
+        "vivianPotUplift01": 0.4951
+      },
+      {
+        "carryCid": "1401",
+        "carryName": "爱丽丝",
+        "anchorName": "柚叶",
+        "entries": [
+          {
+            "rivalCid": "1331",
+            "label": "薇薇安(潜能Lv.6)",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 109131,
+                "rivalShare": 0.4902
+              },
+              "0+1": {
+                "teamDps": 114482,
+                "rivalShare": 0.513
+              },
+              "1+1": {
+                "teamDps": 131315,
+                "rivalShare": 0.5296
+              },
+              "2+1": {
+                "teamDps": 153073,
+                "rivalShare": 0.5791
+              }
+            },
+            "relVsPotVivian01": 1
+          },
+          {
+            "rivalCid": "1331",
+            "label": "薇薇安(无潜能基线)",
+            "potOn": false,
+            "tiers": {
+              "0+0": {
+                "teamDps": 78442,
+                "rivalShare": 0.392
+              },
+              "0+1": {
+                "teamDps": 83556,
+                "rivalShare": 0.4122
+              },
+              "1+1": {
+                "teamDps": 95281,
+                "rivalShare": 0.4273
+              },
+              "2+1": {
+                "teamDps": 109564,
+                "rivalShare": 0.4822
+              }
+            },
+            "relVsPotVivian01": 0.7299
+          },
+          {
+            "rivalCid": "1511",
+            "label": "南宫羽",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 79241,
+                "rivalShare": 0.1649
+              },
+              "0+1": {
+                "teamDps": 97462,
+                "rivalShare": 0.1723
+              },
+              "1+1": {
+                "teamDps": 117475,
+                "rivalShare": 0.1722
+              },
+              "2+1": {
+                "teamDps": 142073,
+                "rivalShare": 0.2256
+              }
+            },
+            "relVsPotVivian01": 0.8513
+          },
+          {
+            "rivalCid": "1581",
+            "label": "蕾米埃尔",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 82249,
+                "rivalShare": 0.3804
+              },
+              "0+1": {
+                "teamDps": 97616,
+                "rivalShare": 0.401
+              },
+              "1+1": {
+                "teamDps": 123242,
+                "rivalShare": 0.4957
+              },
+              "2+1": {
+                "teamDps": 168689,
+                "rivalShare": 0.5383
+              }
+            },
+            "relVsPotVivian01": 0.8527
+          },
+          {
+            "rivalCid": "1171",
+            "label": "柏妮思(潜能Lv.6)",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 68337,
+                "rivalShare": 0.3446
+              },
+              "0+1": {
+                "teamDps": 69598,
+                "rivalShare": 0.3527
+              },
+              "1+1": {
+                "teamDps": 74584,
+                "rivalShare": 0.3963
+              },
+              "2+1": {
+                "teamDps": 85157,
+                "rivalShare": 0.3965
+              }
+            },
+            "relVsPotVivian01": 0.6079
+          }
+        ],
+        "vivianPotUplift01": 0.3701
+      }
+    ],
+    "fufuMatchups": [
+      {
+        "carryCid": "1371",
+        "carryName": "仪玄",
+        "anchorName": "卢西娅",
+        "entries": [
+          {
+            "rivalCid": "1391",
+            "label": "橘福福(潜能Lv.6)",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 130642,
+                "sShare": 0.78,
+                "cycleSec": 17.16
+              },
+              "0+1": {
+                "teamDps": 148681,
+                "sShare": 0.787,
+                "cycleSec": 16.32
+              },
+              "1+1": {
+                "teamDps": 170160,
+                "sShare": 0.786,
+                "cycleSec": 16.97
+              },
+              "2+1": {
+                "teamDps": 180419,
+                "sShare": 0.786,
+                "cycleSec": 16.97
+              }
+            },
+            "relVsPotFufu01": 1
+          },
+          {
+            "rivalCid": "1391",
+            "label": "橘福福(无潜能基线)",
+            "potOn": false,
+            "tiers": {
+              "0+0": {
+                "teamDps": 92776,
+                "sShare": 0.716,
+                "cycleSec": 19.63
+              },
+              "0+1": {
+                "teamDps": 102103,
+                "sShare": 0.72,
+                "cycleSec": 19.44
+              },
+              "1+1": {
+                "teamDps": 123843,
+                "sShare": 0.728,
+                "cycleSec": 19.13
+              },
+              "2+1": {
+                "teamDps": 131302,
+                "sShare": 0.728,
+                "cycleSec": 19.13
+              }
+            },
+            "relVsPotFufu01": 0.6867
+          },
+          {
+            "rivalCid": "1481",
+            "label": "琉音",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 143504,
+                "sShare": 0.787,
+                "cycleSec": 16.07
+              },
+              "0+1": {
+                "teamDps": 167520,
+                "sShare": 0.787,
+                "cycleSec": 15.19
+              },
+              "1+1": {
+                "teamDps": 192519,
+                "sShare": 0.787,
+                "cycleSec": 15.19
+              },
+              "2+1": {
+                "teamDps": 221457,
+                "sShare": 0.787,
+                "cycleSec": 15.19
+              }
+            },
+            "relVsPotFufu01": 1.1267
+          },
+          {
+            "rivalCid": "1361",
+            "label": "「扳机」",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 103365,
+                "sShare": 0.763,
+                "cycleSec": 17.75
+              },
+              "0+1": {
+                "teamDps": 105946,
+                "sShare": 0.764,
+                "cycleSec": 17.71
+              },
+              "1+1": {
+                "teamDps": 123465,
+                "sShare": 0.781,
+                "cycleSec": 17.12
+              },
+              "2+1": {
+                "teamDps": 131872,
+                "sShare": 0.781,
+                "cycleSec": 17.12
+              }
+            },
+            "relVsPotFufu01": 0.7126
+          },
+          {
+            "rivalCid": "1571",
+            "label": "诺姆",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 91018,
+                "sShare": 0.741,
+                "cycleSec": 20.89
+              },
+              "0+1": {
+                "teamDps": 103743,
+                "sShare": 0.748,
+                "cycleSec": 20.62
+              },
+              "1+1": {
+                "teamDps": 122721,
+                "sShare": 0.759,
+                "cycleSec": 20.13
+              },
+              "2+1": {
+                "teamDps": 140255,
+                "sShare": 0.759,
+                "cycleSec": 20.13
+              }
+            },
+            "relVsPotFufu01": 0.6978
+          }
+        ],
+        "fufuPotUplift01": 0.4562
+      },
+      {
+        "carryCid": "1601",
+        "carryName": "挽昼",
+        "anchorName": "知更鸟",
+        "entries": [
+          {
+            "rivalCid": "1391",
+            "label": "橘福福(潜能Lv.6)",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 106347,
+                "sShare": 0.81,
+                "cycleSec": 18.3
+              },
+              "0+1": {
+                "teamDps": 117896,
+                "sShare": 0.81,
+                "cycleSec": 18.34
+              },
+              "1+1": {
+                "teamDps": 143838,
+                "sShare": 0.81,
+                "cycleSec": 18.1
+              },
+              "2+1": {
+                "teamDps": 145851,
+                "sShare": 0.81,
+                "cycleSec": 18.1
+              }
+            },
+            "relVsPotFufu01": 1
+          },
+          {
+            "rivalCid": "1391",
+            "label": "橘福福(无潜能基线)",
+            "potOn": false,
+            "tiers": {
+              "0+0": {
+                "teamDps": 92114,
+                "sShare": 0.787,
+                "cycleSec": 19.66
+              },
+              "0+1": {
+                "teamDps": 97622,
+                "sShare": 0.764,
+                "cycleSec": 20.61
+              },
+              "1+1": {
+                "teamDps": 118910,
+                "sShare": 0.771,
+                "cycleSec": 20.29
+              },
+              "2+1": {
+                "teamDps": 120520,
+                "sShare": 0.771,
+                "cycleSec": 20.29
+              }
+            },
+            "relVsPotFufu01": 0.828
+          },
+          {
+            "rivalCid": "1621",
+            "label": "洛克茜",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 126824,
+                "sShare": 0.81,
+                "cycleSec": 19.88
+              },
+              "0+1": {
+                "teamDps": 141586,
+                "sShare": 0.81,
+                "cycleSec": 19.92
+              },
+              "1+1": {
+                "teamDps": 164520,
+                "sShare": 0.81,
+                "cycleSec": 19.92
+              },
+              "2+1": {
+                "teamDps": 190801,
+                "sShare": 0.81,
+                "cycleSec": 19.66
+              }
+            },
+            "relVsPotFufu01": 1.2009
+          },
+          {
+            "rivalCid": "1361",
+            "label": "「扳机」",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 114065,
+                "sShare": 0.806,
+                "cycleSec": 18.91
+              },
+              "0+1": {
+                "teamDps": 139360,
+                "sShare": 0.808,
+                "cycleSec": 18.86
+              },
+              "1+1": {
+                "teamDps": 161178,
+                "sShare": 0.81,
+                "cycleSec": 18.27
+              },
+              "2+1": {
+                "teamDps": 162193,
+                "sShare": 0.81,
+                "cycleSec": 18.27
+              }
+            },
+            "relVsPotFufu01": 1.1821
+          },
+          {
+            "rivalCid": "1571",
+            "label": "诺姆",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 104048,
+                "sShare": 0.784,
+                "cycleSec": 22.07
+              },
+              "0+1": {
+                "teamDps": 120648,
+                "sShare": 0.79,
+                "cycleSec": 21.79
+              },
+              "1+1": {
+                "teamDps": 142561,
+                "sShare": 0.802,
+                "cycleSec": 21.29
+              },
+              "2+1": {
+                "teamDps": 163491,
+                "sShare": 0.802,
+                "cycleSec": 21.29
+              }
+            },
+            "relVsPotFufu01": 1.0233
+          },
+          {
+            "rivalCid": "1481",
+            "label": "琉音",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 119237,
+                "sShare": 0.81,
+                "cycleSec": 17.21
+              },
+              "0+1": {
+                "teamDps": 129820,
+                "sShare": 0.81,
+                "cycleSec": 16.27
+              },
+              "1+1": {
+                "teamDps": 149176,
+                "sShare": 0.81,
+                "cycleSec": 16.26
+              },
+              "2+1": {
+                "teamDps": 175741,
+                "sShare": 0.81,
+                "cycleSec": 16.26
+              }
+            },
+            "relVsPotFufu01": 1.1011
+          }
+        ],
+        "fufuPotUplift01": 0.2077
+      },
+      {
+        "carryCid": "1431",
+        "carryName": "叶瞬光",
+        "anchorName": "千夏",
+        "entries": [
+          {
+            "rivalCid": "1391",
+            "label": "橘福福(潜能Lv.6)",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 111591,
+                "sShare": 0.712,
+                "cycleSec": 17.1
+              },
+              "0+1": {
+                "teamDps": 124455,
+                "sShare": 0.711,
+                "cycleSec": 17.15
+              },
+              "1+1": {
+                "teamDps": 141178,
+                "sShare": 0.717,
+                "cycleSec": 16.91
+              },
+              "2+1": {
+                "teamDps": 150928,
+                "sShare": 0.717,
+                "cycleSec": 16.91
+              }
+            },
+            "relVsPotFufu01": 1
+          },
+          {
+            "rivalCid": "1391",
+            "label": "橘福福(无潜能基线)",
+            "potOn": false,
+            "tiers": {
+              "0+0": {
+                "teamDps": 84873,
+                "sShare": 0.651,
+                "cycleSec": 19.55
+              },
+              "0+1": {
+                "teamDps": 95845,
+                "sShare": 0.655,
+                "cycleSec": 19.37
+              },
+              "1+1": {
+                "teamDps": 108779,
+                "sShare": 0.662,
+                "cycleSec": 19.05
+              },
+              "2+1": {
+                "teamDps": 116228,
+                "sShare": 0.662,
+                "cycleSec": 19.05
+              }
+            },
+            "relVsPotFufu01": 0.7701
+          },
+          {
+            "rivalCid": "1481",
+            "label": "琉音",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 127120,
+                "sShare": 0.742,
+                "cycleSec": 15.94
+              },
+              "0+1": {
+                "teamDps": 149952,
+                "sShare": 0.742,
+                "cycleSec": 15.07
+              },
+              "1+1": {
+                "teamDps": 169357,
+                "sShare": 0.742,
+                "cycleSec": 15.07
+              },
+              "2+1": {
+                "teamDps": 191318,
+                "sShare": 0.742,
+                "cycleSec": 15.07
+              }
+            },
+            "relVsPotFufu01": 1.2049
+          },
+          {
+            "rivalCid": "1361",
+            "label": "「扳机」",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 96528,
+                "sShare": 0.742,
+                "cycleSec": 16.03
+              },
+              "0+1": {
+                "teamDps": 118466,
+                "sShare": 0.742,
+                "cycleSec": 15.35
+              },
+              "1+1": {
+                "teamDps": 131619,
+                "sShare": 0.742,
+                "cycleSec": 15.06
+              },
+              "2+1": {
+                "teamDps": 140869,
+                "sShare": 0.742,
+                "cycleSec": 15.06
+              }
+            },
+            "relVsPotFufu01": 0.9519
+          },
+          {
+            "rivalCid": "1341",
+            "label": "照(双帷幕)",
+            "potOn": true,
+            "tiers": {
+              "0+0": {
+                "teamDps": 106767,
+                "sShare": 0.538,
+                "cycleSec": 17.18
+              },
+              "0+1": {
+                "teamDps": 121833,
+                "sShare": 0.538,
+                "cycleSec": 17.18
+              },
+              "1+1": {
+                "teamDps": 137379,
+                "sShare": 0.538,
+                "cycleSec": 17.18
+              },
+              "2+1": {
+                "teamDps": 147181,
+                "sShare": 0.538,
+                "cycleSec": 17.18
+              }
+            },
+            "relVsPotFufu01": 0.9789
+          }
+        ],
+        "fufuPotUplift01": 0.2985
+      }
+    ]
+  },
+  "topicB": {
+    "defenseRegimes": [
+      {
+        "id": "d477",
+        "label": "477 低防(v3.5.2预演)"
+      },
+      {
+        "id": "d953",
+        "label": "953 标防(基准)"
+      },
+      {
+        "id": "d1588",
+        "label": "1588 重甲"
+      },
+      {
+        "id": "miasma25",
+        "label": "953+常规秽盾(-25%)"
+      },
+      {
+        "id": "miasma60",
+        "label": "953+高压秽盾(-60%)"
+      }
+    ],
+    "archetypeDefRows": [
+      {
+        "id": "arm_sun_rox_rob",
+        "archetype": "锋御 Armorer",
+        "name": "【挽洛知】挽昼+洛克茜+知更鸟",
+        "goldAt01": 5,
+        "perRegime": {
+          "d477": {
+            "dps": 181931,
+            "ratioVs953": 1.285,
+            "d5": "ELEM"
+          },
+          "d953": {
+            "dps": 141586,
+            "ratioVs953": 1,
+            "d5": "ELEM"
+          },
+          "d1588": {
+            "dps": 110187,
+            "ratioVs953": 0.7782,
+            "d5": "ELEM"
+          },
+          "miasma25": {
+            "dps": 108969,
+            "ratioVs953": 0.7696,
+            "d5": "ELEM"
+          },
+          "miasma60": {
+            "dps": 104930,
+            "ratioVs953": 0.7411,
+            "d5": "ELEM"
+          }
+        }
+      },
+      {
+        "id": "arm_sun_rin_rob",
+        "archetype": "锋御 Armorer",
+        "name": "【挽丽知】挽昼+丽娜+知更鸟",
+        "goldAt01": 3,
+        "perRegime": {
+          "d477": {
+            "dps": 158126,
+            "ratioVs953": 1.2107,
+            "d5": "ELEM"
+          },
+          "d953": {
+            "dps": 130603,
+            "ratioVs953": 1,
+            "d5": "ELEM"
+          },
+          "d1588": {
+            "dps": 110688,
+            "ratioVs953": 0.8475,
+            "d5": "PEN"
+          },
+          "miasma25": {
+            "dps": 104013,
+            "ratioVs953": 0.7964,
+            "d5": "PEN"
+          },
+          "miasma60": {
+            "dps": 97684,
+            "ratioVs953": 0.7479,
+            "d5": "ELEM"
+          }
+        }
+      },
+      {
+        "id": "arm_cla_rox_rob",
+        "archetype": "锋御 Armorer",
+        "name": "【克洛知】克拉蕾+洛克茜+知更鸟",
+        "goldAt01": 5,
+        "perRegime": {
+          "d477": {
+            "dps": 171898,
+            "ratioVs953": 1.3657,
+            "d5": "ELEM"
+          },
+          "d953": {
+            "dps": 125867,
+            "ratioVs953": 1,
+            "d5": "PEN"
+          },
+          "d1588": {
+            "dps": 95381,
+            "ratioVs953": 0.7578,
+            "d5": "PEN"
+          },
+          "miasma25": {
+            "dps": 99927,
+            "ratioVs953": 0.7939,
+            "d5": "PEN"
+          },
+          "miasma60": {
+            "dps": 94548,
+            "ratioVs953": 0.7512,
+            "d5": "PEN"
+          }
+        }
+      },
+      {
+        "id": "rup_yix_dia_luc",
+        "archetype": "命破 Rupture",
+        "name": "【仪琉卢】仪玄+琉音+卢西娅",
+        "goldAt01": 4,
+        "perRegime": {
+          "d477": {
+            "dps": 173030,
+            "ratioVs953": 1.0329,
+            "d5": "ELEM"
+          },
+          "d953": {
+            "dps": 167520,
+            "ratioVs953": 1,
+            "d5": "ELEM"
+          },
+          "d1588": {
+            "dps": 163660,
+            "ratioVs953": 0.977,
+            "d5": "ELEM"
+          },
+          "miasma25": {
+            "dps": 147165,
+            "ratioVs953": 0.8785,
+            "d5": "ELEM"
+          },
+          "miasma60": {
+            "dps": 131715,
+            "ratioVs953": 0.7863,
+            "d5": "ELEM"
+          }
+        }
+      },
+      {
+        "id": "rup_yix_fuf_luc",
+        "archetype": "命破 Rupture",
+        "name": "【仪橘卢】仪玄+橘福福+卢西娅",
+        "goldAt01": 4,
+        "perRegime": {
+          "d477": {
+            "dps": 145452,
+            "ratioVs953": 0.9783,
+            "d5": "ELEM"
+          },
+          "d953": {
+            "dps": 148681,
+            "ratioVs953": 1,
+            "d5": "ELEM"
+          },
+          "d1588": {
+            "dps": 146066,
+            "ratioVs953": 0.9824,
+            "d5": "ELEM"
+          },
+          "miasma25": {
+            "dps": 130948,
+            "ratioVs953": 0.8807,
+            "d5": "ELEM"
+          },
+          "miasma60": {
+            "dps": 117041,
+            "ratioVs953": 0.7872,
+            "d5": "ELEM"
+          }
+        }
+      },
+      {
+        "id": "rup_sbi_dia_luc",
+        "archetype": "命破 Rupture",
+        "name": "【星琉卢】星徽·比利+琉音+卢西娅",
+        "goldAt01": 4,
+        "perRegime": {
+          "d477": {
+            "dps": 158001,
+            "ratioVs953": 1.0348,
+            "d5": "ELEM"
+          },
+          "d953": {
+            "dps": 152681,
+            "ratioVs953": 1,
+            "d5": "ELEM"
+          },
+          "d1588": {
+            "dps": 148954,
+            "ratioVs953": 0.9756,
+            "d5": "ELEM"
+          },
+          "miasma25": {
+            "dps": 134047,
+            "ratioVs953": 0.878,
+            "d5": "ELEM"
+          },
+          "miasma60": {
+            "dps": 120014,
+            "ratioVs953": 0.786,
+            "d5": "ELEM"
+          }
+        }
+      },
+      {
+        "id": "ano_rem_phx_vel",
+        "archetype": "异常 Anomaly",
+        "name": "【蕾菲维】蕾米埃尔+菲欧妮+维琳娜",
+        "goldAt01": 6,
+        "perRegime": {
+          "d477": {
+            "dps": 244714,
+            "ratioVs953": 1.3745,
+            "d5": "ATK%"
+          },
+          "d953": {
+            "dps": 178037,
+            "ratioVs953": 1,
+            "d5": "ATK%"
+          },
+          "d1588": {
+            "dps": 134071,
+            "ratioVs953": 0.753,
+            "d5": "ATK%"
+          },
+          "miasma25": {
+            "dps": 140386,
+            "ratioVs953": 0.7885,
+            "d5": "ATK%"
+          },
+          "miasma60": {
+            "dps": 133077,
+            "ratioVs953": 0.7475,
+            "d5": "ATK%"
+          }
+        }
+      },
+      {
+        "id": "ano_kaf_viv_rem",
+        "archetype": "异常 Anomaly",
+        "name": "【卡薇蕾】卡芙卡+薇薇安+蕾米埃尔",
+        "goldAt01": 6,
+        "perRegime": {
+          "d477": {
+            "dps": 258777,
+            "ratioVs953": 1.3724,
+            "d5": "ELEM"
+          },
+          "d953": {
+            "dps": 188565,
+            "ratioVs953": 1,
+            "d5": "PEN"
+          },
+          "d1588": {
+            "dps": 142041,
+            "ratioVs953": 0.7533,
+            "d5": "PEN"
+          },
+          "miasma25": {
+            "dps": 148936,
+            "ratioVs953": 0.7898,
+            "d5": "PEN"
+          },
+          "miasma60": {
+            "dps": 141327,
+            "ratioVs953": 0.7495,
+            "d5": "PEN"
+          }
+        }
+      },
+      {
+        "id": "ano_pro_viv_yuz",
+        "archetype": "异常 Anomaly",
+        "name": "【普薇柚】普罗米娅+薇薇安+柚叶",
+        "goldAt01": 6,
+        "perRegime": {
+          "d477": {
+            "dps": 206328,
+            "ratioVs953": 1.2902,
+            "d5": "ELEM"
+          },
+          "d953": {
+            "dps": 159918,
+            "ratioVs953": 1,
+            "d5": "ELEM"
+          },
+          "d1588": {
+            "dps": 123892,
+            "ratioVs953": 0.7747,
+            "d5": "PEN"
+          },
+          "miasma25": {
+            "dps": 122844,
+            "ratioVs953": 0.7682,
+            "d5": "PEN"
+          },
+          "miasma60": {
+            "dps": 118600,
+            "ratioVs953": 0.7416,
+            "d5": "ELEM"
+          }
+        }
+      },
+      {
+        "id": "atk_ysg_dia_sun",
+        "archetype": "强攻 Attack",
+        "name": "【叶琉千】叶瞬光+琉音+千夏",
+        "goldAt01": 6,
+        "perRegime": {
+          "d477": {
+            "dps": 203529,
+            "ratioVs953": 1.3573,
+            "d5": "ATK%"
+          },
+          "d953": {
+            "dps": 149952,
+            "ratioVs953": 1,
+            "d5": "PEN"
+          },
+          "d1588": {
+            "dps": 113442,
+            "ratioVs953": 0.7565,
+            "d5": "PEN"
+          },
+          "miasma25": {
+            "dps": 118891,
+            "ratioVs953": 0.7929,
+            "d5": "PEN"
+          },
+          "miasma60": {
+            "dps": 112561,
+            "ratioVs953": 0.7506,
+            "d5": "PEN"
+          }
+        }
+      },
+      {
+        "id": "atk_sev_rox_ast",
+        "archetype": "强攻 Attack",
+        "name": "【赛洛耀】赛维里安+洛克茜+耀嘉音",
+        "goldAt01": 6,
+        "perRegime": {
+          "d477": {
+            "dps": 166829,
+            "ratioVs953": 1.3443,
+            "d5": "ELEM"
+          },
+          "d953": {
+            "dps": 124100,
+            "ratioVs953": 1,
+            "d5": "PEN"
+          },
+          "d1588": {
+            "dps": 94028,
+            "ratioVs953": 0.7577,
+            "d5": "PEN"
+          },
+          "miasma25": {
+            "dps": 98518,
+            "ratioVs953": 0.7939,
+            "d5": "PEN"
+          },
+          "miasma60": {
+            "dps": 93218,
+            "ratioVs953": 0.7512,
+            "d5": "PEN"
+          }
+        }
+      },
+      {
+        "id": "atk_pyr_ast_nic",
+        "archetype": "强攻 Attack",
+        "name": "【佩耀妮】佩洛伊斯+耀嘉音+妮可",
+        "goldAt01": 2,
+        "perRegime": {
+          "d477": {
+            "dps": 131179,
+            "ratioVs953": 1.2644,
+            "d5": "ATK%"
+          },
+          "d953": {
+            "dps": 103749,
+            "ratioVs953": 1,
+            "d5": "ATK%"
+          },
+          "d1588": {
+            "dps": 82916,
+            "ratioVs953": 0.7992,
+            "d5": "PEN"
+          },
+          "miasma25": {
+            "dps": 79999,
+            "ratioVs953": 0.7711,
+            "d5": "PEN"
+          },
+          "miasma60": {
+            "dps": 76758,
+            "ratioVs953": 0.7398,
+            "d5": "ATK%"
+          }
+        }
+      }
+    ],
+    "archetypeGoldCurveRows": [
+      {
+        "id": "arm_sun_rox_rob",
+        "archetype": "锋御 Armorer",
+        "name": "【挽洛知】挽昼+洛克茜+知更鸟",
+        "points": [
+          {
+            "gold": 2,
+            "cfgTag": "0+0/0+0/0+0",
+            "d477": 108474,
+            "d953": 84815,
+            "d1588": 65927,
+            "miasma25": 65323,
+            "miasma60": 62876
+          },
+          {
+            "gold": 3,
+            "cfgTag": "0+1/0+0/0+0",
+            "d477": 136017,
+            "d953": 106602,
+            "d1588": 82962,
+            "miasma25": 82024,
+            "miasma60": 78995
+          },
+          {
+            "gold": 4,
+            "cfgTag": "0+1/0+1/0+0",
+            "d477": 153470,
+            "d953": 120123,
+            "d1588": 93436,
+            "miasma25": 92487,
+            "miasma60": 89039
+          },
+          {
+            "gold": 5,
+            "cfgTag": "0+1/0+1/0+1",
+            "d477": 181931,
+            "d953": 141586,
+            "d1588": 110187,
+            "miasma25": 108969,
+            "miasma60": 104930
+          },
+          {
+            "gold": 6,
+            "cfgTag": "1+1/0+1/0+1",
+            "d477": 212312,
+            "d953": 166690,
+            "d1588": 129816,
+            "miasma25": 128214,
+            "miasma60": 123504
+          }
+        ]
+      },
+      {
+        "id": "arm_sun_rin_rob",
+        "archetype": "锋御 Armorer",
+        "name": "【挽丽知】挽昼+丽娜+知更鸟",
+        "points": [
+          {
+            "gold": 1,
+            "cfgTag": "0+0/0+1/0+0",
+            "d477": 105580,
+            "d953": 87869,
+            "d1588": 73362,
+            "miasma25": 69185,
+            "miasma60": 65767
+          },
+          {
+            "gold": 2,
+            "cfgTag": "0+1/0+1/0+0",
+            "d477": 132443,
+            "d953": 110201,
+            "d1588": 92449,
+            "miasma25": 86922,
+            "miasma60": 82439
+          },
+          {
+            "gold": 3,
+            "cfgTag": "0+1/0+1/0+1",
+            "d477": 158126,
+            "d953": 130603,
+            "d1588": 110688,
+            "miasma25": 104013,
+            "miasma60": 97684
+          },
+          {
+            "gold": 4,
+            "cfgTag": "1+1/0+1/0+1",
+            "d477": 186462,
+            "d953": 155154,
+            "d1588": 131478,
+            "miasma25": 123501,
+            "miasma60": 116012
+          },
+          {
+            "gold": 5,
+            "cfgTag": "2+1/0+1/0+1",
+            "d477": 228015,
+            "d953": 189698,
+            "d1588": 160729,
+            "miasma25": 150921,
+            "miasma60": 141800
+          },
+          {
+            "gold": 6,
+            "cfgTag": "2+1/0+1/1+1",
+            "d477": 248546,
+            "d953": 216913,
+            "d1588": 185655,
+            "miasma25": 168371,
+            "miasma60": 161348
+          }
+        ]
+      },
+      {
+        "id": "arm_cla_rox_rob",
+        "archetype": "锋御 Armorer",
+        "name": "【克洛知】克拉蕾+洛克茜+知更鸟",
+        "points": [
+          {
+            "gold": 2,
+            "cfgTag": "0+0/0+0/0+0",
+            "d477": 104799,
+            "d953": 76351,
+            "d1588": 56643,
+            "miasma25": 60013,
+            "miasma60": 57103
+          },
+          {
+            "gold": 3,
+            "cfgTag": "0+1/0+0/0+0",
+            "d477": 130564,
+            "d953": 95096,
+            "d1588": 70681,
+            "miasma25": 74727,
+            "miasma60": 71114
+          },
+          {
+            "gold": 4,
+            "cfgTag": "0+1/0+1/0+0",
+            "d477": 146840,
+            "d953": 106979,
+            "d1588": 80625,
+            "miasma25": 84477,
+            "miasma60": 80009
+          },
+          {
+            "gold": 5,
+            "cfgTag": "0+1/0+1/0+1",
+            "d477": 171898,
+            "d953": 125867,
+            "d1588": 95381,
+            "miasma25": 99927,
+            "miasma60": 94548
+          },
+          {
+            "gold": 6,
+            "cfgTag": "1+1/0+1/0+1",
+            "d477": 198554,
+            "d953": 145357,
+            "d1588": 110172,
+            "miasma25": 115407,
+            "miasma60": 109192
+          }
+        ]
+      },
+      {
+        "id": "rup_yix_dia_luc",
+        "archetype": "命破 Rupture",
+        "name": "【仪琉卢】仪玄+琉音+卢西娅",
+        "points": [
+          {
+            "gold": 2,
+            "cfgTag": "0+0/0+0/0+0",
+            "d477": 110363,
+            "d953": 106678,
+            "d1588": 104054,
+            "miasma25": 93667,
+            "miasma60": 83857
+          },
+          {
+            "gold": 3,
+            "cfgTag": "0+1/0+0/0+0",
+            "d477": 130978,
+            "d953": 127293,
+            "d1588": 124669,
+            "miasma25": 111963,
+            "miasma60": 100143
+          },
+          {
+            "gold": 4,
+            "cfgTag": "0+1/0+1/0+1",
+            "d477": 173030,
+            "d953": 167520,
+            "d1588": 163660,
+            "miasma25": 147165,
+            "miasma60": 131715
+          },
+          {
+            "gold": 5,
+            "cfgTag": "1+1/0+1/0+1",
+            "d477": 194051,
+            "d953": 188541,
+            "d1588": 184681,
+            "miasma25": 165821,
+            "miasma60": 148321
+          },
+          {
+            "gold": 6,
+            "cfgTag": "2+1/0+1/0+1",
+            "d477": 243035,
+            "d953": 237525,
+            "d1588": 233666,
+            "miasma25": 209295,
+            "miasma60": 187019
+          }
+        ]
+      },
+      {
+        "id": "rup_yix_fuf_luc",
+        "archetype": "命破 Rupture",
+        "name": "【仪橘卢】仪玄+橘福福+卢西娅",
+        "points": [
+          {
+            "gold": 2,
+            "cfgTag": "0+0/0+0/0+0",
+            "d477": 99885,
+            "d953": 97162,
+            "d1588": 95223,
+            "miasma25": 85485,
+            "miasma60": 76448
+          },
+          {
+            "gold": 3,
+            "cfgTag": "0+1/0+0/0+0",
+            "d477": 117989,
+            "d953": 115265,
+            "d1588": 113326,
+            "miasma25": 101552,
+            "miasma60": 90750
+          },
+          {
+            "gold": 4,
+            "cfgTag": "0+1/0+1/0+1",
+            "d477": 145452,
+            "d953": 148681,
+            "d1588": 146066,
+            "miasma25": 130948,
+            "miasma60": 117041
+          },
+          {
+            "gold": 5,
+            "cfgTag": "1+1/0+1/0+1",
+            "d477": 163147,
+            "d953": 167418,
+            "d1588": 164803,
+            "miasma25": 147577,
+            "miasma60": 131843
+          },
+          {
+            "gold": 6,
+            "cfgTag": "2+1/0+1/0+1",
+            "d477": 215505,
+            "d953": 211832,
+            "d1588": 209217,
+            "miasma25": 186995,
+            "miasma60": 166930
+          }
+        ]
+      },
+      {
+        "id": "rup_sbi_dia_luc",
+        "archetype": "命破 Rupture",
+        "name": "【星琉卢】星徽·比利+琉音+卢西娅",
+        "points": [
+          {
+            "gold": 2,
+            "cfgTag": "0+0/0+0/0+0",
+            "d477": 103302,
+            "d953": 99738,
+            "d1588": 97202,
+            "miasma25": 87542,
+            "miasma60": 78388
+          },
+          {
+            "gold": 3,
+            "cfgTag": "0+1/0+0/0+0",
+            "d477": 119966,
+            "d953": 116403,
+            "d1588": 113866,
+            "miasma25": 102332,
+            "miasma60": 91553
+          },
+          {
+            "gold": 4,
+            "cfgTag": "0+1/0+1/0+1",
+            "d477": 158001,
+            "d953": 152681,
+            "d1588": 148954,
+            "miasma25": 134047,
+            "miasma60": 120014
+          },
+          {
+            "gold": 5,
+            "cfgTag": "1+1/0+1/0+1",
+            "d477": 191097,
+            "d953": 185776,
+            "d1588": 182049,
+            "miasma25": 163420,
+            "miasma60": 146159
+          },
+          {
+            "gold": 6,
+            "cfgTag": "2+1/0+1/0+1",
+            "d477": 237382,
+            "d953": 232061,
+            "d1588": 228335,
+            "miasma25": 204498,
+            "miasma60": 182724
+          }
+        ]
+      },
+      {
+        "id": "ano_rem_phx_vel",
+        "archetype": "异常 Anomaly",
+        "name": "【蕾菲维】蕾米埃尔+菲欧妮+维琳娜",
+        "points": [
+          {
+            "gold": 3,
+            "cfgTag": "0+0/0+0/0+0",
+            "d477": 142679,
+            "d953": 103804,
+            "d1588": 76132,
+            "miasma25": 81482,
+            "miasma60": 77590
+          },
+          {
+            "gold": 4,
+            "cfgTag": "0+1/0+0/0+0",
+            "d477": 174983,
+            "d953": 126716,
+            "d1588": 94113,
+            "miasma25": 99898,
+            "miasma60": 94895
+          },
+          {
+            "gold": 5,
+            "cfgTag": "0+1/0+1/0+0",
+            "d477": 206701,
+            "d953": 150382,
+            "d1588": 112741,
+            "miasma25": 118867,
+            "miasma60": 112405
+          },
+          {
+            "gold": 6,
+            "cfgTag": "0+1/0+1/0+1",
+            "d477": 244714,
+            "d953": 178037,
+            "d1588": 134071,
+            "miasma25": 140386,
+            "miasma60": 133077
+          }
+        ]
+      },
+      {
+        "id": "ano_kaf_viv_rem",
+        "archetype": "异常 Anomaly",
+        "name": "【卡薇蕾】卡芙卡+薇薇安+蕾米埃尔",
+        "points": [
+          {
+            "gold": 3,
+            "cfgTag": "0+0/0+0/0+0",
+            "d477": 154017,
+            "d953": 112052,
+            "d1588": 82690,
+            "miasma25": 87957,
+            "miasma60": 83755
+          },
+          {
+            "gold": 4,
+            "cfgTag": "0+1/0+0/0+0",
+            "d477": 186157,
+            "d953": 135435,
+            "d1588": 100133,
+            "miasma25": 106311,
+            "miasma60": 101233
+          },
+          {
+            "gold": 5,
+            "cfgTag": "0+1/0+1/0+0",
+            "d477": 210379,
+            "d953": 153058,
+            "d1588": 113138,
+            "miasma25": 120144,
+            "miasma60": 114405
+          },
+          {
+            "gold": 6,
+            "cfgTag": "0+1/0+1/0+1",
+            "d477": 258777,
+            "d953": 188565,
+            "d1588": 142041,
+            "miasma25": 148936,
+            "miasma60": 141327
+          }
+        ]
+      },
+      {
+        "id": "ano_pro_viv_yuz",
+        "archetype": "异常 Anomaly",
+        "name": "【普薇柚】普罗米娅+薇薇安+柚叶",
+        "points": [
+          {
+            "gold": 3,
+            "cfgTag": "0+0/0+0/0+0",
+            "d477": 148115,
+            "d953": 114364,
+            "d1588": 88333,
+            "miasma25": 88113,
+            "miasma60": 84855
+          },
+          {
+            "gold": 4,
+            "cfgTag": "0+1/0+0/0+0",
+            "d477": 182087,
+            "d953": 141055,
+            "d1588": 109307,
+            "miasma25": 108367,
+            "miasma60": 104618
+          },
+          {
+            "gold": 5,
+            "cfgTag": "0+1/0+1/0+0",
+            "d477": 189465,
+            "d953": 146743,
+            "d1588": 113636,
+            "miasma25": 112779,
+            "miasma60": 108839
+          },
+          {
+            "gold": 6,
+            "cfgTag": "0+1/0+1/0+1",
+            "d477": 206328,
+            "d953": 159918,
+            "d1588": 123892,
+            "miasma25": 122844,
+            "miasma60": 118600
+          }
+        ]
+      },
+      {
+        "id": "atk_ysg_dia_sun",
+        "archetype": "强攻 Attack",
+        "name": "【叶琉千】叶瞬光+琉音+千夏",
+        "points": [
+          {
+            "gold": 3,
+            "cfgTag": "0+0/0+0/0+0",
+            "d477": 112814,
+            "d953": 82076,
+            "d1588": 61789,
+            "miasma25": 64925,
+            "miasma60": 61493
+          },
+          {
+            "gold": 4,
+            "cfgTag": "0+1/0+0/0+0",
+            "d477": 152654,
+            "d953": 112079,
+            "d1588": 84668,
+            "miasma25": 88873,
+            "miasma60": 84147
+          },
+          {
+            "gold": 5,
+            "cfgTag": "0+1/0+1/0+0",
+            "d477": 179491,
+            "d953": 132002,
+            "d1588": 99653,
+            "miasma25": 104645,
+            "miasma60": 99094
+          },
+          {
+            "gold": 6,
+            "cfgTag": "0+1/0+1/0+1",
+            "d477": 203529,
+            "d953": 149952,
+            "d1588": 113442,
+            "miasma25": 118891,
+            "miasma60": 112561
+          }
+        ]
+      },
+      {
+        "id": "atk_sev_rox_ast",
+        "archetype": "强攻 Attack",
+        "name": "【赛洛耀】赛维里安+洛克茜+耀嘉音",
+        "points": [
+          {
+            "gold": 3,
+            "cfgTag": "0+0/0+0/0+0",
+            "d477": 119273,
+            "d953": 87846,
+            "d1588": 66544,
+            "miasma25": 69732,
+            "miasma60": 65984
+          },
+          {
+            "gold": 4,
+            "cfgTag": "0+1/0+0/0+0",
+            "d477": 147627,
+            "d953": 108708,
+            "d1588": 82374,
+            "miasma25": 86302,
+            "miasma60": 81658
+          },
+          {
+            "gold": 5,
+            "cfgTag": "0+1/0+1/0+0",
+            "d477": 164209,
+            "d953": 121988,
+            "d1588": 92439,
+            "miasma25": 96846,
+            "miasma60": 91634
+          },
+          {
+            "gold": 6,
+            "cfgTag": "0+1/0+1/0+1",
+            "d477": 166829,
+            "d953": 124100,
+            "d1588": 94028,
+            "miasma25": 98518,
+            "miasma60": 93218
+          }
+        ]
+      },
+      {
+        "id": "atk_pyr_ast_nic",
+        "archetype": "强攻 Attack",
+        "name": "【佩耀妮】佩洛伊斯+耀嘉音+妮可",
+        "points": [
+          {
+            "gold": 1,
+            "cfgTag": "0+1/0+0/6+1",
+            "d477": 128659,
+            "d953": 101755,
+            "d1588": 81131,
+            "miasma25": 78318,
+            "miasma60": 75283
+          },
+          {
+            "gold": 2,
+            "cfgTag": "0+1/0+1/6+1",
+            "d477": 131179,
+            "d953": 103749,
+            "d1588": 82916,
+            "miasma25": 79999,
+            "miasma60": 76758
+          },
+          {
+            "gold": 3,
+            "cfgTag": "0+1/1+1/6+1",
+            "d477": 151698,
+            "d953": 119977,
+            "d1588": 95873,
+            "miasma25": 92508,
+            "miasma60": 88764
+          }
+        ]
+      }
+    ]
+  }
+}

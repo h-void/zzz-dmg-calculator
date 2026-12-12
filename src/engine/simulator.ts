@@ -1241,9 +1241,11 @@ export function computePairBuff(src, dst, ctx, notes) {
       b.dmg += 0.11 * up; b.stun_mult += (mods.tb_stun_mult || 0) * up;
       if (potOn) {
         if (aa) b.stun_mult += 0.20 * coreScale * up;
-        b.dmg_chain += 0.10 * up;
-        const ultSh = getEffectiveSlotShares(dst.ch, dst.cfg, ctx, dst.idx).ult || 0.25;
-        b.extra_mult *= (1 + 0.25 * ultSh * up);
+        const selfSh = getEffectiveSlotShares(dst.ch, dst.cfg, ctx, dst.idx);
+        const chainSh = selfSh.chain ?? 0;
+        const ultSh = selfSh.ult ?? 0;
+        // Official Ju Fufu Pot Lv.6: Chain +10% & Ultimate +25% independent Final DMG multiplier!
+        b.extra_mult *= (1 + (0.10 * chainSh + 0.25 * ultSh) * up);
       }
     } else if (cid === "1481") {
       b.stun_mult += (0.30 * coreScale + (mods.tb_stun_mult || 0)) * up;
@@ -1257,7 +1259,8 @@ export function computePairBuff(src, dst, ctx, notes) {
       // Roxy AA +8% Wind/Contamination Direct DMG% is applied in independent directDmgMult via windContext (not additive b.dmg!)
       if (aa) { b.stun_mult += (0.30 + (mods.tb_stun_mult || 0)) * up; }
     } else if (cid === "1561") {
-      if (ctx.velinaVortexOk) b.buildup_res_shred += (0.14 + (aa ? 0.07 : 0)) * up;
+      // Official Velina Core Passive: -7% Wind Anomaly Buildup RES (+7% AA = -14% max)
+      b.buildup_res_shred += (0.07 + (aa ? 0.07 : 0)) * up;
     } else if (cid === "1651") {
       b.disorder_dmg += 0.20 * coreScale * up;
     }
@@ -1359,14 +1362,16 @@ export function computePairBuff(src, dst, ctx, notes) {
   } else if (cid === "1391") {
     b.cd += (0.20 + (st.init_atk >= 2800 ? Math.min(0.30, Math.floor((st.init_atk - 2800) / 100) * 0.05) : 0)) * coreScale * up;
     b.dmg += 0.11 * up;
-    const dstUltSh = getEffectiveSlotShares(dst.ch, dst.cfg, ctx, dst.idx).ult || 0.20;
+    const dstSh = getEffectiveSlotShares(dst.ch, dst.cfg, ctx, dst.idx);
+    const dstChainSh = dstSh.chain ?? 0;
+    const dstUltSh = dstSh.ult ?? 0;
     if (aa && (twt === "Attack" || twt === "Rupture")) {
       b.extra_mult *= (1 + (0.035 + 0.14 * dstUltSh) * up);
     }
     if (potOn) {
       if (aa) b.stun_mult += 0.20 * coreScale * up;
-      b.dmg_chain += 0.10 * up;
-      b.extra_mult *= (1 + 0.25 * dstUltSh * up);
+      // Official Ju Fufu Pot Lv.6: Chain +10% & Ultimate +25% independent Final DMG multiplier!
+      b.extra_mult *= (1 + (0.10 * dstChainSh + 0.25 * dstUltSh) * up);
     }
   } else if (cid === "1481") {
     b.stun_mult += 0.30 * coreScale * up;
@@ -1400,8 +1405,8 @@ export function computePairBuff(src, dst, ctx, notes) {
     if (aa) b.cd += 0.40 * up;
     b.def_shred += (0.06 + (st.init_er > 1.4 ? Math.min(0.19, (st.init_er - 1.4) / 0.12 * 0.01) : 0)) * coreScale * up;
   } else if (cid === "1561") {
-    // Velina reduces enemy Anomaly Buildup RES (multiplicative zone, non-Lumiflux)
-    if (ctx.velinaVortexOk && tb !== "Lumiflux") b.buildup_res_shred += (0.14 + (aa ? 0.07 : 0)) * up;
+    // Official Velina Core Passive: -7% contaminated element Anomaly Buildup RES (+7% AA = -14% max, non-Lumiflux)
+    if (ctx.velinaVortexOk && tb !== "Lumiflux") b.buildup_res_shred += (0.07 + (aa ? 0.07 : 0)) * up;
   } else if (cid === "1281") {
     if (aa) b.dmg += 0.18 * up;
   } else if (cid === "1331") {
@@ -1780,7 +1785,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   if (cid === "1541" && init_am > 150) c_ap += (init_am - 150) * 1.5 * coreBuffScale;
 
   const c_am_extra = (cid === "1561" && init_er > 1.2) ? Math.min(84, (init_er - 1.2) * 50) * coreBuffScale : 0;
-  const kafkaAmExtra = (cid === "1651" && aaActive && init_er > 1.2) ? Math.min(140, ((init_er - 1.2) / 0.12) * 10) * coreBuffScale : 0;
+  const kafkaAmExtra = (cid === "1651" && aaActive && init_er > 1.2) ? Math.min(140, Math.floor((init_er - 1.2 + 1e-9) / 0.12) * 10) : 0;
   let combat_am = init_am + eff.c_am_flat + c_am_extra + kafkaAmExtra + (cid === "1331" && potOn ? 18 : 0);
   let burn_pot_dmg = 0, vel_pot_dmg = 0;
   if (cid === "1171" && potOn && init_er >= 1.8) { combat_am += Math.min(25, ((init_er - 1.8) / 0.1) * 2.5); burn_pot_dmg = Math.min(0.20, ((init_er - 1.8) / 0.1) * 0.02); }
@@ -2239,14 +2244,30 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       const yanagiApPolScale = cid === "1221"
         ? 0.55 + 0.45 * (calcYanagiPolarityApBonus(c_ap, mods.skill_lv_mult) / calcYanagiPolarityApBonus(360, 1.0))
         : 1.0;
-      disVal =
-        combat_atk * (c_ap / 100) * anomLvMult * disDmgM * anomDefM * resM * disStunMult *
-        disorderCrit * refringeM * amFactor * 0.45 * disDurM * disAvailM *
+      const disU = charAnomInfo?.disorderUnderlay;
+      const disZoneMult = Math.max(0, (1.0 + disorderDmgZone) * dmgTakenMult);
+      const commonDisOuter =
+        disZoneMult * disStunMult * disorderCrit * refringeM * amFactor * 0.45 * disAvailM *
         (mods.yanagi_pol_mult || 1) * yanagiApPolScale * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop * anomTakenM;
+      const selfDisUnit =
+        combat_atk * (c_ap / 100) * anomLvMult * (1.0 + universalDmgBonus) * anomDefM * resM * dilutionMult * disDurM;
+      if (disU?.active && disU.mateWeightedPower > 0) {
+        // Authentic ZZZ Disorder: detonates the REPLACED underlay bar's Virtual Agent (ATK/AP/Lv/UnivDMG%/DEF/PEN/UnderlayElemRES)!
+        const selfShareDis = Math.max(0, Math.min(1.0, disU.selfShare));
+        const mateShareDis = 1.0 - selfShareDis;
+        const icdMult = ctx.anomCtx?.icdClampMult ?? 1.0;
+        const mateDisUnit =
+          disU.mateWeightedMvScaledPower > 0
+            ? disU.mateWeightedMvScaledPower * icdMult
+            : disU.mateWeightedPower * disDurM;
+        disVal = (selfShareDis * selfDisUnit + mateShareDis * mateDisUnit) * commonDisOuter;
+      } else {
+        disVal = selfDisUnit * commonDisOuter;
+      }
     }
 
     // Authentic Underlay Virtual Agent Abloom ("异放") (#5 C5):
-    // Teammate-underlay Abloom uses the UNDERLAY Virtual Agent's ATK/AP/DMG%/PEN/Lv (NOT Vivian/Aria's own ATK/DMG%/PEN!)
+    // Teammate-underlay Abloom uses the UNDERLAY Virtual Agent's ATK/AP/DMG%/AnomDMG%/PEN/Lv (NOT Vivian/Aria's own ATK/DMG%/PEN!)
     const abDefM = evalDefMult(tb.def_ign_abloom || 0, false);
     const abDefRatio = anomDefM > 1e-6 ? abDefM / anomDefM : 1.0;
     // Vivian M1 (+16%) is already in anomDmgZone via eff.dmg_anom; avoid double-counting in abloomDmgZone (#8 C1)
@@ -2277,14 +2298,24 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       const ariaAmFactor = cid === "1501" ? ((init_am / 150.0) * ariaStunM) : 1.0;
       const triggerStatMult = cid === "1331" ? vivianApFactor : cid === "1501" ? ariaAmFactor : 1.0;
 
-      // Self-bar underlay unit
-      const selfBasePow = combat_atk * (c_ap / 100) * anomLvMult * (1.0 + universalDmgBonus) * abDefM * resM;
+      // Self-bar underlay unit (includes triggerer's own anomDmgZone)
+      const selfBasePow = combat_atk * (c_ap / 100) * anomLvMult * (1.0 + universalDmgBonus) * (1.0 + anomDmgZone) * abDefM * resM;
       const selfAbCrit = Math.max(ariaAbloomCritM, phxCritM, janeAssaultCritM);
       const selfUnit = selfBasePow * (abU.selfBarFactor / 0.889) * selfAbCrit;
 
-      // Teammate-bar Virtual Agent underlay unit (completely independent of triggerer's ATK/DMG%/PEN!)
-      const mateJaneDefBoost = (tb.def_ign_abloom || 0) + (abU.mateJaneDefIgn || 0) > 0
-        ? (evalDefMult((tb.def_ign_abloom || 0) + (abU.mateJaneDefIgn || 0), false) / Math.max(1e-6, anomDefM))
+      // Teammate-bar Virtual Agent underlay unit: uses underlay anomDmgZone & underlay DEF/PEN (100% independent of triggerer's ATK/DMG%/PEN!)
+      const mateAbDefIgn = (tb.def_ign_abloom || 0) + (abU.mateJaneDefIgn || 0);
+      const mateJaneDefBoost = abU.mateWeightedPower > 0
+        ? mateAbDefIgn > 0
+          ? calcMiasmaAwareDefMult({
+              enemyDef: safeEnemyDef,
+              defShred: (abU.mateWeightedDefShred || 0) + mateAbDefIgn,
+              penRatio: abU.mateWeightedPenRatio || 0,
+              penFlat: abU.mateWeightedPenFlat || 0,
+              agentLv: abU.mateWeightedLv || safeDmgAgentLv,
+              miasma
+            }) / Math.max(1e-6, abU.mateWeightedDefM || 1.0)
+          : 1.0
         : abDefRatio;
       const mateAbCrit = Math.max(ariaAbloomCritM, phxCritM, abU.mateJaneCritMult || 1.0);
       const mateUnit =
@@ -2297,7 +2328,6 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       abVal =
         blendedAbUnit *
         triggerStatMult *
-        (1.0 + anomDmgZone) *
         dmgTakenMult *
         stunMult *
         refringeM *
@@ -3230,12 +3260,25 @@ export function buildCompiledSlotKernel(
 
   const asShare = prof.has_aftershock ? Math.max(0, Math.min(1.0, Number(sh.aftershock) || 0)) : 0;
   const asDefIgn = prof.has_aftershock ? (tb.def_ign_aftershock || 0) : 0;
-  // 0/93 fallbacks across all 31 built-in presets! Only custom workshop hooks or dual-overlap DEF ignore use fallback.
-  const useFallback = Boolean(
+  const hasMateUnderlayDis = Boolean(
+    anomSplit &&
+    (anomSplit.disorder || 0) > 0 &&
+    reactionKind !== "vortex" &&
+    reactionKind !== "refringe" &&
+    charAnomInfo?.disorderUnderlay?.active &&
+    (charAnomInfo.disorderUnderlay.mateWeightedPower || 0) > 0 &&
+    (charAnomInfo.disorderUnderlay.selfShare ?? 1.0) < 0.999
+  );
+  const mateDisNeedsLiveTriggerStats = Boolean(
+    hasMateUnderlayDis &&
+    (prof.cr_to_buildup || cid === "1221" || (w.id === "14122" && (eff.wep_dmg_disorder || 0) > 0))
+  );
+  const hardFallback = Boolean(
     ch.customAA?.enabled ||
     ch.customTeamBuff?.enabled ||
     (asShare > 0 && asDefIgn > 0 && (eff.def_ign_bu || 0) > 0)
   );
+  let mateDisKernelConst = 0;
 
   // Strip enter-combat linear conversions & substat-dependent cliffs evaluated dynamically inside evalCompiledKernelVec
   const benDefToAtkRate = cid === "1121" ? 0.80 * coreScale : 0;
@@ -3527,7 +3570,42 @@ export function buildCompiledSlotKernel(
     } else if (isVortexReaction || reactionKind === "refringe") {
       disConstMult = 0;
     } else {
-      disConstMult = 0.45 * disDurM * disAvailM * (mods.yanagi_pol_mult || 1) * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop * anomTakenM * refringeM;
+      const disU = charAnomInfo?.disorderUnderlay;
+      const baseDisOuterNoZone =
+        0.45 * disAvailM * (mods.yanagi_pol_mult || 1) * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop * anomTakenM * refringeM;
+      if (disU?.active && disU.mateWeightedPower > 0 && spDisorder > 0) {
+        const selfShareDis = Math.max(0, Math.min(1.0, disU.selfShare));
+        const mateShareDis = 1.0 - selfShareDis;
+        const icdMult = ctx.anomCtx?.icdClampMult ?? 1.0;
+        const mateDisUnit =
+          disU.mateWeightedMvScaledPower > 0
+            ? disU.mateWeightedMvScaledPower * icdMult
+            : disU.mateWeightedPower * disDurM;
+        if (mateDisNeedsLiveTriggerStats) {
+          mateDisKernelConst =
+            spDisorder *
+            mateShareDis *
+            mateDisUnit *
+            disStunMult *
+            fixedDisorderCrit *
+            baseDisOuterNoZone;
+        } else {
+          const mateDisZone = Math.max(0, (1.0 + (dz.disorderDmgZone || 0)) * dmgTakenMult);
+          fixedVortexPreProc +=
+            spDisorder *
+            mateShareDis *
+            mateDisUnit *
+            mateDisZone *
+            disStunMult *
+            fixedDisorderCrit *
+            baseAmFactor *
+            baseDisOuterNoZone;
+        }
+        spDisorder *= selfShareDis;
+        disConstMult = disDurM * dilutionMult * baseDisOuterNoZone;
+      } else {
+        disConstMult = disDurM * dilutionMult * baseDisOuterNoZone;
+      }
       if (cid === "1221") {
         // Native Yanagi AP^2 Polarity Disorder (handles Timeweaver 375 AP cliff natively inside evalCompiledKernelVec!)
         yanagiPolBase = 0.55;
@@ -3553,22 +3631,39 @@ export function buildCompiledSlotKernel(
         const ariaScale = cid === "1501" ? (st.init_am / 150.0) * ariaStunM : 1.0;
         const commonAb = ariaScale * refringeM * abMult * abFac * 0.45 * abModMult * abAvailM * anomTakenM;
         abOwnConstMult = (abU.selfBarFactor / 0.889) * commonAb;
-        const mateJaneDefIgn = (tb.def_ign_abloom || 0) + (abU.mateJaneDefIgn || 0);
+        const mateAbDefIgn = (tb.def_ign_abloom || 0) + (abU.mateJaneDefIgn || 0);
         const safeDef = safeFiniteNum(env.enemyDef, 0, 4000, 953);
-        const mateDefBoost = mateJaneDefIgn > 0 && bd.defM > 1e-6
-          ? (calcMiasmaAwareDefMult({ enemyDef: safeDef, defShred: bd.baseShred + mateJaneDefIgn, penRatio: bd.totalPen, penFlat: basePenFlat, agentLv: safeAgentLv, miasma }) / bd.defM)
+        const hasMateUnderlay = abU.mateWeightedPower > 0;
+        const mateDefBoost = hasMateUnderlay
+          ? mateAbDefIgn > 0
+            ? calcMiasmaAwareDefMult({
+                enemyDef: safeDef,
+                defShred: (abU.mateWeightedDefShred || 0) + mateAbDefIgn,
+                penRatio: abU.mateWeightedPenRatio || 0,
+                penFlat: abU.mateWeightedPenFlat || 0,
+                agentLv: abU.mateWeightedLv || safeAgentLv,
+                miasma
+              }) / Math.max(1e-6, abU.mateWeightedDefM || 1.0)
+            : 1.0
           : (bd.defM > 1e-6 ? (bd.abDefM || bd.defM) / bd.defM : 1.0);
-        abMateDefIgn = mateJaneDefIgn;
-        abMateDefRatio0 = mateDefBoost;
+        // Teammate-underlay Abloom DEF scaling depends strictly on underlay DEF/PEN, NOT triggerer's penFlat!
+        abMateDefIgn = hasMateUnderlay ? 0 : mateAbDefIgn;
+        abMateDefRatio0 = hasMateUnderlay ? 1.0 : mateDefBoost;
         const mateAbCrit = Math.max(ariaAbloomCritM, phxCritM, abU.mateJaneCritMult || 1.0);
-        const fallbackSelfPow = (bd.combat_atk || 2000) * ((bd.c_ap || 200) / 100) * calcAnomLevelMult(safeAgentLv) * (1 + (dz.universalDmgBonus || 0)) * (bd.abDefM || bd.defM) * bd.resM;
-        const matePow = abU.mateWeightedPower > 0 ? abU.mateWeightedPower : fallbackSelfPow;
+        const fallbackSelfPow =
+          (bd.combat_atk || 2000) *
+          ((bd.c_ap || 200) / 100) *
+          calcAnomLevelMult(safeAgentLv) *
+          (1 + (dz.universalDmgBonus || 0)) *
+          (1 + (dz.anomDmgZone || 0)) *
+          (bd.abDefM || bd.defM) *
+          bd.resM;
+        const matePow = hasMateUnderlay ? abU.mateWeightedPower : fallbackSelfPow;
         abUnderlayBaseDmg =
           matePow *
           mateDefBoost *
           (abU.mateWeightedBarFactor / 0.889) *
           (mateAbCrit / Math.max(1e-6, selfAbCrit)) *
-          (1.0 + (dz.anomDmgZone || 0)) *
           dmgTakenMult *
           bd.stunMult *
           commonAb;
@@ -3770,10 +3865,47 @@ export function buildCompiledSlotKernel(
     antonShockDmgM,
     nicoleCorrActive,
     nicoleCorrFactor,
-    customEvalFallback: useFallback
+    customEvalFallback: hardFallback
       ? (sub) => evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, sub, aaActive, tbInput, env, ctx, slotCfg, memberIdx, selfMemberCtx).rawDmg
       : undefined
   });
+
+  if (!hardFallback && mateDisNeedsLiveTriggerStats && mateDisKernelConst > 0) {
+    const fbVec = new Int32Array(10);
+    const fbState: EvalSubState = {
+      initAtk: 0, initHp: 0, initDef: 0, initCr: 0, initCd: 0, initAp: 0, initImpExtra: 0,
+      penFlat: 0, combatAtk: 0, combatHp: 0, combatDef: 0, cCr: 0, cCd: 0, cAp: 0, rawDmg: 0
+    };
+    const pureMateFallback = (sub: Record<string, number>): number => {
+      fbVec.fill(0);
+      for (const sk in sub) {
+        const idx = SUB_KEY_INDEX[sk];
+        if (idx !== undefined) fbVec[idx] = sub[sk] || 0;
+      }
+      kernel.customEvalFallback = undefined;
+      const baseRaw = evalCompiledKernelVec(kernel, fbVec, fbState);
+      kernel.customEvalFallback = pureMateFallback;
+      const cCr = fbState.cCr;
+      const cAp = fbState.cAp;
+      let amF = baseAmFactor;
+      if (miyabiCrToBuildup) {
+        const effCr = cCr > 1.0 ? 1.0 : cCr < 0 ? 0 : cCr;
+        const crB = effCr > 0.80 ? 0.80 : effCr;
+        const effBuildup = miyabiBaseBuildup + crB * coreScale;
+        const rate = miyabiAmBaseTerm * (1 + (effBuildup > 0 ? effBuildup : 0)) * anomBuildupResMult;
+        amF = rate / (1 + anomRateIcdK * rate);
+      }
+      const effDisZone = kernelDisorderZone + (timeweaverWepDisorder > 0 && cAp >= 375 ? timeweaverWepDisorder : 0);
+      const mateDisZone = Math.max(0, (1.0 + effDisZone) * dmgTakenMult);
+      const yanagiPolMult = yanagiPolApSlope ? yanagiPolBase + yanagiPolApSlope * cAp : 1.0;
+      const aaProc = aaProcBase * (evelynCr80Proc && cCr >= 0.80 ? 1.12 : 1.0);
+      const sharedProc = mods.proc_mult * aaProc * mvScaleMult;
+      return baseRaw + mateDisKernelConst * mateDisZone * amF * yanagiPolMult * sharedProc;
+    };
+    kernel.customEvalFallback = pureMateFallback;
+    (kernel as any)._isPureMateDisFallback = true;
+    (kernel as any)._mateDisKernelConst = mateDisKernelConst;
+  }
 
   return { kernel, baseEval };
 }
@@ -3855,7 +3987,7 @@ function canFastShiftDisc45(
   d5: string,
   ctx: any
 ): boolean {
-  if (refK.customEvalFallback) return false;
+  if (refK.customEvalFallback && !(refK as any)._isPureMateDisFallback) return false;
   const cid = ch.id;
   if (cid === "1211" || cid === "1031" || cid === "1111") return false;
   const penChanged = d5 !== d5_0 && (d5 === "PEN" || d5_0 === "PEN");
@@ -4067,7 +4199,7 @@ function buildPureKernelOptKey(
     `${q4(k.spDirect)}|${q4(k.spAnom)}|${q4(k.spDisorder)}|${q4(k.spAbloom)}|${q4(k.baseAmFactor)}|${q4(k.miyabiBaseBuildup)}|${q4(k.anomConstMult)}|${q4(k.disConstMult)}|${q4(k.disStunMult)}|` +
     `${q1(k.abUnderlayBaseDmg)}|${q4(k.abSelfBlendShare || 0)}|${q4(k.abOwnConstMult)}|${k.abScalesWithAp ? 1 : 0}|${q1(k.abApDivisor)}|${q4(k.abMateDefIgn || 0)}|${q4(k.fixedAnomCrit)}|${q4(k.fixedDisorderCrit)}|${q4(k.fixedAbloomCrit)}|` +
     `${q1(k.remielleUnderlayPower)}|${q1(k.remielleApPolyC0 || 0)}|${q4(k.remielleApPolyC1 || 0)}|${q4((k.remielleApPolyC2 || 0) * 100)}|${q4(k.remielleSoloApSlope || 0)}|${q4(k.velinaMechMult)}|${q1(k.fixedVortexPreProc || 0)}|${k.isVortexDisorder ? 1 : 0}|${q4(k.anomExtraDefIgn || 0)}|` +
-    `${q4(k.yanagiPolApSlope || 0)}|${q4(k.kotsOldCr)}|${q4(k.kotsUptime)}|${q4(k.selfAtkConvRate)}|${q4(k.selfAtkConvScale)}|${k.selfCdConvKind}|${q4(k.selfCdConvScale)}|${q4(k.defIgnExtraWeight)}|${q4(k.asShare)}|${q4(k.dialynExShare)}|${q4(k.hugoTotShare)}|${k.evelynCr80Proc ? 1 : 0}|${q1(k.antonSnapAtk)}|${q1(k.antonSnapAp)}|${q4(k.nicoleCorrFactor)}`;
+    `${q4(k.yanagiPolApSlope || 0)}|${q4(k.kotsOldCr)}|${q4(k.kotsUptime)}|${q4(k.selfAtkConvRate)}|${q4(k.selfAtkConvScale)}|${k.selfCdConvKind}|${q4(k.selfCdConvScale)}|${q4(k.defIgnExtraWeight)}|${q4(k.asShare)}|${q4(k.dialynExShare)}|${q4(k.hugoTotShare)}|${k.evelynCr80Proc ? 1 : 0}|${q1(k.antonSnapAtk)}|${q1(k.antonSnapAp)}|${q4(k.nicoleCorrFactor)}|MD:${q1((k as any)._mateDisKernelConst || 0)}`;
   if (!hasUtil) return core;
   const f4Up = m.cfg?.fourPcUptime !== undefined ? Number(m.cfg.fourPcUptime) : 1.0;
   const kotsOk = (!ctx.kotsOwnerCid || ctx.kotsOwnerCid === k.cid) ? 1 : 0;
@@ -4194,7 +4326,7 @@ function solveKernelCached(
     KERNEL_OPT_CACHE.clear();
     kernelOptCacheRegVer = regVer;
   }
-  const canCache = !kernel.customEvalFallback && !m.ch.customTeamBuff?.enabled;
+  const canCache = (!kernel.customEvalFallback || Boolean((kernel as any)._isPureMateDisFallback)) && !m.ch.customTeamBuff?.enabled;
   let cacheKey = "";
   if (canCache) {
     cacheKey = buildPureKernelOptKey(kernel, m, ctx, sens, Boolean(teamUtilFn), d4, d5, d6, b, cap, rotWeight, fastSearch);
@@ -5402,7 +5534,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
       : "0";
     const sqAnomSig = `${Math.round((anomCtxArg?.anyAnomalyUptime ?? 0) * 1e4)}:${Math.round((anomCtxArg?.geminiAvgStacks ?? 0) * 1e3)}`;
     const caSig = charAnom
-      ? `${charAnom.reactionKind || ""}:${Math.round((charAnom.dilutionMult || 1) * 1e4)}:${Math.round((charAnom.disorderScaleMult || 1) * 1e4)}:${Math.round(charAnom.abloomUnderlay?.mateWeightedPower || 0)}:${Math.round(charAnom.vortexUnderlay?.underlayBaseNoDefRes || 0)}:${Math.round(windDirectB * 1e4)}:${lumSig}:${sqAnomSig}`
+      ? `${charAnom.reactionKind || ""}:${Math.round((charAnom.dilutionMult || 1) * 1e4)}:${Math.round((charAnom.disorderScaleMult || 1) * 1e4)}:${Math.round(charAnom.disorderUnderlay?.mateWeightedMvScaledPower || 0)}:${Math.round(charAnom.abloomUnderlay?.mateWeightedPower || 0)}:${Math.round(charAnom.vortexUnderlay?.underlayBaseNoDefRes || 0)}:${Math.round(windDirectB * 1e4)}:${lumSig}:${sqAnomSig}`
       : `${Math.round(windDirectB * 1e4)}:${lumSig}:${sqAnomSig}`;
     return `${Math.round(tbOther.atk_flat)}|${Math.round(tbOther.atk_pct * 1e4)}|${Math.round(tbOther.hp_pct * 1e4)}|${Math.round(tbOther.def_flat)}|${Math.round(tbOther.sheer)}|${Math.round((tbOther.sheer_dmg || 0) * 1e4)}|${Math.round(tbOther.dmg * 1e4)}|${Math.round(tbOther.cr * 1e4)}|${Math.round(tbOther.cd * 1e4)}|${Math.round(tbOther.def_shred * 1e4)}|${Math.round(tbOther.pen * 1e4)}|${Math.round(tbOther.res_shred * 1e4)}|${Math.round(tbOther.stun_mult * 1e4)}|${Math.round(tbOther.ap)}|${Math.round(tbOther.anom_dmg * 1e4)}|${Math.round(tbOther.disorder_dmg * 1e4)}|${Math.round(tbOther.buildup * 1e4)}|${Math.round((tbOther.buildup_res_shred || 0) * 1e4)}|${Math.round(tbOther.lac_dmg * 1e4)}|${Math.round(tbOther.sharp_mult * 1e4)}|${Math.round(tbOther.refringe_mult * 1e4)}|${Math.round(tbOther.extra_mult * 1e4)}|${Math.round(estRef)}|${Math.round(sShareVal * 1e4)}|${gSig}|${caSig}`;
   };

@@ -5592,3 +5592,228 @@ html.dark .lb-row-card.top1 .lb-pct-val {
     margin-left: 0;
   }
 }
+
+/* ==========================================================================
+   Multi-Team Endgame Roster Planner (F1) & Gold Matrix Convex Hull Highlights
+   ========================================================================== */
+.ico-planner {
+  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.3' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='7' height='7' rx='1'/%3E%3Crect x='14' y='4' width='7' height='7' rx='1'/%3E%3Crect x='3' y='14' width='7' height='7' rx='1'/%3E%3Cpath d='M14 17.5h7M17.5 14v7'/%3E%3C/svg%3E");
+}
+
+.gm-path-chip.is-hull {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.pl-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pl-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pl-deck-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.pl-constraints-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.pl-room-setup-card {
+  background: var(--well);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pl-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.pl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 3px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+}
+
+.pl-chip.lock {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--card-border));
+}
+
+.pl-chip.ban {
+  border-color: rgba(239, 68, 68, 0.5);
+  opacity: 0.9;
+}
+
+.pl-chip-x {
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.pl-chip-x:hover {
+  color: var(--foreground);
+}
+
+.pl-progress-wrap {
+  margin-top: 6px;
+}
+
+.pl-progress-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--well);
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+}
+
+.pl-progress-fill {
+  height: 100%;
+  background: var(--primary);
+  transition: width 0.16s ease;
+}
+
+.pl-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  margin-bottom: 12px;
+}
+
+.pl-alloc-card {
+  padding: 12px 14px;
+  background: var(--card-elev);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius);
+  margin-bottom: 12px;
+}
+
+.pl-borrow-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 6px;
+}
+
+.pl-borrow-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+}
+
+.pl-rooms-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 12px;
+}
+
+.pl-room-result-card {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pl-room-result-card.is-pass {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--card-border));
+}
+
+.pl-room-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.pl-room-score-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.pl-room-score-val {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.pl-members-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pl-member-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--well);
+  border-radius: var(--radius-sm);
+  border-left: 3px solid var(--elem, var(--primary));
+}
+
+.pl-member-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pl-room-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+  margin-top: auto;
+}
+

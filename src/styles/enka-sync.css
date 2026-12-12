@@ -330,3 +330,296 @@
   border: 1px solid var(--border);
   font-size: 12px;
 }
+
+/* ==========================================================================
+   Drive Disc Warehouse, Exact Roll-Up EV & 60-Battery Farming ROI (F2)
+   ========================================================================== */
+.wh-top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  margin-bottom: 12px;
+}
+
+.wh-gaps-panel,
+.wh-manual-panel,
+.wh-pool-panel {
+  margin-bottom: 12px;
+}
+
+.wh-gaps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+  gap: 10px;
+}
+
+.wh-gap-card {
+  background: var(--well);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wh-gap-card.is-weakest {
+  border-color: var(--primary);
+  background: var(--card-elev);
+}
+
+.wh-gap-bar-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  overflow: hidden;
+}
+
+.wh-gap-bar-fill {
+  height: 100%;
+  background: var(--primary);
+}
+
+.wh-sub-pair {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.wh-sub-pair > .ws-field:first-child {
+  flex: 1;
+}
+
+.wh-ev-card {
+  padding: 12px 14px;
+  background: var(--well);
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--card-border));
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wh-ev-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 8px;
+}
+
+.wh-kpi {
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.wh-kpi strong {
+  font-size: 14px;
+  color: var(--foreground);
+}
+
+.wh-dist-track {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  overflow: hidden;
+}
+
+.wh-dist-zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--muted-foreground);
+  opacity: 0.7;
+  z-index: 2;
+}
+
+.wh-dist-band {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 55%, transparent);
+  z-index: 1;
+}
+
+.wh-dist-median {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--primary);
+  z-index: 3;
+}
+
+.wh-stop-rule {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  border-left: 3px solid var(--primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.wh-cp-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wh-cp-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  font-size: 11px;
+}
+
+.wh-disc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.wh-disc-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--well);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.wh-disc-row:hover {
+  border-color: var(--border-strong);
+}
+
+.wh-disc-row.is-selected {
+  border-color: var(--primary);
+  background: var(--card-elev);
+}
+
+.wh-disc-row.is-trash {
+  opacity: 0.58;
+}
+
+.wh-disc-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wh-disc-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wh-disc-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+}
+
+.wh-disc-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.wh-domain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wh-domain-row {
+  display: grid;
+  grid-template-columns: 36px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  background: var(--well);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm);
+}
+
+.wh-domain-row.is-top {
+  border-color: var(--primary);
+  background: var(--card-elev);
+}
+
+.wh-dom-rank {
+  font-weight: 800;
+  font-size: 13px;
+  color: var(--primary);
+}
+
+.wh-dom-sets {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.wh-dom-nums {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.wh-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.wh-cal-card {
+  padding: 10px 12px;
+  background: var(--well);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm);
+}
+
+.wh-cal-card.is-top {
+  border-color: var(--primary);
+  background: var(--card-elev);
+}
+
+@media (max-width: 720px) {
+  .wh-domain-row {
+    grid-template-columns: 32px auto 1fr;
+  }
+  .wh-dom-nums {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: space-between;
+  }
+}
+

@@ -649,7 +649,90 @@ const EXACT_PHRASES: Record<string, LangPair> = {
   "套用": { en: "Apply", ja: "適用" },
   "零限S": { en: "0 Lim-S", ja: "限定S無" },
   "重置筛选条件": { en: "Reset Filters", ja: "フィルタ解除" },
-  "当前筛选条件下暂无匹配配队": { en: "No matching squads under current filters", ja: "現在の条件に一致する編成がありません" }
+  "当前筛选条件下暂无匹配配队": { en: "No matching squads under current filters", ja: "現在の条件に一致する編成がありません" },
+
+  // Multi-Team Endgame Planner (F1)
+  "多队排班": { en: "Multi-Team", ja: "複数編成" },
+  "多队全局排班": { en: "Multi-Team Endgame Planner", ja: "エンドコンテンツ複数編成ソルバー" },
+  "终局场景": { en: "Endgame Preset", ja: "エンドコンテンツ" },
+  "当期危局 3 试炼": { en: "Live DA 3 Trials", ja: "現行危局 3試練" },
+  "当期危局 3+1 绝境": { en: "Live DA 3+1 Adversity", ja: "現行危局 3+1絶境" },
+  "当期式舆 3.4.1 三间": { en: "Live Shiyu 3.4.1 (3 Rooms)", ja: "現行式輿 3.4.1 (3間)" },
+  "12/18 危局二期预告": { en: "12/18 DA Phase 2 Preview", ja: "12/18 危局第2期予告" },
+  "排班目标": { en: "Objective", ja: "最適化目標" },
+  "总分最大化": { en: "Max Total Score", ja: "合計スコア最大" },
+  "木桶保底满星": { en: "Max Weakest Room", ja: "最低ライン底上げ" },
+  "达标省金稳过": { en: "Clear Target & Save Gold", ja: "目標達成・低金優先" },
+  "全员亮额外能力": { en: "All Core Passives ON", ja: "全員追加能力発動" },
+  "A级满精替武": { en: "F2P A-Rank W-Engines", ja: "A級完凸音動機" },
+  "开始多队全局排班求解": { en: "Solve Multi-Team Roster", ja: "複数編成を最適化" },
+  "正在全局排班求解...": { en: "Solving multi-team roster...", ja: "複数編成を計算中..." },
+  "取消求解": { en: "Cancel", ja: "中止" },
+  "清空锁定/禁用": { en: "Clear Locks / Bans", ja: "固定・禁止をリセット" },
+  "一键存入快照 A/B/C": { en: "Save to Snapshots A/B/C", ja: "スナップショットA/B/Cへ保存" },
+  "载入主工作台 ↗": { en: "Load into Workbench ↗", ja: "作業台へ読込 ↗" },
+  "角色与邦布 0 撞车": { en: "Zero Agent / Bangboo Conflicts", ja: "キャラ・ボンプ重複なし" },
+  "二阶多队互斥借盘结果": { en: "Phase-3 Non-Overlapping Disc Allocation", ja: "第2段階 重複なしディスク配分結果" },
+
+  // Drive Disc Warehouse, Roll-Up EV & Farming ROI (F2)
+  "UID 展柜 · 驱动盘仓管与刷本 ROI": { en: "UID Showcase · Disc Warehouse & Farming ROI", ja: "UIDショーケース・ディスク倉庫・周回ROI" },
+  "刷本 & 调律 ROI": { en: "Farming & Calibrator ROI", ja: "周回・調律ROI" },
+  "评估目标槽位：": { en: "Target Slot:", ja: "評価対象枠：" },
+  "副词条出率口径：": { en: "Substat Weighting:", ja: "サブステ排出率：" },
+  "实测权重": { en: "Empirical", ja: "実測加重" },
+  "理论等权": { en: "Uniform", ja: "理論均等" },
+  "直接换装": { en: "Equip Now", ja: "即交換" },
+  "锁定强化": { en: "Lock & Roll", ja: "ロック強化" },
+  "留作备件": { en: "Keep Backup", ja: "予備保管" },
+  "建议分解": { en: "Fodder", ja: "分解推奨" },
+  "全槽位 (1–6)": { en: "All Slots (1–6)", ja: "全スロット (1–6)" },
+  "全部套装": { en: "All Sets", ja: "全セット" },
+  "全部分拣建议": { en: "All Actions", ja: "全判定" },
+  "全部标记": { en: "All Flags", ja: "全フラグ" },
+  "已锁定": { en: "Locked", ja: "ロック済" },
+  "已标垃圾": { en: "Trashed", ja: "ゴミ指定" },
+  "未标记": { en: "Unflagged", ja: "未指定" },
+  "超越现盘概率": { en: "P(Beat Equipped)", ja: "現装備超え確率" },
+  "期望净提升 E[max(0,Δ)]": { en: "Expected Upgrade E[max(0,Δ)]", ja: "期待純上昇 E[max(0,Δ)]" },
+  "大提升 (≥+1%) 概率": { en: "P(Gain ≥ +1%)", ja: "+1%以上上昇確率" },
+  "满级 SSS+ (≥5.5词)": { en: "P(SSS+ ≥ 5.5 Rolls)", ja: "SSS+到達確率" },
+  "有效词条期望": { en: "Expected Eff. Rolls", ja: "有効サブ期待値" },
+  "全队 3 人共享收益": { en: "Full 3-Agent Squad Value", ja: "チーム3人合算効率" },
+  "仅当前槽位单人": { en: "Target Agent Only", ja: "対象キャラ単体" },
+  "载入 36 盘示例立即体验": { en: "Load 36-Disc Demo Pool", ja: "36枚サンプル盤を読込" },
+  "效率凸包": { en: "Convex Hull", ja: "効率凸包" },
+  "Worker 后台更新中…": { en: "Updating in Worker…", ja: "Worker更新中…" },
+  "Worker 更新中…": { en: "Worker updating…", ja: "Worker更新中…" },
+
+  // QUICK START Onboarding & Updated Section Descriptions
+  "新手 3 步快速上手指南": { en: "3-Step Quick Start Guide", ja: "3ステップ クイックガイド" },
+  "3 步上手绝区零精算台": { en: "3 Steps to Master the ZZZ Workbench", ja: "3ステップで始めるゼンレス精算台" },
+  "新手术语速查表 →": { en: "Beginner Glossary →", ja: "初心者用語集 →" },
+  "知道了，不再显示 ×": { en: "Got it, hide ×", ja: "今後表示しない ×" },
+  "选队伍 / 同步展柜": { en: "Pick Squad / Sync UID", ja: "編成選択 / UID同期" },
+  "点下方「热门速切编队」一键体验，或点左侧「UID 展柜」同步游戏内真实角色与驱动盘。": {
+    en: "Click a preset in Quick Meta Squads below, or open UID Showcase on the left to sync your in-game Agents & Drive Discs.",
+    ja: "下の「定番クイック編成」で即体験、または左の「UIDショーケース」からゲーム内のキャラとディスクを同期できます。"
+  },
+  "看评分与伤害短板": { en: "Review Score & Bottlenecks", ja: "スコアと火力短所を確認" },
+  "顶部实时显示 DPS 与危局评分；切到「02 合轴」「03 伤害分析」「05 强度排行」「06 多队排班」「07 敌人环境」核对乘区、横评金数排名与多路首领。": {
+    en: "Live DPS & Deadly Assault score appear at the top; switch to 02 Swap, 03 Damage Analysis, 05 DPS Ranking, 06 Multi-Team, or 07 Enemy & Stage to audit multipliers, compare gold tiers, and plan multi-room bosses.",
+    ja: "上部にリアルタイムDPSと危局スコアを表示。「02 合軸」「03 ダメージ分析」「05 DPSランキング」「06 複数編成」「07 敵・ステージ」で乗算区や金数順位、複数部屋の攻略を確認できます。"
+  },
+  "同步游戏内展柜与扫描器驱动盘池，提供 1–6 号位毕业短板雷达、胚子解析强化期望与 60 电量刷本/调律 ROI": {
+    en: "Sync your in-game Showcase & scanner disc pool for Slot 1–6 upgrade radars, roll-up EV analysis, and 60-Battery farming / tuning ROI",
+    ja: "ゲーム内ショーケースとスキャナ盤庫を同期し、1〜6番枠の育成短所レーダー、強化期待値、60バッテリー周回・調律ROIを算出"
+  },
+  "危局 3 试炼 / 3+1 绝境与式舆第五防线 3 间全局互斥排班：不撞角色、不撞邦布、自动择优 3 选 1 增益，支持 Enka 实盘库互斥借盘": {
+    en: "Global conflict-free roster solver for Deadly Assault (3 Trials / 3+1 Adversity) & Shiyu Defense 5 (3 Rooms): zero Agent/Bangboo overlap, optimal 1-of-3 stage buff selection, and non-overlapping Enka disc allocation",
+    ja: "危局強襲戦（3試練 / 3+1絶境）・式輿第5防衛線（3間）の重複なし全体編成ソルバー：キャラ・ボンプ重複なし、3択バフ自動最適化、Enka実盤庫の重複なし借用に対応"
+  },
+  "正在按需加载多队排班模块…": { en: "Loading Multi-Team Planner module…", ja: "複数編成ソルバーを読み込み中…" },
+  "正在按需加载驱动盘精算模块…": { en: "Loading Disc Warehouse module…", ja: "ディスク倉庫モジュールを読み込み中…" },
+  "多队排班模块加载失败": { en: "Failed to load Multi-Team Planner module", ja: "複数編成ソルバーの読み込みに失敗しました" },
+  "驱动盘精算模块加载失败": { en: "Failed to load Disc Warehouse module", ja: "ディスク倉庫モジュールの読み込みに失敗しました" },
+  "重新加载模块": { en: "Retry Module Load", ja: "モジュールを再読込" },
+  "刷新页面": { en: "Reload Page", ja: "ページを再読込" }
 };
 
 // Ordered phrase/entity replacements (sorted longest-first at module init)
