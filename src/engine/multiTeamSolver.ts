@@ -28,6 +28,7 @@ import {
   type EndgameBossPreset,
   type EndgameEstimate,
   type EndgameSquadMeta,
+  buildEndgameSquadMeta,
   buildEnvPatchForEndgamePreset,
   estimateEndgamePerformance
 } from "./endgameBenchmarks";
@@ -361,20 +362,7 @@ function createSolverSlot(
 }
 
 function buildSquadMetaFromSim(sim: any): EndgameSquadMeta {
-  const results: any[] = Array.isArray(sim?.slotResults) ? sim.slotResults : [];
-  const carryRes = results[0];
-  const carryWt = carryRes?.ch?.wt ? String(carryRes.ch.wt) : undefined;
-  const anomCount = results.filter((r) => r?.ch?.wt === "Anomaly").length;
-  const hasDefAssist = results.some((r) => Boolean(r?.ch?.defAssist));
-  const cycleSec = Number(sim?.cycleSec || sim?.qaSwap?.cycleSec) || undefined;
-  const outStunSec = Number(sim?.qaSwap?.outStunSec);
-  const outStunFrac =
-    cycleSec && cycleSec > 0 && Number.isFinite(outStunSec) && outStunSec > 0
-      ? Math.max(0.15, Math.min(0.85, outStunSec / cycleSec))
-      : undefined;
-  const carryStunShare =
-    typeof carryRes?.bd?.sShare === "number" ? carryRes.bd.sShare : undefined;
-  return { carryWt, anomCount, hasDefAssist, cycleSec, carryStunShare, outStunFrac };
+  return buildEndgameSquadMeta(sim);
 }
 
 function pickFastStageIdsForSquad(

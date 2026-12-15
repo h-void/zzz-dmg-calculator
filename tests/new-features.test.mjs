@@ -401,3 +401,96 @@ test("F2 Disc Evaluator: Support threshold sensitivity (Lucia HP% & Astra ATK%) 
     }
   }
 });
+
+test("v3.4.1 Deadly Assault boss calibration & buildEndgameSquadMeta completeness", () => {
+  const b1 = egMod.ENDGAME_BOSS_PRESETS.find((b) => b.id === "da_v34_cur_1");
+  const b2 = egMod.ENDGAME_BOSS_PRESETS.find((b) => b.id === "da_v34_cur_2");
+  const b3 = egMod.ENDGAME_BOSS_PRESETS.find((b) => b.id === "da_v34_cur_3");
+  assert.ok(b1 && b2 && b3, "v3.4.1 ongoing DA trial bosses must exist");
+
+  // 1) Official v3.4.1 live boss parameter checks
+  assert.equal(b1.stunMultBase, 1.25, "Newborn Chain base stun multiplier must be 125%");
+  assert.ok(
+    typeof b1.roomMods?.critDmgResMult === "number" && b1.roomMods.critDmgResMult < 1.0,
+    "Newborn Chain must include Corruptive Barrier CRIT DMG resistance for non-Armorer squads"
+  );
+  assert.equal(
+    b2.roomMods?.opsScoreCapNoAnom,
+    3500,
+    "Phaethon must cap baseline ops score at 3500 when squad has zero Anomaly agents"
+  );
+  assert.equal(b3.stunDurationBase, 15.0, "Truvia base stun duration must match live 15s");
+
+  // 2) buildEndgameSquadMeta populates full quantization & parry fields
+  const slots = [makeDefaultSlot("1321"), makeDefaultSlot("1161"), makeDefaultSlot("1311")]; // Evelyn + Lighter + Astra
+  const env3 = makeBaseEnv({
+    ...egMod.buildEnvPatchForEndgamePreset(b3, "da_34_blazing"),
+    stageBuffs: deepClone(STAGE_BUFFS.da_34_blazing),
+    daOpsScore: 5000
+  });
+  const sim3 = simMod.simulateTeamV2(deepClone(slots), env3, CHAR_MAP, SC_WEPS, {
+    fastMode: true,
+    skipSoloBaseline: true
+  });
+  const meta3 = egMod.buildEndgameSquadMeta(sim3);
+  assert.equal(meta3.carryWt, "Attack");
+  assert.equal(meta3.anomCount, 0);
+  assert.equal(typeof meta3.hasDefAssist, "boolean");
+  assert.ok(Number.isFinite(meta3.cycleSec) && meta3.cycleSec > 8, `Expected finite cycleSec, got ${meta3.cycleSec}`);
+  assert.ok(
+    Number.isFinite(meta3.carryStunShare) && meta3.carryStunShare > 0 && meta3.carryStunShare <= 1,
+    `Expected finite carryStunShare, got ${meta3.carryStunShare}`
+  );
+  assert.ok(
+    Number.isFinite(meta3.outStunFrac) && meta3.outStunFrac >= 0.15 && meta3.outStunFrac <= 0.85,
+    `Expected bounded outStunFrac, got ${meta3.outStunFrac}`
+  );
+
+  // 3) Phaethon non-Anomaly ops cap applies automatically via buildEndgameSquadMeta
+  const env2 = makeBaseEnv({
+    ...egMod.buildEnvPatchForEndgamePreset(b2, "da_34_armorer"),
+    stageBuffs: deepClone(STAGE_BUFFS.da_34_armorer),
+    daOpsScore: 5000
+  });
+  const est2NoAnom = egMod.estimateEndgamePerformance(sim3.teamActualDps, sim3.da3MinTotal, env2, meta3);
+  assert.equal(est2NoAnom.daOpsScore, 3500, "Zero-Anomaly squad must be capped at 3500 ops on Phaethon");
+  assert.ok(est2NoAnom.opsCappedReason, "Expected opsCappedReason tooltip on Phaethon without Anomaly");
+
+  const est2WithAnom = egMod.estimateEndgamePerformance(sim3.teamActualDps, sim3.da3MinTotal, env2, {
+    ...meta3,
+    anomCount: 1
+  });
+  assert.equal(est2WithAnom.daOpsScore, 5000, "Squad with >=1 Anomaly must retain 5000 ops on Phaethon");
+
+  // 4) Zero-Defensive-Assist penalty on parry-shield boss (requiresParry)
+  const est1NoParry = egMod.estimateEndgamePerformance(
+    sim3.teamActualDps,
+    sim3.da3MinTotal,
+    makeBaseEnv({ ...egMod.buildEnvPatchForEndgamePreset(b1, "da_34_blazing"), daOpsScore: 5000 }),
+    { ...meta3, hasDefAssist: false }
+  );
+  assert.equal(est1NoParry.daOpsScore, 3500, "Parry-shield boss without Defensive Assist must cap ops at 3500");
+  assert.ok(
+    est1NoParry.combatUptimeFactor < (b1.roomMods.uptimeByArchetype.attack - 0.05),
+    "Parry-shield boss without Defensive Assist must apply 0.90x uptime penalty"
+  );
+
+  // 5) Fire-weak Truvia 15s stun duration must not penalize Fire Stun-Attack below neutral Electric Attack
+  const elecSlots = [makeDefaultSlot("1551"), makeDefaultSlot("1461"), makeDefaultSlot("1311")]; // Sissyf + Seed + Astra
+  const simElec3 = simMod.simulateTeamV2(deepClone(elecSlots), env3, CHAR_MAP, SC_WEPS, {
+    fastMode: true,
+    skipSoloBaseline: true
+  });
+  const estFire3 = egMod.estimateEndgamePerformance(sim3.teamActualDps, sim3.da3MinTotal, env3, meta3);
+  const estElec3 = egMod.estimateEndgamePerformance(
+    simElec3.teamActualDps,
+    simElec3.da3MinTotal,
+    env3,
+    egMod.buildEndgameSquadMeta(simElec3)
+  );
+  assert.ok(
+    estFire3.daTotalScore > estElec3.daTotalScore,
+    `Fire Attack (Evelyn+Lighter ${estFire3.daTotalScore}) must outperform neutral Electric Attack (${estElec3.daTotalScore}) on Fire-weak Truvia`
+  );
+});
+

@@ -86,6 +86,7 @@ import {
   type EndgameBossPreset,
   type EndgameSquadMeta,
   applyEndgamePresetToEnv,
+  buildEndgameSquadMeta,
   buildEnvPatchForEndgamePreset,
   estimateEndgamePerformance,
   resolveMatchedEndgamePreset
@@ -890,13 +891,7 @@ function renderActiveEnvQuickChip(): void {
 }
 
 function getSquadEndgameMeta(sim: any): EndgameSquadMeta {
-  const sr = sim?.slotResults || [];
-  if (sr.length === 0) return {};
-  const carry = sr.reduce((a: any, b: any) => ((b?.dpsShare || 0) > (a?.dpsShare || 0) ? b : a), sr[0]);
-  return {
-    carryWt: carry?.ch?.wt || sr[0]?.ch?.wt,
-    anomCount: sr.filter((x: any) => x?.ch?.wt === "Anomaly").length
-  };
+  return buildEndgameSquadMeta(sim);
 }
 
 export function refreshAllUI() {

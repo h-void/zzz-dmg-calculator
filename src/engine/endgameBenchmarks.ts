@@ -149,14 +149,14 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/12/02 – 2026/12/18",
     status: "ongoing",
     name: "试炼 1 路 · 新生之结·？？？",
-    subtitle: "危局试炼 · 3.40亿血 · 弱火/抗冰 · 异常减伤40%/裂核",
+    subtitle: "危局试炼 · 3.40亿血 · 弱火/抗冰 · 125%基易伤/裂核/紫盾",
     weaknesses: ["Fire"],
     resistances: ["Ice"],
     stageId: "da_34_armorer",
     allowedStageIds: DA_V34_P1_STAGE_IDS,
     refHp: 339_619_179,
     enemyDef: 953,
-    stunMultBase: 1.5,
+    stunMultBase: 1.25,
     dazeThreshold: 4400,
     stunDurationBase: 12.0,
     anomThresholdScale: 1.05,
@@ -167,10 +167,11 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       anomDmgTakenMult: 0.60,
       roomSharpDmg: 0.30,
       roomStunMult: 0.20,
-      uptimeByArchetype: { armorer: 0.88, anomaly: 0.80, rupture: 0.82, attack: 0.82 },
-      mechanicSummary: "异常伤-40% · 裂核(锐化+30%/易伤+20%) · 紫盾弹刀"
+      critDmgResMult: 0.85,
+      uptimeByArchetype: { armorer: 0.82, anomaly: 0.75, rupture: 0.76, attack: 0.76 },
+      mechanicSummary: "基失衡易伤125% · 异常伤-40% · 裂核(锐化+30%/易伤+20%) · 紫盾弹刀与掌控技耗轴"
     },
-    mechanicsNote: "v3.4.1 当期试炼 1 路（3.40亿血，953防，弱火抗冰）：自带属性异常受伤-40%，招架/击破紫盾叠2层「裂核」使锋御锐化+30%、失衡易伤+20%，强推火锋御挽昼体系。"
+    mechanicsNote: "v3.4.1 当期试炼 1 路（3.40亿血，953防，弱火抗冰）：实装基础失衡易伤 125%（招架/破紫盾叠满2层「裂核」后达 145% 并赋予锋御锐化+30%），自带属性异常受伤-40%，且掌控技禁大招、分身仪式剑转场与侵蚀紫盾压制非锋御暴伤并消耗约 32–45s 战斗时间。"
   },
   {
     id: "da_v34_cur_2",
@@ -196,10 +197,11 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       abloomBonusIfAnom: 0.30,
       critDmgResMult: 0.65,
       critDmgResOnlyWithoutAnom: true,
-      uptimeByArchetype: { anomaly: 0.90, armorer: 0.84, rupture: 0.84, attack: 0.84 },
-      mechanicSummary: "焚风5层赴火(无异常大幅降暴伤/锐暴) · 异常驱散+30%异放 · 招架+部位破坏满5000操作分"
+      opsScoreCapNoAnom: 3500,
+      uptimeByArchetype: { anomaly: 0.86, armorer: 0.81, rupture: 0.81, attack: 0.81 },
+      mechanicSummary: "焚风5层赴火(无异常降暴伤且操作分按3500保底估算) · 异常驱散+30%异放 · 过机制耗时较短"
     },
-    mechanicsNote: "v3.4.1 当期试炼 2 路（2.25亿血，953防，弱冰/风，抗物理）：完美反制(2000)+升空三招架(1500)+焚风期异常部位破坏(1250×2)均可打满5000操作分；但焚风5层「赴火」每层削减25%暴击/锐暴伤，非异常队清层慢、输出受损明显。"
+    mechanicsNote: "v3.4.1 当期试炼 2 路（2.25亿血，953防，弱冰/风，抗物理）：开场掌控技+升空三招架+焚风转场纯机制耗时仅约 25–35s；完美反制(2000)+升空三招架(1500)保底 3500 操作分，剩余 2×1250 需焚风期触发异常部位破坏（无异常队按 3500 封顶预警）；5层「赴火」每层削减 25% 暴击/锐暴伤，非异常队清层较慢。"
   },
   {
     id: "da_v34_cur_3",
@@ -208,7 +210,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/12/02 – 2026/12/18",
     status: "ongoing",
     name: "试炼 3 路 · 以太异体·特里薇亚",
-    subtitle: "危局试炼 · 2.65亿血 · 弱火/抗冰 · 蜡翼异常+30%/双紫盾",
+    subtitle: "危局试炼 · 2.65亿血 · 弱火/抗冰 · 蜡翼异常+30%/双紫盾/15s失衡",
     weaknesses: ["Fire"],
     resistances: ["Ice"],
     stageId: "da_34_blazing",
@@ -217,7 +219,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     enemyDef: 953,
     stunMultBase: 1.5,
     dazeThreshold: 4600,
-    stunDurationBase: 11.0,
+    stunDurationBase: 15.0,
     anomThresholdScale: 0.95,
     miasmaFactor: 1.0,
     requiresParry: true,
@@ -225,11 +227,11 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     roomMods: {
       buildupBonus: 0.10,
       anomDmgTakenMultByAnom: [1.0, 1.12, 1.25],
-      critDmgResMult: 0.72,
-      uptimeByArchetype: { anomaly: 0.88, armorer: 0.80, rupture: 0.78, attack: 0.78 },
-      mechanicSummary: "积蓄+10% · 蜡翼(异常受创+30%) · 双紫侵蚀护盾压直伤"
+      critDmgResMult: 0.65,
+      uptimeByArchetype: { anomaly: 0.78, armorer: 0.68, rupture: 0.66, attack: 0.66 },
+      mechanicSummary: "积蓄+10% · 蜡翼(异常受创+30%) · 双紫侵蚀盾冻失衡/吞伤风险 · 泄露奇点长过场"
     },
-    mechanicsNote: "v3.4.1 当期试炼 3 路（2.65亿血，953防，弱火抗冰）：自带积蓄+10%与「蜡翼」异常易伤+30%，并开启双段紫色侵蚀护盾压制非异常直伤；极度利好菲尼克斯/蕾菲维/卡薇火异放体系。"
+    mechanicsNote: "v3.4.1 当期试炼 3 路（2.65亿血，953防，弱火抗冰，实装失衡时长 15.02s）：自带积蓄+10%与「蜡翼」异常易伤+30%；「泄露奇点」长过场叠加两道侵蚀紫盾（开盾冻结失衡条、削减125%暴伤，且结束前未击破紫盾将吞掉盾内伤害）导致非异常直伤有效输出窗口缩水明显（机制损耗约 40–60s），极度利好火/异常异放体系。"
   },
   {
     id: "da_v34_adv_1",
@@ -358,14 +360,14 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/12/18 – 2027/01/01",
     status: "upcoming",
     name: "二期试炼 1 路 · 新生之结·？？？",
-    subtitle: "12/18 预告 · 3.45亿血 · 弱火/抗冰 · 异常减伤40%/裂核",
+    subtitle: "12/18 预告 · 3.45亿血 · 弱火/抗冰 · 125%基易伤/裂核/紫盾",
     weaknesses: ["Fire"],
     resistances: ["Ice"],
     stageId: "da_34_armorer",
     allowedStageIds: DA_V34_P2_STAGE_IDS,
     refHp: 345_000_000,
     enemyDef: 953,
-    stunMultBase: 1.5,
+    stunMultBase: 1.25,
     dazeThreshold: 4400,
     stunDurationBase: 12.0,
     anomThresholdScale: 1.05,
@@ -376,10 +378,11 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       anomDmgTakenMult: 0.60,
       roomSharpDmg: 0.30,
       roomStunMult: 0.20,
-      uptimeByArchetype: { armorer: 0.88, anomaly: 0.80, rupture: 0.82, attack: 0.82 },
-      mechanicSummary: "12/18 预告 · 异常伤-40% · 裂核(锐化+30%/易伤+20%) · 紫盾弹刀"
+      critDmgResMult: 0.85,
+      uptimeByArchetype: { armorer: 0.82, anomaly: 0.75, rupture: 0.76, attack: 0.76 },
+      mechanicSummary: "12/18 预告 · 基失衡易伤125% · 异常伤-40% · 裂核(锐化+30%/易伤+20%) · 紫盾弹刀"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 1 路预告：延续新生之结机制，招架击破紫盾叠裂核放大锋御锐化与失衡易伤，继续作为火锋御挽昼主场。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 1 路预告：延续新生之结机制（125% 基础失衡易伤，招架/破紫盾叠满 2 层裂核达 145% 并放大锋御锐化），继续作为火锋御挽昼主场。"
   },
   {
     id: "da_v34_next_t2",
@@ -835,6 +838,34 @@ function resolveCombatUptime(roomMods: BossRoomMods | null | undefined, carryWt?
   const vals = Object.values(byArch).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
   if (vals.length > 0) return vals.reduce((a, b) => a + b, 0) / vals.length;
   return PRACTICAL_COMBAT_UPTIME;
+}
+
+/**
+ * Builds complete EndgameSquadMeta from a team simulation result so both the
+ * workbench UI cards and multi-team endgame solver apply identical DA cycle
+ * quantization and parry-shield Defensive Assist checks.
+ */
+export function buildEndgameSquadMeta(sim: any): EndgameSquadMeta {
+  const sr: any[] = Array.isArray(sim?.slotResults) ? sim.slotResults : [];
+  if (sr.length === 0) return {};
+  const carry = sr.reduce(
+    (a: any, b: any) => ((Number(b?.dpsShare) || 0) > (Number(a?.dpsShare) || 0) ? b : a),
+    sr[0]
+  );
+  const carryWt = carry?.ch?.wt ? String(carry.ch.wt) : sr[0]?.ch?.wt ? String(sr[0].ch.wt) : undefined;
+  const anomCount = sr.filter((x: any) => x?.ch?.wt === "Anomaly").length;
+  const hasDefAssist = sr.some((x: any) => Boolean(x?.ch?.defAssist));
+  const cycleSec = Number(sim?.cycleSec || sim?.qaSwap?.cycleSec) || undefined;
+  const outStunSec = Number(sim?.qaSwap?.outStunSec);
+  const outStunFrac =
+    cycleSec && cycleSec > 0 && Number.isFinite(outStunSec) && outStunSec > 0
+      ? Math.max(0.15, Math.min(0.85, outStunSec / cycleSec))
+      : undefined;
+  const carryStunShare =
+    typeof carry?.bd?.sShare === "number" && Number.isFinite(carry.bd.sShare)
+      ? carry.bd.sShare
+      : undefined;
+  return { carryWt, anomCount, hasDefAssist, cycleSec, carryStunShare, outStunFrac };
 }
 
 export function estimateEndgamePerformance(

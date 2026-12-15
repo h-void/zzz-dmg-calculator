@@ -609,6 +609,18 @@ export function evalSwapCancelEngine(
     disorderBonusSec = -1.5;
   }
 
+  // When a boss has a naturally extended base stun window (>12s, e.g. Truvia 15.02s),
+  // stunner-driven teams get extra in-stun filler attacks during those extra seconds instead
+  // of sitting idle while cycleSec lengthens (Hugo already converts rawBossStunDur via Totalize).
+  const extraBossStunSec =
+    stunCount >= 1 && !hugoEarlyTotalize
+      ? Math.max(0, (Number(env.stunDurationBase) || 12.0) - 12.0)
+      : 0;
+  const extendedStunFillerMult =
+    extraBossStunSec > 0
+      ? 1.0 + 0.78 * (extraBossStunSec / Math.max(11.0, cycleSec - extraBossStunSec))
+      : 1.0;
+
   // Per-Slot Action Multiplier (used ONLY in 8-dim analytic mode; timeline mode uses exact mvVol * interruptPenalty!)
   const slotActionMult = activeMembers.map((m, i) => {
     const p = profiles[i];
@@ -620,7 +632,13 @@ export function evalSwapCancelEngine(
       i === mainIdx && (hasStun || hasAstra) ? (chainCountCarry - 1.55) * 0.22 * chainSh : 0;
     const overlapActionGain = (sc.commitOverlap - 0.60) * 0.085 * ((p.commitSec || 1.25) / 1.5);
     const truncMult = 1.0 - (channelTruncLoss[i] || 0);
-    return Math.max(0.78, (1.0 + qaBonus + cancelBonus + chainGain + overlapActionGain) * truncMult * interruptPenalty);
+    return Math.max(
+      0.78,
+      (1.0 + qaBonus + cancelBonus + chainGain + overlapActionGain) *
+        truncMult *
+        interruptPenalty *
+        extendedStunFillerMult
+    );
   });
 
   const weightMult = activeMembers.map((m, i) => {
