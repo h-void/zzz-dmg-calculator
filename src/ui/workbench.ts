@@ -1112,12 +1112,13 @@ function renderCompactTelemetryBar(sim: any) {
     getSquadEndgameMeta(sim)
   );
   const opsNote = eg.opsCappedReason ? `；${eg.opsCappedReason}` : "";
+  const caNote = eg.counterAssistNote ? `；${eg.counterAssistNote}` : "";
   const compactEgTitle = activeBoss
     ? activeBoss.mode === "dummy"
       ? `已套用：${activeBoss.name}（全属性 0% 抗性、953 防、无场地 Buff；按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）`
       : activeBoss.mode === "shiyu"
-      ? `已套用首领：${activeBoss.name}（${fmtWan(activeBoss.refHp)} 总血，预估 ${eg.shiyuTimedOut ? ">300s 超时" : `~${Math.round(eg.shiyuClearSec)}s`}，5万分制 S≥25,000，有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%）`
-      : `已套用首领：${activeBoss.name}（${fmtWan(activeBoss.refHp)} 血线，打血 ${(eg.daKillPct * 100).toFixed(1)}%，有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%${opsNote}）`
+      ? `已套用首领：${activeBoss.name}（${fmtWan(activeBoss.refHp)} 总血，预估 ${eg.shiyuTimedOut ? ">300s 超时" : `~${Math.round(eg.shiyuClearSec)}s`}，5万分制 S≥25,000，有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%${caNote}）`
+      : `已套用首领：${activeBoss.name}（${fmtWan(activeBoss.refHp)} 血线，打血 ${(eg.daKillPct * 100).toFixed(1)}%，有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%${opsNote}${caNote}）`
     : `当前为自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算；可在「07 敌人与环境」套用标准木桩或具体首领）`;
 
   const heroVal = isDps ? fmtNum(sim.teamActualDps) : fmtWan(sim.teamDpr);
@@ -1284,10 +1285,11 @@ function renderLiveTelemetryBar(sim: any) {
     getSquadEndgameMeta(sim)
   );
   const opsNote = eg.opsCappedReason ? `；${eg.opsCappedReason}` : "";
+  const caNote = eg.counterAssistNote ? `；${eg.counterAssistNote}` : "";
   const bmStripTitle = activeBoss
     ? activeBoss.mode === "dummy"
       ? `已套用：${activeBoss.name}（全属性 0% 抗性、953 防、无场地 Buff；按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）；点击前往「07 敌人与环境」切换`
-      : `已套用首领：${activeBoss.name}（有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%，式舆约 ${eg.shiyuTimedOut ? ">300s 超时" : `${Math.round(eg.shiyuClearSec)}s`}${opsNote}）；点击前往「07 敌人与环境」切换`
+      : `已套用首领：${activeBoss.name}（有效输出率 ${(eg.combatUptimeFactor * 100).toFixed(0)}%，式舆约 ${eg.shiyuTimedOut ? ">300s 超时" : `${Math.round(eg.shiyuClearSec)}s`}${opsNote}${caNote}）；点击前往「07 敌人与环境」切换`
     : `当前为自定义环境（按危局 ${fmtWan(eg.daRefHp)} / 式舆 ${fmtWan(eg.shiyuRefHp)} 参考血线与 ${(eg.combatUptimeFactor * 100).toFixed(0)}% 有效输出率折算）；点击前往「07 敌人与环境」套用标准木桩或具体首领`;
 
   const shareRows = (sim.slotResults || []).map((r: any, i: number) => ({
@@ -6972,16 +6974,24 @@ function renderEndgameBossCardsHtml(): string {
             ? ` title="${escHtml(est.opsCappedReason)}"`
             : "";
           const opsText = est.opsCappedReason ? `操作上限${est.daOpsScore}` : `含操作${est.daOpsScore}`;
+          const caBadge = est.counterAssistTriggered
+            ? `<span class="badge b-ok" title="${escHtml(est.counterAssistNote || "")}">角力省${est.counterAssistTimeSavedSec}s</span>`
+            : "";
           predHtml = `
             <span class="mono"><strong>${fmtNum(est.daTotalScore)} 分</strong></span>
             <span class="badge b-${est.daTierClass}">${escHtml(est.daTierLabel)}</span>
+            ${caBadge}
             <span class="muted mono" style="font-size:11px;"${opsTip}>(打血 ${(est.daKillPct * 100).toFixed(1)}% · ${opsText})</span>
           `;
         } else {
           const timeTxt = est.shiyuTimedOut ? ">300s 超时" : `~${Math.round(est.shiyuClearSec)}s`;
+          const caBadge = est.counterAssistTriggered
+            ? `<span class="badge b-ok" title="${escHtml(est.counterAssistNote || "")}">角力省${est.counterAssistTimeSavedSec}s</span>`
+            : "";
           predHtml = `
             <span class="mono"><strong>${fmtNum(est.shiyuScore)} 分</strong></span>
             <span class="badge b-${est.shiyuGradeClass}">${escHtml(est.shiyuGradeLabel)}</span>
+            ${caBadge}
             <span class="muted mono" style="font-size:11px;">(${timeTxt} · DPS ${fmtWan(tSim.teamActualDps)}/s)</span>
           `;
         }
@@ -7003,6 +7013,16 @@ function renderEndgameBossCardsHtml(): string {
               )
               .join("")}`;
 
+      const clashSpecHtml = isDummy
+        ? ""
+        : bp.controlSkillClash === "clashable"
+        ? `<span class="txt-ok" title="支持锋御/防护反制支援角力跳过控制技（约省 ${bp.clashTimeSavedSec || 7}s）">可角力</span>`
+        : bp.controlSkillClash === "unclashable"
+        ? `<span class="txt-warn" title="首领拥有控制技但无法反制支援角力跳过">控制技不可角力</span>`
+        : bp.mode === "da"
+        ? `<span class="muted" title="该首领无控制技，锋御/防护无法触发角力">不可角力</span>`
+        : "";
+
       return `
         <div class="eg-card ${isActive ? "active" : ""} ${bp.isAdversity ? "adversity" : ""} ${isDummy ? "dummy" : ""}">
           <div class="row" style="justify-content:space-between;gap:6px;">
@@ -7022,6 +7042,7 @@ function renderEndgameBossCardsHtml(): string {
             }
             ${bp.miasmaFactor < 0.99 ? `<span class="txt-warn">秽盾 ×${bp.miasmaFactor}</span>` : ""}
             ${bp.highAggro ? `<span class="txt-warn">红光高压</span>` : ""}
+            ${clashSpecHtml}
           </div>
           <div class="eg-res-row">
             ${resTagsHtml}

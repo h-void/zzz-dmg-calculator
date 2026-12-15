@@ -513,6 +513,9 @@ function scoreAnchorAffinityForBoss(
   if (bp.requiresParry && ch.defAssist) {
     score += 10;
   }
+  if (bp.controlSkillClash === "clashable" && ch.counterAssist) {
+    score += 8;
+  }
 
   // Stage buff role/element match across allowed stage buffs
   const stageIds = bp.allowedStageIds?.length ? bp.allowedStageIds : [bp.stageId];
@@ -556,6 +559,7 @@ function scorePartnerForAnchorOnBoss(
 
   // Boss-specific tactical synergy
   if (bp.requiresParry && !anc.defAssist && p.defAssist) sc += 18;
+  if (bp.controlSkillClash === "clashable" && !anc.counterAssist && p.counterAssist) sc += 12;
   if ((bp.roomMods?.critDmgResOnlyWithoutAnom || bp.roomMods?.opsScoreCapNoAnom) && anc.wt !== "Anomaly" && p.wt === "Anomaly") {
     sc += 20;
   }

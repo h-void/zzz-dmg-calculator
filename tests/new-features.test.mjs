@@ -494,3 +494,125 @@ test("v3.4.1 Deadly Assault boss calibration & buildEndgameSquadMeta completenes
   );
 });
 
+test("v3.4.1 Counter Assist (反制支援/角力) roster, boss eligibility & clash time savings", () => {
+  // 1) Exact v3.4.1 live Counter Assist roster: 2 Armorer + 3 Defense (Robin, Caesar, Seth)
+  const expectedCaIds = ["1071", "1271", "1601", "1611", "1661"];
+  const actualCaIds = Object.values(CHAR_MAP)
+    .filter((c) => Boolean(c.counterAssist))
+    .map((c) => c.id)
+    .sort();
+  assert.deepEqual(
+    actualCaIds,
+    expectedCaIds,
+    `Expected exact v3.4.1 Counter Assist roster ${expectedCaIds.join(",")}, got ${actualCaIds.join(",")}`
+  );
+  // Defense agents not yet upgraded in live v3.4.1 must remain false/undefined
+  for (const nonCaDefId of ["1121", "1341", "1421"]) {
+    assert.ok(!CHAR_MAP[nonCaDefId]?.counterAssist, `Defense ${nonCaDefId} must NOT have counterAssist in v3.4.1`);
+  }
+
+  // 2) Boss controlSkillClash classification checks
+  const byId = Object.fromEntries(egMod.ENDGAME_BOSS_PRESETS.map((b) => [b.id, b]));
+  for (const id of ["da_v34_cur_1", "da_v34_cur_2", "da_v34_adv_1", "da_v34_next_t1", "da_v34_next_1"]) {
+    assert.equal(byId[id]?.controlSkillClash, "clashable", `${id} must be clashable`);
+    assert.ok((byId[id]?.clashTimeSavedSec || 0) >= 7.0, `${id} must define >= 7s clashTimeSavedSec`);
+  }
+  for (const id of ["da_v34_cur_3", "da_v34_next_t2", "da_v34_next_t3", "shiyu_v34_p1_r1", "da_v33_arc_1"]) {
+    assert.equal(byId[id]?.controlSkillClash, "none", `${id} must have controlSkillClash === "none"`);
+  }
+
+  // 3) Clashable boss (Boss 1 Newborn Chain): Counter-Assist Defense (Caesar / Robin) triggers +7s uptime gain
+  const b1 = byId.da_v34_cur_1;
+  const env1 = makeBaseEnv({
+    ...egMod.buildEnvPatchForEndgamePreset(b1, "da_34_armorer"),
+    stageBuffs: deepClone(STAGE_BUFFS.da_34_armorer),
+    daOpsScore: 5000
+  });
+  const yxRobinSlots = [makeDefaultSlot("1371"), makeDefaultSlot("1451"), makeDefaultSlot("1661")]; // Yixuan + Lucia + Robin
+  const yxPanSlots = [makeDefaultSlot("1371"), makeDefaultSlot("1451"), makeDefaultSlot("1421")];   // Yixuan + Lucia + Pan Yinhu (no CA)
+  const simYxRobin = simMod.simulateTeamV2(deepClone(yxRobinSlots), env1, CHAR_MAP, SC_WEPS, {
+    fastMode: true,
+    skipSoloBaseline: true
+  });
+  const simYxPan = simMod.simulateTeamV2(deepClone(yxPanSlots), env1, CHAR_MAP, SC_WEPS, {
+    fastMode: true,
+    skipSoloBaseline: true
+  });
+  const metaYxRobin = egMod.buildEndgameSquadMeta(simYxRobin);
+  const metaYxPan = egMod.buildEndgameSquadMeta(simYxPan);
+  assert.equal(metaYxRobin.hasCounterAssist, true);
+  assert.deepEqual(metaYxRobin.counterAssistNames, ["知更鸟"]);
+  assert.equal(metaYxPan.hasCounterAssist, false, "Pan Yinhu must not grant Counter Assist in v3.4.1");
+
+  // Compare at identical base DPS to verify pure clash gain without confounding buff differences
+  const est1WithCa = egMod.estimateEndgamePerformance(
+    simYxPan.teamActualDps,
+    simYxPan.da3MinTotal,
+    env1,
+    { ...metaYxPan, hasCounterAssist: true, counterAssistNames: ["知更鸟"] }
+  );
+  const est1NoCa = egMod.estimateEndgamePerformance(
+    simYxPan.teamActualDps,
+    simYxPan.da3MinTotal,
+    env1,
+    metaYxPan
+  );
+  assert.equal(est1WithCa.counterAssistTriggered, true);
+  assert.equal(est1WithCa.counterAssistTimeSavedSec, 7.0);
+  assert.ok(est1WithCa.counterAssistNote?.includes("知更鸟"));
+  assert.equal(est1NoCa.counterAssistTriggered, false);
+  assert.ok(
+    Math.abs(est1WithCa.combatUptimeFactor - (est1NoCa.combatUptimeFactor + 7 / 180)) < 1e-6,
+    "Clashable DA boss must add clashTimeSavedSec/180 to combatUptimeFactor"
+  );
+  assert.ok(
+    est1WithCa.daTotalScore > est1NoCa.daTotalScore + 350 &&
+      est1WithCa.daDmgScore / Math.max(1, est1NoCa.daDmgScore) > 1.035,
+    `Expected >350 DA pt & >3.5% dmg gain from clashing Newborn Chain (with=${est1WithCa.daTotalScore}, without=${est1NoCa.daTotalScore})`
+  );
+
+  // 4) Armorer + Counter-Assist Defense must prioritize Armorer first and NOT double-count uptime on Boss 1
+  const armSlots = [makeDefaultSlot("1601"), makeDefaultSlot("1621"), makeDefaultSlot("1661")]; // Wanzhou + Luoke + Robin
+  const simArm1 = simMod.simulateTeamV2(deepClone(armSlots), env1, CHAR_MAP, SC_WEPS, {
+    fastMode: true,
+    skipSoloBaseline: true
+  });
+  const metaArm1 = egMod.buildEndgameSquadMeta(simArm1);
+  assert.deepEqual(metaArm1.counterAssistNames, ["挽昼", "知更鸟"], "Armorer must be listed ahead of Defense");
+  const estArm1 = egMod.estimateEndgamePerformance(simArm1.teamActualDps, simArm1.da3MinTotal, env1, metaArm1);
+  assert.equal(estArm1.counterAssistTriggered, true);
+  assert.ok(
+    estArm1.combatUptimeFactor >= 0.81 && estArm1.combatUptimeFactor <= 0.825,
+    `Expected non-double-counted Armorer uptime ~0.819 on Boss 1, got ${estArm1.combatUptimeFactor}`
+  );
+
+  // 5) Non-clashable boss (Boss 3 Truvia): even Wanzhou + Robin must NOT trigger Counter Assist
+  const b3 = byId.da_v34_cur_3;
+  const env3 = makeBaseEnv({
+    ...egMod.buildEnvPatchForEndgamePreset(b3, "da_34_armorer"),
+    stageBuffs: deepClone(STAGE_BUFFS.da_34_armorer),
+    daOpsScore: 5000
+  });
+  const estArm3 = egMod.estimateEndgamePerformance(simArm1.teamActualDps, simArm1.da3MinTotal, env3, metaArm1);
+  assert.equal(estArm3.counterAssistTriggered, false, "Truvia has no Control Skill and must NOT trigger Counter Assist");
+  assert.equal(estArm3.counterAssistTimeSavedSec, 0);
+  assert.equal(
+    estArm3.combatUptimeFactor,
+    b3.roomMods.uptimeByArchetype.armorer,
+    "Truvia uptime must remain exact base armorer uptime without clash bonus"
+  );
+
+  // 6) Phaethon (Boss 2): Counter Assist saves 7s on opening Control Skill, while still capping non-Anomaly ops at 3500
+  const b2 = byId.da_v34_cur_2;
+  const env2 = makeBaseEnv({
+    ...egMod.buildEnvPatchForEndgamePreset(b2, "da_34_armorer"),
+    stageBuffs: deepClone(STAGE_BUFFS.da_34_armorer),
+    daOpsScore: 5000
+  });
+  const estArm2 = egMod.estimateEndgamePerformance(simArm1.teamActualDps, simArm1.da3MinTotal, env2, metaArm1);
+  assert.equal(estArm2.counterAssistTriggered, true, "Phaethon opening Control Skill must be clashable");
+  assert.equal(estArm2.counterAssistTimeSavedSec, 7.0);
+  assert.equal(estArm2.daOpsScore, 3500, "Counter Assist does not bypass Phaethon Anomaly part-break ops cap");
+});
+
+

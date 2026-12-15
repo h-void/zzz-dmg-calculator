@@ -76,6 +76,8 @@ export interface AgentDef {
   campId?: string;
   camp: string;
   defAssist?: boolean;
+  /** True when agent has Counter Assist (反制支援/角力) in v3.4.1 to interrupt clashable Boss Control Skills (Armorer + Robin/Caesar/Seth) */
+  counterAssist?: boolean;
   def4pc: string;
   def2pc: string;
   aa?: {

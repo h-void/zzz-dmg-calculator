@@ -227,11 +227,19 @@ function renderRoomConstraintsHtml(scenario: ScenarioSpec): string {
           const resTags = bp.resistances
             .map((r) => `<span class="eg-elem-tag res">${escHtml(ELEM_ZH[r] || r)}抗</span>`)
             .join("");
+          const clashTag =
+            bp.controlSkillClash === "clashable"
+              ? `<span class="badge b-ok" title="支持锋御/防护反制支援角力跳过控制技（约省 ${bp.clashTimeSavedSec || 7}s）">可角力</span>`
+              : bp.controlSkillClash === "unclashable"
+              ? `<span class="badge b-warn" title="首领拥有控制技但无法反制支援角力跳过">控制技不可角力</span>`
+              : bp.mode === "da"
+              ? `<span class="badge" title="该首领无控制技，锋御/防护无法触发角力">不可角力</span>`
+              : "";
           return `
             <div class="pl-room-setup-card">
               <div class="row" style="justify-content:space-between;gap:6px;">
                 <strong>第 ${idx + 1} 路 · ${escHtml(bp.name.replace(/^.*?·\s*/, ""))}</strong>
-                <div class="row" style="gap:4px;">${weakTags}${resTags}</div>
+                <div class="row" style="gap:4px;flex-wrap:wrap;">${weakTags}${resTags}${clashTag}</div>
               </div>
               <div class="muted" style="font-size:11px;margin:2px 0 6px;">${escHtml(bp.roomMods?.mechanicSummary || bp.subtitle)}</div>
               <div class="pl-chip-row">
@@ -383,6 +391,11 @@ function renderSolutionBodyHtml(
                   <div class="row" style="gap:6px;flex-wrap:wrap;">
                     <span class="badge b-info mono" data-no-i18n>ROOM 0${rIdx + 1}</span>
                     <strong>${escHtml(bp?.name || r.bossId)}</strong>
+                    ${
+                      r.estimate?.counterAssistTriggered
+                        ? `<span class="badge b-ok" title="${escHtml(r.estimate.counterAssistNote || "")}">角力省${r.estimate.counterAssistTimeSavedSec}s</span>`
+                        : ""
+                    }
                   </div>
                   <div class="muted" style="font-size:11px;margin-top:2px;">推荐增益：${escHtml(stageShort.slice(0, 38))}</div>
                 </div>

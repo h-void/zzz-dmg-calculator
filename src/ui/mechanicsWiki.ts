@@ -353,7 +353,7 @@ function renderAgentsTab(): string {
                     </td>
                     <td style="font-size:11.5px;">
                       <span class="badge ${safetyCls}">${escHtml(SAFETY_LABELS[sp.safety] || sp.safety)}</span>
-                      <div class="muted" style="margin-top:2px;">${c.defAssist ? "招架振刀" : "回避时停"}</div>
+                      <div class="muted" style="margin-top:2px;">${c.defAssist ? "招架振刀" : "回避时停"}${c.counterAssist ? " · <span class=\"txt-ok\">反制角力</span>" : ""}</div>
                     </td>
                     <td style="font-size:11.5px;">
                       <span class="mpill">${escHtml(barSpec.zhName)} (${Math.round(barSpec.baseTotalMv * 100)}%)</span>
