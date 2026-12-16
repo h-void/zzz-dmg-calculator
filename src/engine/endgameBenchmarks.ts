@@ -22,6 +22,51 @@ export type CycleStatus = "ongoing" | "upcoming" | "archive" | "benchmark";
  */
 export type ControlSkillClashMode = "clashable" | "unclashable" | "none";
 
+export type BossMechanicPhaseKind =
+  | "control_skill"
+  | "chain_parry"
+  | "parry_sequence"
+  | "dodge_sequence"
+  | "invuln_phase"
+  | "shield_phase";
+
+export type BossArchetypeKey = "armorer" | "anomaly" | "rupture" | "attack";
+
+export interface BossMechanicPhase {
+  /** Concise label describing the mandatory mid-fight mechanic / transition phase */
+  name: string;
+  kind: BossMechanicPhaseKind;
+  /** Baseline net output seconds lost during this phase (with required parries satisfied, before Counter Assist clash) */
+  sec: number;
+  /** Optional archetype-specific baseline seconds overriding `sec` */
+  secByArchetype?: Partial<Record<BossArchetypeKey, number>>;
+  /** True when Counter Assist (反制支援/角力) can clash & shorten this Control Skill phase */
+  clashable?: boolean;
+  /** Extra lost seconds when squad has only 1 Defensive Assist agent on a × Chain Parry phase */
+  extraSecSingleParry?: number;
+  /** Extra lost seconds when squad has 0 Defensive Assist agents on a parry / Chain Parry phase */
+  extraSecNoParry?: number;
+}
+
+export interface MechanicPhaseResolvedEntry {
+  name: string;
+  kind: BossMechanicPhaseKind;
+  baseSec: number;
+  actualSec: number;
+  /** Negative when shortened (e.g. Counter Assist clash), positive when lengthened (missing parry / single parry) */
+  deltaSec: number;
+  note?: string;
+}
+
+export interface ResolvedMechanicPhases {
+  phases: MechanicPhaseResolvedEntry[];
+  baseTotalSec: number;
+  totalSec: number;
+  clashSavedSec: number;
+  parryPenaltySec: number;
+  summary: string | null;
+}
+
 export interface EndgameBossPreset {
   id: string;
   mode: EndgameMode;
@@ -53,12 +98,20 @@ export interface EndgameBossPreset {
   miasmaDmgRed?: number;
   /** Fraction of combat under Miasma Shield (0..1) */
   miasmaUptime?: number;
-  /** True when boss has parry-shield mechanics requiring Defensive Assist */
+  /** True when boss has parry-shield / airborne-parry mechanics requiring Defensive Assist */
   requiresParry?: boolean;
+  /** True when boss has × Chain Parry (连携双招架) requiring >= 2 Defensive Assist agents */
+  requiresChainParry?: boolean;
+  /** DA ops score cap when squad has 0 Defensive Assist agents (default 3500 when requiresParry is true) */
+  opsCapNoParry?: number;
+  /** DA ops score cap when squad has only 1 Defensive Assist agent on a Chain Parry boss (default 4000) */
+  opsCapSingleParry?: number;
   /** Whether boss Control Skill supports Armorer/Defense Counter Assist (反制支援/角力) */
   controlSkillClash?: ControlSkillClashMode;
   /** Net combat seconds saved by clashing the boss's Control Skill instead of playing out the full sequence */
   clashTimeSavedSec?: number;
+  /** Structured mid-fight mandatory mechanic / parry / invuln / transition phases */
+  mechanicPhases?: BossMechanicPhase[];
   highAggro: boolean;
   roomMods?: BossRoomMods;
   /** Optional UI-only summary banner shown on preset cards without adding combat roomMods */
@@ -71,6 +124,8 @@ export interface EndgameSquadMeta {
   anomCount?: number;
   /** Whether the squad includes at least one Defensive Assist (招架支援/弹刀) agent */
   hasDefAssist?: boolean;
+  /** Number of Defensive Assist agents in the squad (0 = all Evasive Assist; 1 = single parry only; >=2 = × Chain Parry capable) */
+  defAssistCount?: number;
   /** Whether the squad includes at least one Counter Assist (反制支援/角力) agent (Armorer or v3.4+ Defense) */
   hasCounterAssist?: boolean;
   /** Display names of Counter Assist agents present in the squad */
@@ -102,8 +157,14 @@ export interface EndgameEstimate {
   shiyuGradeLabel: string;
   shiyuGradeClass: "ok" | "info" | "warn";
   shiyuRefHp: number;
-  /** Practical combat uptime factor applied to theoretical DPS (boss invuln / phase swaps) */
+  /** Practical combat uptime factor applied to theoretical DPS (boss invuln / parry / phase transitions) */
   combatUptimeFactor: number;
+  /** Total resolved mid-fight mechanic / parry / invuln / transition downtime in seconds */
+  mechanicDowntimeSec: number;
+  /** Per-phase resolved breakdown of mandatory mid-fight boss mechanics */
+  mechanicPhaseBreakdown: MechanicPhaseResolvedEntry[];
+  /** Human-readable tooltip summarizing every mid-fight mechanic phase & its time cost */
+  mechanicDowntimeSummary: string | null;
   /** Whether Counter Assist (反制支援/角力) triggered on this boss's Control Skill */
   counterAssistTriggered: boolean;
   /** Net combat seconds saved via Counter Assist clash (0 when boss cannot be clashed or squad lacks CA) */
@@ -184,8 +245,36 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     anomThresholdScale: 1.05,
     miasmaFactor: 1.0,
     requiresParry: true,
+    requiresChainParry: true,
+    opsCapNoParry: 3500,
+    opsCapSingleParry: 4000,
     controlSkillClash: "clashable",
     clashTimeSavedSec: 7.0,
+    mechanicPhases: [
+      { name: "开场控制技(三段慢刀)", kind: "control_skill", sec: 11.0, clashable: true },
+      {
+        name: "紫盾分裂体连斩+×连携招架",
+        kind: "chain_parry",
+        sec: 12.0,
+        secByArchetype: { armorer: 10.6, anomaly: 13.0 },
+        extraSecSingleParry: 4.0,
+        extraSecNoParry: 10.0
+      },
+      {
+        name: "升空双「始主祭剑」招架弹反",
+        kind: "parry_sequence",
+        sec: 13.0,
+        secByArchetype: { armorer: 12.0 },
+        extraSecNoParry: 10.0
+      },
+      {
+        name: "强化部位招架与转场位移",
+        kind: "parry_sequence",
+        sec: 7.2,
+        secByArchetype: { armorer: 6.0, anomaly: 8.0 },
+        extraSecNoParry: 5.0
+      }
+    ],
     highAggro: true,
     roomMods: {
       anomDmgTakenMult: 0.60,
@@ -193,9 +282,9 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       roomStunMult: 0.20,
       critDmgResMult: 0.85,
       uptimeByArchetype: { armorer: 0.78, anomaly: 0.75, rupture: 0.76, attack: 0.76 },
-      mechanicSummary: "基失衡易伤125% · 异常伤-40% · 裂核(锐化+30%/易伤+20%) · 控制技可反制角力(-7s)"
+      mechanicSummary: "基失衡易伤125% · 异常伤-40% · 裂核(锐化+30%/易伤+20%) · 控制技可角力(-7s) · 需×连携双招架"
     },
-    mechanicsNote: "v3.4.1 当期试炼 1 路（3.40亿血，953防，弱火抗冰）：实装基础失衡易伤 125%（招架/破紫盾叠满2层「裂核」后达 145% 并赋予锋御锐化+30%），自带属性异常受伤-40%，侵蚀紫盾压制非锋御暴伤；其掌控技支持锋御或已实装反制支援的防护（知更鸟/凯撒/赛斯）触发「角力」直接跳过并提前解禁终结技，约省 7s 战斗时间。"
+    mechanicsNote: "v3.4.1 当期试炼 1 路（3.40亿血，953防，弱火抗冰）：实装基础失衡易伤 125%（招架/破紫盾叠满2层「裂核」后达 145% 并赋予锋御锐化+30%），自带属性异常受伤-40%；全程含开场控制技（锋御/知更鸟/凯撒/赛斯角力可省 7s）、紫盾分裂体×连携招架、升空双「始主祭剑」招架弹反与强化部位招架，常规机制耗时约 32.6–45s（缺双招架/无招架会明显拖慢破盾并扣减操作分）。"
   },
   {
     id: "da_v34_cur_2",
@@ -216,8 +305,15 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunDurationBase: 12.0,
     anomThresholdScale: 1.0,
     miasmaFactor: 1.0,
+    requiresParry: true,
+    opsCapNoParry: 3500,
     controlSkillClash: "clashable",
     clashTimeSavedSec: 7.0,
+    mechanicPhases: [
+      { name: "开场控制技(慢·慢·快三段)", kind: "control_skill", sec: 10.0, clashable: true },
+      { name: "升空三连招架击落", kind: "parry_sequence", sec: 10.0, extraSecNoParry: 9.0 },
+      { name: "焚风转场与5层赴火清层", kind: "shield_phase", sec: 14.2, secByArchetype: { anomaly: 5.2 } }
+    ],
     highAggro: false,
     roomMods: {
       abloomBonusIfAnom: 0.30,
@@ -225,9 +321,9 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       critDmgResOnlyWithoutAnom: true,
       opsScoreCapNoAnom: 3500,
       uptimeByArchetype: { anomaly: 0.86, armorer: 0.81, rupture: 0.81, attack: 0.81 },
-      mechanicSummary: "焚风5层赴火(无异常降暴伤且操作分按3500保底估算) · 异常驱散+30%异放 · 开场控制技可角力(-7s)"
+      mechanicSummary: "焚风5层赴火(无异常降暴伤且操作分按3500保底估算) · 升空三连招架击落 · 开场控制技可角力(-7s)"
     },
-    mechanicsNote: "v3.4.1 当期试炼 2 路（2.25亿血，953防，弱冰/风，抗物理）：开场控制技支持锋御/防护反制支援角力直接跳过（约省 7s 并立刻拿满 2000 完美反制操作分）；升空三招架+焚风转场纯机制耗时较短，但剩余 2×1250 操作分仍需焚风期触发异常部位破坏（无异常队按 3500 封顶预警），5层「赴火」每层削减 25% 暴击/锐暴伤。"
+    mechanicsNote: "v3.4.1 当期试炼 2 路（2.25亿血，953防，弱冰/风，抗物理）：开场控制技支持锋御/防护反制支援角力跳过（约省 7s 并立刻拿满 2000 完美反制操作分）；中段强制升空需招架支援三连击落（全队无招架会滞空拖轴并损失击落操作分），焚风期 5 层「赴火」需触发异常部位破坏驱散（无异常队操作分封顶 3500）。"
   },
   {
     id: "da_v34_cur_3",
@@ -249,16 +345,49 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     anomThresholdScale: 0.95,
     miasmaFactor: 1.0,
     requiresParry: true,
+    requiresChainParry: true,
+    opsCapSingleParry: 3000,
+    opsCapNoParry: 500,
     controlSkillClash: "none",
+    mechanicPhases: [
+      {
+        name: "开场首道紫盾+×连携招架",
+        kind: "chain_parry",
+        sec: 14.0,
+        secByArchetype: { anomaly: 8.0, armorer: 12.0 },
+        extraSecSingleParry: 5.0,
+        extraSecNoParry: 12.0
+      },
+      {
+        name: "泄露奇点与半场紫圈走位",
+        kind: "invuln_phase",
+        sec: 10.0,
+        secByArchetype: { anomaly: 9.0 }
+      },
+      {
+        name: "二段无敌紫盾+踩金色曜界双招架+×连携",
+        kind: "chain_parry",
+        sec: 26.2,
+        secByArchetype: { anomaly: 22.6, armorer: 24.6 },
+        extraSecSingleParry: 8.0,
+        extraSecNoParry: 18.0
+      },
+      {
+        name: "双紫盾冻失衡/吞伤额外损耗",
+        kind: "shield_phase",
+        sec: 11.0,
+        secByArchetype: { anomaly: 0, armorer: 11.0 }
+      }
+    ],
     highAggro: true,
     roomMods: {
       buildupBonus: 0.10,
       anomDmgTakenMultByAnom: [1.0, 1.12, 1.25],
       critDmgResMult: 0.65,
       uptimeByArchetype: { anomaly: 0.78, armorer: 0.68, rupture: 0.66, attack: 0.66 },
-      mechanicSummary: "积蓄+10% · 蜡翼(异常受创+30%) · 双紫侵蚀盾冻失衡/吞伤风险 · 无控制技不可角力"
+      mechanicSummary: "积蓄+10% · 蜡翼(异常受创+30%) · 双紫盾+踩金圈双招架+×连携(机制耗40~61s) · 无控制技不可角力"
     },
-    mechanicsNote: "v3.4.1 当期试炼 3 路（2.65亿血，953防，弱火抗冰，实装失衡时长 15.02s）：无控制技（锋御/防护无法触发反制角力）；自带积蓄+10%与「蜡翼」异常易伤+30%，「泄露奇点」长过场叠加两道侵蚀紫盾（开盾冻结失衡条、削减125%暴伤，且结束前未击破紫盾将吞掉盾内伤害）导致非异常直伤有效输出窗口缩水明显（机制损耗约 40–60s），极度利好火/异常异放体系。"
+    mechanicsNote: "v3.4.1 当期试炼 3 路（2.65亿血，953防，弱火抗冰，实装失衡时长 15.02s）：无控制技（不可角力）；全部 5,000 操作分均绑定踩金色曜界招架与两轮×连携双招架（仅 1 名招架角色会丢失 2×1000 连携分且多耗约 13s）；「泄露奇点」长过场叠加两道侵蚀紫盾，机制净耗约 39.6s（异常）至 61.2s（直伤），极度利好火/异常异放体系。"
   },
   {
     id: "da_v34_adv_1",
@@ -281,17 +410,34 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     anomThresholdScale: 1.15,
     miasmaFactor: 1.0,
     requiresParry: true,
+    opsCapNoParry: 3500,
     controlSkillClash: "clashable",
     clashTimeSavedSec: 8.0,
+    mechanicPhases: [
+      { name: "开场控制技(升空四段反制)", kind: "control_skill", sec: 12.0, clashable: true },
+      {
+        name: "紫盾「裂界闪袭」钻缝连弹(3–4段)",
+        kind: "parry_sequence",
+        sec: 18.0,
+        secByArchetype: { armorer: 15.0, anomaly: 16.0 },
+        extraSecNoParry: 14.0
+      },
+      {
+        name: "禁追击/高机动后撤位移耗轴",
+        kind: "invuln_phase",
+        sec: 6.0,
+        secByArchetype: { armorer: 4.5, anomaly: 5.3 }
+      }
+    ],
     highAggro: true,
     roomMods: {
       roomSharpDmg: 0.50,
       roomLacDmg: 0.15,
       critDmgResMult: 0.75,
-      uptimeByArchetype: { armorer: 0.84, anomaly: 0.84, rupture: 0.80, attack: 0.80 },
-      mechanicSummary: "绝境6.14亿(28%=1.5万/39%=2.5万分) · 识破(锐化+50%/锐暴+15%) · 控制技可角力(-8s)"
+      uptimeByArchetype: { armorer: 0.825, anomaly: 0.815, rupture: 0.80, attack: 0.80 },
+      mechanicSummary: "绝境6.14亿(28%=1.5万/39%=2.5万分) · 识破(锐化+50%/锐暴+15%) · 裂界闪袭连弹 · 控制技可角力(-8s)"
     },
-    mechanicsNote: "v3.4.1 当期绝境首领（6.14亿血，953防，弱火无抗）：采用非线性计分（打28%血=1.5万伤害分/2万总分3★，39%血=2.5万伤害分/3万总分满奖）；招架叠4层「识破」大幅放大锋御锐化与锐暴，且控制技支持锋御/防护反制支援角力跳过（约省 8s），非锋御常规双暴队受侵蚀盾压制。"
+    mechanicsNote: "v3.4.1 当期绝境首领（6.14亿血，953防，弱火无抗）：采用非线性计分（打28%血=1.5万伤害分/2万总分3★，39%血=2.5万伤害分/3万总分满奖）；含开场升空四段控制技（锋御/防护角力可省 8s）及紫盾「裂界闪袭」3–4 段钻缝招架弹刀（叠 4 层「识破」并大幅放大锋御锐化/锐暴），全程机制约耗 23.5–36s。"
   },
 
   // ======================== Ongoing Shiyu 3.4.1 5th Frontier (2026/12/11 – 2026/12/25) ========================
@@ -316,12 +462,21 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     miasmaFactor: 1.0,
     requiresParry: true,
     controlSkillClash: "none",
+    mechanicPhases: [
+      {
+        name: "双钉锤连续招架破位(解除减伤)",
+        kind: "parry_sequence",
+        sec: 8.0,
+        secByArchetype: { armorer: 6.5 },
+        extraSecNoParry: 10.0
+      }
+    ],
     highAggro: false,
     roomMods: {
       uptimeByArchetype: { armorer: 0.88, anomaly: 0.85, rupture: 0.85, attack: 0.85 },
-      mechanicSummary: "特攻小怪+蜕生特佩什 · 防+15%/锋御锐化+20%/无视20%火抗 · 招架+5%失衡"
+      mechanicSummary: "特攻小怪+蜕生特佩什 · 双钉锤连续招架破位(~6.5~8s) · 防+15%/锋御锐化+20%/无视20%火抗"
     },
-    mechanicsNote: "2026/12/11 – 12/25 当期式舆 3.4.1 第五防线 1 间（弱火·电，抗冰）：房间增益防+15%、锋御锐化+20%、锋御无视20%火抗且招架支援额外累积5%失衡；蜕生·特佩什无控制技（不可角力），但对常规招架频率较苛刻，强推火锋御挽昼与电锋御克拉蕾体系。"
+    mechanicsNote: "2026/12/11 – 12/25 当期式舆 3.4.1 第五防线 1 间（弱火·电，抗冰）：蜕生·特佩什无控制技（不可角力），中段会强化双钉锤高减伤状态，需连续招架破位约耗 6.5–8s（无招架支援会额外多拖约 10s）；房间增益强推火锋御挽昼与电锋御克拉蕾体系。"
   },
   {
     id: "shiyu_v34_p1_r2",
@@ -345,16 +500,32 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     miasmaDefBonus: 0.80,
     miasmaDmgRed: 0.25,
     miasmaUptime: 0.45,
+    requiresParry: true,
     controlSkillClash: "none",
+    mechanicPhases: [
+      {
+        name: "半血「秽浊流界」开盾转场",
+        kind: "invuln_phase",
+        sec: 5.5,
+        secByArchetype: { rupture: 4.5 }
+      },
+      {
+        name: "滚球三连招架打断与削盾",
+        kind: "parry_sequence",
+        sec: 4.5,
+        secByArchetype: { rupture: 3.5 },
+        extraSecNoParry: 7.0
+      }
+    ],
     highAggro: false,
     roomMods: {
       miasmaDefBonus: 0.80,
       miasmaDmgRed: 0.25,
       miasmaUptime: 0.45,
       uptimeByArchetype: { armorer: 0.85, anomaly: 0.86, rupture: 0.88, attack: 0.84 },
-      mechanicSummary: "小怪+秽盾蜕生阿瓦鲁斯(+80%防/-25%承伤) · 火异常+10% · 异常暴击回20能/+60精通"
+      mechanicSummary: "小怪+秽盾蜕生阿瓦鲁斯(+80%防/-25%伤) · 秽浊流界+滚球三连招架(~8~10s) · 异常暴击回能"
     },
-    mechanicsNote: "2026/12/11 – 12/25 当期式舆 3.4.1 第五防线 2 间（弱火·以太，抗冰，带秽息盾+80%防/-25%承伤，无控制技不可角力）：房间增益利好菲欧妮/蕾菲维/潜能薇薇安火以太异常体系，仪玄命破队亦可凭无视秽盾加防轻松破线。"
+    mechanicsNote: "2026/12/11 – 12/25 当期式舆 3.4.1 第五防线 2 间（弱火·以太，抗冰，无控制技不可角力）：半血开启「秽浊流界」秽息盾（+80%防/-25%承伤）并接滚球三连冲撞招架，机制共耗约 8–10s（无招架支援无法打断滚球会额外拖轴 ~7s）；利好火以太异常及无视加防的命破队。"
   },
   {
     id: "shiyu_v34_p1_r3",
@@ -376,12 +547,27 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     anomThresholdScale: 1.0,
     miasmaFactor: 1.0,
     controlSkillClash: "none",
+    mechanicPhases: [
+      {
+        name: "炮台/四足变身与激光扫射位移",
+        kind: "invuln_phase",
+        sec: 4.5,
+        secByArchetype: { attack: 3.5 }
+      },
+      {
+        name: "重击招架暴露核心破位",
+        kind: "parry_sequence",
+        sec: 3.5,
+        secByArchetype: { attack: 3.0 },
+        extraSecNoParry: 4.5
+      }
+    ],
     highAggro: false,
     roomMods: {
       uptimeByArchetype: { attack: 0.87, armorer: 0.84, anomaly: 0.85, rupture: 0.85 },
-      mechanicSummary: "秽蚀精英+空域戒卫 · 强攻风伤+30%/攻+10% · 强E无视20%风抗/普攻+40%"
+      mechanicSummary: "秽蚀精英+空域戒卫 · 变身激光+招架露核(~6.5~8s) · 强攻风伤+30%/强E无视20%风抗/普攻+40%"
     },
-    mechanicsNote: "2026/12/11 – 12/25 当期式舆 3.4.1 第五防线 3 间（弱冰·风，抗以太，无控制技不可角力）：房间增益强推赛维里安风强攻，且全员强E后普攻+40%亦利好希格莉德、星见雅与叶瞬光普攻流强行突破。"
+    mechanicsNote: "2026/12/11 – 12/25 当期式舆 3.4.1 第五防线 3 间（弱冰·风，抗以太，无控制技不可角力）：空域戒卫中段切换炮台/四足形态并释放激光扫射与重击（招架暴露核心），机制耗约 6.5–8s；房间增益强推赛维里安风强攻，亦利好希格莉德/星见雅/叶瞬光普攻流。"
   },
 
   // ======================== Upcoming v3.4.2 Deadly Assault (2026/12/18 – 2027/01/01) ========================
@@ -405,8 +591,36 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     anomThresholdScale: 1.05,
     miasmaFactor: 1.0,
     requiresParry: true,
+    requiresChainParry: true,
+    opsCapNoParry: 3500,
+    opsCapSingleParry: 4000,
     controlSkillClash: "clashable",
     clashTimeSavedSec: 7.0,
+    mechanicPhases: [
+      { name: "开场控制技(三段慢刀)", kind: "control_skill", sec: 11.0, clashable: true },
+      {
+        name: "紫盾分裂体连斩+×连携招架",
+        kind: "chain_parry",
+        sec: 12.0,
+        secByArchetype: { armorer: 10.6, anomaly: 13.0 },
+        extraSecSingleParry: 4.0,
+        extraSecNoParry: 10.0
+      },
+      {
+        name: "升空双「始主祭剑」招架弹反",
+        kind: "parry_sequence",
+        sec: 13.0,
+        secByArchetype: { armorer: 12.0 },
+        extraSecNoParry: 10.0
+      },
+      {
+        name: "强化部位招架与转场位移",
+        kind: "parry_sequence",
+        sec: 7.2,
+        secByArchetype: { armorer: 6.0, anomaly: 8.0 },
+        extraSecNoParry: 5.0
+      }
+    ],
     highAggro: true,
     roomMods: {
       anomDmgTakenMult: 0.60,
@@ -414,9 +628,9 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       roomStunMult: 0.20,
       critDmgResMult: 0.85,
       uptimeByArchetype: { armorer: 0.78, anomaly: 0.75, rupture: 0.76, attack: 0.76 },
-      mechanicSummary: "12/18 预告 · 基失衡易伤125% · 异常伤-40% · 裂核(锐化+30%/易伤+20%) · 控制技可角力(-7s)"
+      mechanicSummary: "12/18 预告 · 基失衡易伤125% · 异常伤-40% · 裂核(锐化+30%/易伤+20%) · 控制技可角力(-7s) · 需×连携双招架"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 1 路预告：延续新生之结机制（125% 基础失衡易伤，招架/破紫盾叠满 2 层裂核达 145% 并放大锋御锐化，掌控技支持锋御/防护反制角力省 7s），继续作为火锋御挽昼主场。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 1 路预告：延续新生之结全套机制（开场控制技可角力省 7s、紫盾分裂体×连携招架、升空双「始主祭剑」弹反与裂核易伤），继续作为火锋御挽昼主场。"
   },
   {
     id: "da_v34_next_t2",
@@ -425,7 +639,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/12/18 – 2027/01/01",
     status: "upcoming",
     name: "二期试炼 2 路 · 魇缚者·叶释渊",
-    subtitle: "12/18 预告 · 2.55亿血 · 弱物理·风/抗电 · 秽盾/短窗失衡压制",
+    subtitle: "12/18 预告 · 2.55亿血 · 弱物理·风/抗电 · 秽盾/索贝克换场/6连弹刀",
     weaknesses: ["Physical", "Wind"],
     resistances: ["Electric"],
     stageId: "da_34_armorer",
@@ -441,17 +655,44 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     miasmaDmgRed: 0.25,
     miasmaUptime: 0.35,
     requiresParry: true,
+    opsCapNoParry: 3500,
     controlSkillClash: "none",
+    mechanicPhases: [
+      {
+        name: "开场空中无敌表演+合体俯冲振刀",
+        kind: "invuln_phase",
+        sec: 9.0,
+        extraSecNoParry: 5.0
+      },
+      {
+        name: "索贝克换场与击杀后复活无敌窗",
+        kind: "invuln_phase",
+        sec: 10.0,
+        secByArchetype: { anomaly: 18.0 }
+      },
+      {
+        name: "秽息盾合体二波6连招架突袭",
+        kind: "parry_sequence",
+        sec: 14.0,
+        extraSecNoParry: 12.0
+      },
+      {
+        name: "二轮换场与后撤空刀损耗",
+        kind: "invuln_phase",
+        sec: 4.0,
+        secByArchetype: { rupture: 3.0, anomaly: 5.8 }
+      }
+    ],
     highAggro: true,
     roomMods: {
       anomDmgTakenMult: 0.70,
       miasmaDefBonus: 0.80,
       miasmaDmgRed: 0.25,
       miasmaUptime: 0.35,
-      uptimeByArchetype: { attack: 0.86, rupture: 0.88, armorer: 0.84, anomaly: 0.78 },
-      mechanicSummary: "12/18 预告 · 秽息盾(+80%防/-25%伤) · 异常受压-30% · 无控制技不可角力"
+      uptimeByArchetype: { attack: 0.7944, rupture: 0.80, armorer: 0.7944, anomaly: 0.74 },
+      mechanicSummary: "12/18 预告 · 秽息盾(+80%防/-25%伤) · 开场9s无敌+索贝克换场+6连弹刀(机制耗36~47s) · 不可角力"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 2 路预告：魇缚者·叶释渊弱物理/风、抗电、无控制技（不可角力）且压制异常直伤，利好叶瞬光、赛维里安、星徽·比利与仪玄直伤/命破体系。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 2 路预告：魇缚者·叶释渊弱物理/风、抗电、无控制技（不可角力），实装极长过场机制——开场约 9s 空中表演才可锁定、中段召唤免疫异常与失衡的索贝克换场、秽息盾二波 6 连招架突袭，全程机制净耗约 36–47s（异常队极度受压），利好叶瞬光、赛维里安、星徽·比利与仪玄直伤/命破体系。"
   },
   {
     id: "da_v34_next_t3",
@@ -460,7 +701,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/12/18 – 2027/01/01",
     status: "upcoming",
     name: "二期试炼 3 路 · 基塔布鲁（滞变畸兽）",
-    subtitle: "12/18 预告 · 2.60亿血 · 弱电·火/抗冰 · 电异常紊乱主场",
+    subtitle: "12/18 预告 · 2.60亿血 · 弱电·火/抗冰 · 电异常紊乱/×连携招架",
     weaknesses: ["Electric", "Fire"],
     resistances: ["Ice"],
     stageId: "da_34_elec_anom",
@@ -472,13 +713,39 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunDurationBase: 11.5,
     anomThresholdScale: 1.10,
     miasmaFactor: 1.0,
+    requiresParry: true,
+    requiresChainParry: true,
+    opsCapSingleParry: 4000,
+    opsCapNoParry: 3000,
     controlSkillClash: "none",
+    mechanicPhases: [
+      {
+        name: "侵蚀紫盾连续下砸招架+×连携招架",
+        kind: "chain_parry",
+        sec: 15.0,
+        secByArchetype: { anomaly: 12.0, armorer: 14.0 },
+        extraSecSingleParry: 5.0,
+        extraSecNoParry: 12.0
+      },
+      {
+        name: "召唤眷属三连招架(活性转化)",
+        kind: "parry_sequence",
+        sec: 9.0,
+        extraSecNoParry: 7.0
+      },
+      {
+        name: "紫盾减伤与后撤位移耗轴",
+        kind: "shield_phase",
+        sec: 9.3,
+        secByArchetype: { anomaly: 6.0, armorer: 7.6 }
+      }
+    ],
     highAggro: true,
     roomMods: {
-      uptimeByArchetype: { anomaly: 0.88, armorer: 0.84, attack: 0.82, rupture: 0.82 },
-      mechanicSummary: "12/18 预告 · 弱电火抗冰 · 搭配电异常紊乱+40%/精通+40%增益 · 常规型无控制技"
+      uptimeByArchetype: { anomaly: 0.85, armorer: 0.83, attack: 0.815, rupture: 0.815 },
+      mechanicSummary: "12/18 预告 · 弱电火抗冰 · 紫盾连续下砸+×连携招架+眷属三连弹刀(耗27~33s) · 常规型不可角力"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 3 路预告：常规试炼版基塔布鲁以侵蚀盾与连续招架为主、无控制技（不可角力，区别于绝境版异构·基塔布鲁）；弱电/火抗冰，配合当期电异常紊乱增益强推卡芙卡(卡薇蕾/卡薇柚/卡南柚)、柳与菲欧妮体系。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 3 路预告：常规试炼版基塔布鲁无控制技（不可角力，区别于绝境版异构·基塔布鲁），但包含侵蚀紫盾连续下砸+×连携双招架及召唤眷属三连招架，全程机制耗时约 27–33.3s；弱电/火抗冰，配合电异常紊乱增益强推卡芙卡、柳与菲欧妮体系。"
   },
   {
     id: "da_v34_next_1",
@@ -500,16 +767,34 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunDurationBase: 11.0,
     anomThresholdScale: 1.25,
     miasmaFactor: 1.0,
+    requiresParry: true,
+    opsCapNoParry: 3500,
     controlSkillClash: "clashable",
     clashTimeSavedSec: 7.5,
+    mechanicPhases: [
+      { name: "控制技(多段无黄光反制)", kind: "control_skill", sec: 11.5, clashable: true },
+      {
+        name: "侵蚀紫盾充能打断与招架破位",
+        kind: "parry_sequence",
+        sec: 16.0,
+        secByArchetype: { armorer: 14.5, anomaly: 14.5 },
+        extraSecNoParry: 12.0
+      },
+      {
+        name: "绝境高压连段/位移损耗",
+        kind: "shield_phase",
+        sec: 8.5,
+        secByArchetype: { armorer: 6.4, anomaly: 6.4 }
+      }
+    ],
     highAggro: true,
     roomMods: {
       roomSharpDmg: 0.35,
       critDmgResMult: 0.78,
       uptimeByArchetype: { armorer: 0.82, anomaly: 0.82, rupture: 0.80, attack: 0.80 },
-      mechanicSummary: "12/18 绝境预告 · 6.20亿非线性计分 · 1.25×异常抗性 · 控制技可角力(-7.5s)"
+      mechanicSummary: "12/18 绝境预告 · 6.20亿非线性计分 · 1.25×异常抗性 · 紫盾招架破位 · 控制技可角力(-7.5s)"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局绝境首领预告（同期试炼：新生之结·？？？ / 魇缚者·叶释渊 / 基塔布鲁）：异构绝境版附带可反制角力的控制技（约省 7.5s），高压多段攻势与 1.25× 异常积蓄门槛。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局绝境首领预告（同期试炼：新生之结·？？？ / 魇缚者·叶释渊 / 基塔布鲁）：异构绝境版附带可反制角力的控制技（约省 7.5s）及侵蚀紫盾充能招架打断，全程机制约耗 24.9–36s，高压多段攻势与 1.25× 异常积蓄门槛。"
   },
 
   // ======================== Archived Shiyu 3.3.3 5th Frontier (2026/11/27 – 2026/12/11) ========================
@@ -533,12 +818,16 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     anomThresholdScale: 1.0,
     miasmaFactor: 1.0,
     controlSkillClash: "none",
+    mechanicPhases: [
+      { name: "光学迷彩护盾(2×红光扑击闪反破盾)", kind: "dodge_sequence", sec: 7.5 },
+      { name: "高频后跳拉扯位移", kind: "invuln_phase", sec: 3.0 }
+    ],
     highAggro: false,
     roomMods: {
       uptimeByArchetype: { attack: 0.85, armorer: 0.84, anomaly: 0.84, rupture: 0.84 },
-      mechanicSummary: "往期归档 · 小怪+4705万首领 · 光学迷彩紫盾 · 强攻暴伤+40%/风伤+30%"
+      mechanicSummary: "往期归档 · 光学迷彩护盾(2×红光闪反破盾 ~10.5s，全员可触发) · 强攻暴伤+40%/风伤+30%"
     },
-    mechanicsNote: "2026/11/27 – 12/11 往期式舆 3.3.3 第五防线 1 间归档（总血6379万，S线25,000分）：弱电/风抗物理，征服者具备光学迷彩紫盾机制（无控制技不可角力）；房间增益「瞬风裂界」仅利好强攻/风属性。"
+    mechanicsNote: "2026/11/27 – 12/11 往期式舆 3.3.3 第五防线 1 间归档（总血6379万，S线25,000分）：征服者开启光学迷彩护盾后发动 2 次红光扑击，需通过极限闪避反击破盾（全角色均可触发，不吃无招架惩罚），含高频后跳机制共耗约 10.5s；房间增益「瞬风裂界」仅利好强攻/风属性。"
   },
   {
     id: "shiyu_v333_r2",
@@ -563,15 +852,19 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     miasmaDmgRed: 0.25,
     miasmaUptime: 0.48,
     controlSkillClash: "none",
+    mechanicPhases: [
+      { name: "秽息弹幕招架弹反瘫痪", kind: "parry_sequence", sec: 4.0, extraSecNoParry: 5.0 },
+      { name: "秽浊流界与6无人机闪现/后撤", kind: "invuln_phase", sec: 4.5 }
+    ],
     highAggro: false,
     roomMods: {
       miasmaDefBonus: 0.80,
       miasmaDmgRed: 0.25,
       miasmaUptime: 0.48,
       uptimeByArchetype: { armorer: 0.88, anomaly: 0.88, rupture: 0.88, attack: 0.88 },
-      mechanicSummary: "往期归档 · 小怪+4498万秽盾首领(+80%防/-25%承伤) · 锋御防+15%/锐化+15% · 无视10%火电抗"
+      mechanicSummary: "往期归档 · 秽盾首领(+80%防/-25%伤) · 弹幕弹反+无人机位移(~8.5s) · 锋御防+15%/锐化+15%"
     },
-    mechanicsNote: "2026/11/27 – 12/11 往期式舆 3.3.3 第五防线 2 间归档（总血6111万，弱火/电，抗以太，带秽息盾+80%防御/-25%全承伤，无控制技不可角力）：房间增益「炎霆焚星」赋予锋御+15%防/+15%锐化与火·电10%无视抗。"
+    mechanicsNote: "2026/11/27 – 12/11 往期式舆 3.3.3 第五防线 2 间归档（总血6111万，弱火/电，抗以太，带秽息盾+80%防御/-25%全承伤，无控制技不可角力）：中段展开秽浊流界并召唤无人机后撤、发射秽息弹幕（招架弹反可致瘫，机制共耗约 8.5s）；「炎霆焚星」利好火/电锋御。"
   },
   {
     id: "shiyu_v333_r3",
@@ -596,15 +889,24 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     miasmaDmgRed: 0.60,
     miasmaUptime: 0.25,
     controlSkillClash: "none",
+    mechanicPhases: [
+      { name: "秽浊流界展开+瞬移滞空无敌雷枪强袭", kind: "invuln_phase", sec: 9.5 },
+      {
+        name: "高减伤秽盾(-60%承伤)破盾耗轴",
+        kind: "shield_phase",
+        sec: 3.5,
+        secByArchetype: { rupture: 2.0, anomaly: 2.5 }
+      }
+    ],
     highAggro: true,
     roomMods: {
       miasmaDefBonus: 0.80,
       miasmaDmgRed: 0.60,
       miasmaUptime: 0.25,
       uptimeByArchetype: { armorer: 0.82, anomaly: 0.84, rupture: 0.84, attack: 0.82 },
-      mechanicSummary: "往期归档 · 2精英+5067万秽盾首领(+80%防/-60%承伤) · 抗电 · 升空无敌轴 · 帷幕无视20%以太抗"
+      mechanicSummary: "往期归档 · 秽盾首领(+80%防/-60%伤) · 瞬移滞空雷枪无敌轴(~11.5~13s) · 帷幕无视20%以太抗"
     },
-    mechanicsNote: "2026/11/27 – 12/11 往期式舆 3.3.3 第五防线 3 间归档（总血6224万，弱以太/风，抗电，色雷斯人秽息盾+80%防御/-60%全承伤与滞空机制，无控制技不可角力）：「灵域碎壁」利好以太帷幕/异常体系。"
+    mechanicsNote: "2026/11/27 – 12/11 往期式舆 3.3.3 第五防线 3 间归档（总血6224万，弱以太/风，抗电，无控制技不可角力）：色雷斯人秽息盾附带 +80% 防御/-60% 全承伤及高频率瞬移滞空无敌雷枪强袭，机制纯耗约 11.5–13s；「灵域碎壁」利好以太帷幕/异常体系。"
   },
 
   // ======================== Archive Neutral Reference ========================
@@ -626,13 +928,19 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunDurationBase: 12.5,
     anomThresholdScale: 1.0,
     miasmaFactor: 1.0,
+    requiresParry: true,
+    opsCapNoParry: 3500,
     controlSkillClash: "none",
+    mechanicPhases: [
+      { name: "跳砸三连黄光弹刀破位(×3轮)", kind: "parry_sequence", sec: 14.0, extraSecNoParry: 16.0 },
+      { name: "飞扑起跳与蓄力前摇位移", kind: "invuln_phase", sec: 4.0 }
+    ],
     highAggro: false,
     roomMods: {
       uptimeByArchetype: { armorer: 0.90, anomaly: 0.90, rupture: 0.90, attack: 0.90 },
-      mechanicSummary: "标准弹刀高易伤参考桩 · 无特殊减伤机制 · 无控制技不可角力"
+      mechanicSummary: "标准三连弹刀破位参考桩(机制耗18s) · 无特殊减伤机制 · 无控制技不可角力"
     },
-    mechanicsNote: "经典弹刀破韧型首领（无控制技，不可角力），953 标准防御 + 175% 高失衡易伤 + 无场地 Buff，适合作为跨版本电/风队伍横向对比基准。"
+    mechanicsNote: "经典弹刀破韧型首领（无控制技，不可角力），953 标准防御 + 175% 高失衡易伤 + 无场地 Buff；全程含约 3 轮跳砸三连黄光招架破位（共耗约 18s，无招架支援会额外多拖 16s 并扣减弹刀操作分），适合作为跨版本电/风队伍横向对比基准。"
   }
 ];
 
@@ -803,7 +1111,8 @@ function integrateShiyuInterval(a: number, b: number, ptsPerSec: number, capT: n
 export function computeShiyu5Score(
   clearSec: number,
   wave1HpFrac = 0.25,
-  overheadSec = SHIYU_WAVE_OVERHEAD_SEC
+  overheadSec = SHIYU_WAVE_OVERHEAD_SEC,
+  bossMechanicSec = 0
 ): { score: number; timedOut: boolean } {
   if (!Number.isFinite(clearSec) || clearSec <= 0) return { score: 0, timedOut: true };
   const capT = 300;
@@ -811,19 +1120,29 @@ export function computeShiyu5Score(
 
   const w1Frac = Math.max(0.05, Math.min(0.60, Number(wave1HpFrac) || 0.25));
   const deadTotal = Math.max(0, Math.min(clearSec * 0.85, Number(overheadSec) || 0));
-  const combatSec = Math.max(0.1, clearSec - deadTotal);
+  const maxBossStall = Math.max(0, clearSec - deadTotal - 0.1);
+  const bossStall = Math.max(0, Math.min(maxBossStall, Number(bossMechanicSec) || 0));
+  const combatSec = Math.max(0.1, clearSec - deadTotal - bossStall);
   const tRunup = deadTotal > 0 ? Math.min(SHIYU_OPENING_RUNUP_SEC, deadTotal * 0.35) : 0;
   const tTrans = Math.max(0, deadTotal - tRunup);
 
   const w1Start = tRunup;
   const w1End = w1Start + combatSec * w1Frac;
   const w2Start = w1End + tTrans;
+  const w2Combat = combatSec * (1 - w1Frac);
+  const w2MidStart = w2Start + w2Combat * 0.5;
+  const w2MidEnd = w2MidStart + bossStall;
   const w2End = clearSec;
 
   const ptsPerCombatSec = 8000 / combatSec;
   let total = 0;
   total += integrateShiyuInterval(w1Start, w1End, ptsPerCombatSec, capT);
-  total += integrateShiyuInterval(w2Start, w2End, ptsPerCombatSec, capT);
+  if (bossStall > 0) {
+    total += integrateShiyuInterval(w2Start, w2MidStart, ptsPerCombatSec, capT);
+    total += integrateShiyuInterval(w2MidEnd, w2End, ptsPerCombatSec, capT);
+  } else {
+    total += integrateShiyuInterval(w2Start, w2End, ptsPerCombatSec, capT);
+  }
 
   // Wave 1 (mob wave) clear bonus: 500 base pts at w1End
   if (w1End <= capT) {
@@ -866,14 +1185,118 @@ export function computeDaCycleQuantFactor(
   return Math.max(0.90, Math.min(1.0, q));
 }
 
+function toArchetypeKey(carryWt?: string): BossArchetypeKey | null {
+  if (carryWt === "Armorer") return "armorer";
+  if (carryWt === "Anomaly") return "anomaly";
+  if (carryWt === "Rupture") return "rupture";
+  return carryWt ? "attack" : null;
+}
+
+function fmtPhaseSec(sec: number): string {
+  const rounded = Math.round(sec * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/**
+ * Resolves a boss preset's structured mid-fight mechanic phases (opening Control Skills,
+ * sequential gold-flash parries, × Chain Parries, red-flash dodge counters, airborne/invuln
+ * transitions, and shield downtime) for a specific squad archetype, Defensive Assist count,
+ * and Counter Assist clash status — without double-counting Counter Assist or wave overhead.
+ */
+export function resolveBossMechanicPhases(
+  preset: EndgameBossPreset | undefined,
+  opts?: {
+    carryWt?: string;
+    defAssistCount?: number;
+    counterAssistTriggered?: boolean;
+    counterAssistTimeSavedSec?: number;
+  }
+): ResolvedMechanicPhases {
+  if (!preset?.mechanicPhases?.length) {
+    return {
+      phases: [],
+      baseTotalSec: 0,
+      totalSec: 0,
+      clashSavedSec: 0,
+      parryPenaltySec: 0,
+      summary: null
+    };
+  }
+  const archKey = toArchetypeKey(opts?.carryWt);
+  const defCount = typeof opts?.defAssistCount === "number" && Number.isFinite(opts.defAssistCount)
+    ? Math.max(0, Math.round(opts.defAssistCount))
+    : 2;
+  let remainingClashSave = opts?.counterAssistTriggered
+    ? Math.max(0, Number(opts?.counterAssistTimeSavedSec) || 0)
+    : 0;
+
+  let baseTotalSec = 0;
+  let totalSec = 0;
+  let clashSavedSec = 0;
+  let parryPenaltySec = 0;
+  const phases: MechanicPhaseResolvedEntry[] = [];
+
+  for (const ph of preset.mechanicPhases) {
+    const baseSec =
+      archKey && typeof ph.secByArchetype?.[archKey] === "number"
+        ? (ph.secByArchetype[archKey] as number)
+        : ph.sec;
+    let actualSec = baseSec;
+    const notes: string[] = [];
+
+    if (ph.clashable && remainingClashSave > 0) {
+      const saved = Math.min(remainingClashSave, Math.max(0, actualSec - 1.5));
+      if (saved > 0) {
+        actualSec -= saved;
+        clashSavedSec += saved;
+        remainingClashSave -= saved;
+        notes.push(`角力-${fmtPhaseSec(saved)}s`);
+      }
+    }
+
+    if (defCount === 0 && (ph.extraSecNoParry || 0) > 0) {
+      const add = ph.extraSecNoParry as number;
+      actualSec += add;
+      parryPenaltySec += add;
+      notes.push(`无招架+${fmtPhaseSec(add)}s`);
+    } else if (defCount === 1 && ph.kind === "chain_parry" && (ph.extraSecSingleParry || 0) > 0) {
+      const add = ph.extraSecSingleParry as number;
+      actualSec += add;
+      parryPenaltySec += add;
+      notes.push(`缺双招架+${fmtPhaseSec(add)}s`);
+    }
+
+    const rActual = Math.round(actualSec * 100) / 100;
+    const rDelta = Math.round((rActual - baseSec) * 100) / 100;
+    baseTotalSec += baseSec;
+    totalSec += rActual;
+    phases.push({
+      name: ph.name,
+      kind: ph.kind,
+      baseSec,
+      actualSec: rActual,
+      deltaSec: rDelta,
+      note: notes.length > 0 ? notes.join("/") : undefined
+    });
+  }
+
+  baseTotalSec = Math.round(baseTotalSec * 100) / 100;
+  totalSec = Math.round(totalSec * 100) / 100;
+  clashSavedSec = Math.round(clashSavedSec * 100) / 100;
+  parryPenaltySec = Math.round(parryPenaltySec * 100) / 100;
+
+  const breakdownText = phases
+    .map((p) => `${p.name} ${fmtPhaseSec(p.actualSec)}s${p.note ? `(${p.note})` : ""}`)
+    .join(" + ");
+  const summary = `机制总耗时约 ${fmtPhaseSec(totalSec)}s：${breakdownText}`;
+
+  return { phases, baseTotalSec, totalSec, clashSavedSec, parryPenaltySec, summary };
+}
+
 function resolveCombatUptime(roomMods: BossRoomMods | null | undefined, carryWt?: string): number {
   const byArch = roomMods?.uptimeByArchetype;
   if (!byArch) return PRACTICAL_COMBAT_UPTIME;
-  const key =
-    carryWt === "Armorer" ? "armorer" :
-    carryWt === "Anomaly" ? "anomaly" :
-    carryWt === "Rupture" ? "rupture" :
-    carryWt ? "attack" : null;
+  const key = toArchetypeKey(carryWt);
   if (key && typeof byArch[key] === "number" && Number.isFinite(byArch[key])) {
     return byArch[key] as number;
   }
@@ -885,7 +1308,7 @@ function resolveCombatUptime(roomMods: BossRoomMods | null | undefined, carryWt?
 /**
  * Builds complete EndgameSquadMeta from a team simulation result so both the
  * workbench UI cards and multi-team endgame solver apply identical DA cycle
- * quantization, parry-shield Defensive Assist checks, and Counter Assist (反制支援/角力) rules.
+ * quantization, Defensive Assist / × Chain Parry counts, and Counter Assist (反制支援/角力) rules.
  */
 export function buildEndgameSquadMeta(sim: any): EndgameSquadMeta {
   const sr: any[] = Array.isArray(sim?.slotResults) ? sim.slotResults : [];
@@ -896,7 +1319,8 @@ export function buildEndgameSquadMeta(sim: any): EndgameSquadMeta {
   );
   const carryWt = carry?.ch?.wt ? String(carry.ch.wt) : sr[0]?.ch?.wt ? String(sr[0].ch.wt) : undefined;
   const anomCount = sr.filter((x: any) => x?.ch?.wt === "Anomaly").length;
-  const hasDefAssist = sr.some((x: any) => Boolean(x?.ch?.defAssist));
+  const defAssistCount = sr.filter((x: any) => Boolean(x?.ch?.defAssist)).length;
+  const hasDefAssist = defAssistCount > 0;
   const caSlots = sr
     .filter((x: any) => Boolean(x?.ch?.counterAssist))
     .sort((a: any, b: any) => (a?.ch?.wt === "Armorer" ? 0 : 1) - (b?.ch?.wt === "Armorer" ? 0 : 1));
@@ -918,6 +1342,7 @@ export function buildEndgameSquadMeta(sim: any): EndgameSquadMeta {
     carryWt,
     anomCount,
     hasDefAssist,
+    defAssistCount,
     hasCounterAssist,
     counterAssistNames,
     cycleSec,
@@ -939,21 +1364,50 @@ export function estimateEndgamePerformance(
   const shiyuRefHp = activePreset?.mode === "shiyu" ? activePreset.refHp : DEFAULT_SHIYU_SIDE_HP;
   const wave1HpFrac = activePreset?.mode === "shiyu" ? (activePreset.wave1HpFrac ?? 0.25) : 0.25;
 
+  // Resolve Defensive Assist count: explicit hasDefAssist: false always takes precedence
+  // for backward compatibility with callers spreading buildEndgameSquadMeta() + { hasDefAssist: false }.
+  const resolvedDefAssistCount =
+    squadMeta?.hasDefAssist === false
+      ? 0
+      : typeof squadMeta?.defAssistCount === "number" && Number.isFinite(squadMeta.defAssistCount)
+      ? Math.max(0, Math.round(squadMeta.defAssistCount))
+      : 2;
+
   const rawOps = Math.max(0, Math.min(5000, Math.round(Number(env?.daOpsScore ?? 5000))));
   let daOpsScore = rawOps;
-  let opsCappedReason: string | null = null;
-  if (
+  const opsReasons: string[] = [];
+  const noAnomCapped =
     typeof roomMods?.opsScoreCapNoAnom === "number" &&
     squadMeta !== undefined &&
-    (squadMeta.anomCount ?? 0) === 0
-  ) {
-    if (rawOps > roomMods.opsScoreCapNoAnom) {
-      daOpsScore = roomMods.opsScoreCapNoAnom;
-      opsCappedReason = `无异常角色驱散赴火，操作分封顶 ${roomMods.opsScoreCapNoAnom}`;
-    }
+    (squadMeta.anomCount ?? 0) === 0 &&
+    rawOps > roomMods.opsScoreCapNoAnom;
+  if (noAnomCapped) {
+    daOpsScore = Math.min(daOpsScore, roomMods!.opsScoreCapNoAnom!);
+    opsReasons.push(`无异常角色驱散赴火，操作分封顶 ${roomMods!.opsScoreCapNoAnom}`);
   }
 
-  let combatUptimeFactor = resolveCombatUptime(roomMods, squadMeta?.carryWt);
+  if (activePreset?.requiresParry && resolvedDefAssistCount === 0) {
+    const capNoParry = activePreset.opsCapNoParry ?? 3500;
+    const parryPenalty = Math.max(0, 5000 - capNoParry);
+    const nextCap = noAnomCapped
+      ? Math.max(0, daOpsScore - parryPenalty)
+      : Math.min(daOpsScore, capNoParry);
+    if (nextCap < daOpsScore) {
+      daOpsScore = nextCap;
+      opsReasons.push(
+        activePreset.requiresChainParry
+          ? `全队无招架支援(弹刀)，无法完成弹反与×连携招架，操作分封顶 ${nextCap}`
+          : `全队无招架支援(弹刀)，招架破盾/击落操作分封顶 ${nextCap}`
+      );
+    }
+  } else if (activePreset?.requiresChainParry && resolvedDefAssistCount === 1) {
+    const capSingleParry = activePreset.opsCapSingleParry ?? 4000;
+    if (daOpsScore > capSingleParry) {
+      daOpsScore = capSingleParry;
+      opsReasons.push(`仅 1 名招架支援角色，无法触发「×连携双招架」，操作分封顶 ${capSingleParry}`);
+    }
+  }
+  const opsCappedReason = opsReasons.length > 0 ? opsReasons.join("；") : null;
 
   // Counter Assist (反制支援/角力) on boss Control Skills:
   // Armorer (锋御) and Counter-Assist-enabled Defense (防护: 知更鸟/凯撒/赛斯) can clash
@@ -970,27 +1424,39 @@ export function estimateEndgamePerformance(
   if (
     clashMode === "clashable" &&
     squadMeta?.hasCounterAssist &&
-    squadMeta?.hasDefAssist !== false &&
+    resolvedDefAssistCount > 0 &&
     clashSaveSec > 0
   ) {
     counterAssistTriggered = true;
     counterAssistTimeSavedSec = clashSaveSec;
-    if (activePreset?.mode === "da") {
-      combatUptimeFactor = Math.min(0.95, combatUptimeFactor + clashSaveSec / 180.0);
-    }
     counterAssistNote = `反制支援角力${caWho}：跳过首领控制技并立刻触发完美反制，约省 ${clashSaveSec}s 战斗时间`;
   } else if (clashMode === "unclashable" && squadMeta?.hasCounterAssist) {
     counterAssistNote = `当前队伍虽含反制支援角色${caWho}，但该首领的控制技不支持角力跳过`;
   }
 
-  // Parry-shield boss penalty when squad has zero Defensive Assist (招架支援/弹刀) agents
-  if (activePreset?.requiresParry && squadMeta?.hasDefAssist === false) {
-    combatUptimeFactor *= 0.90;
-    if (daOpsScore > 3500) {
-      daOpsScore = 3500;
-      opsCappedReason = opsCappedReason
-        ? `${opsCappedReason}；全队无招架支援，紫盾弹刀操作分封顶 3500`
-        : "全队无招架支援(弹刀)，紫盾破盾变慢且操作分封顶 3500";
+  const hasStructuredPhases = Boolean(activePreset?.mechanicPhases?.length);
+  const resolvedPhases = resolveBossMechanicPhases(activePreset, {
+    carryWt: squadMeta?.carryWt,
+    defAssistCount: resolvedDefAssistCount,
+    counterAssistTriggered,
+    counterAssistTimeSavedSec
+  });
+  const mechanicDowntimeSec = resolvedPhases.totalSec;
+  const mechanicPhaseBreakdown = resolvedPhases.phases;
+  const mechanicDowntimeSummary = resolvedPhases.summary;
+
+  let combatUptimeFactor = resolveCombatUptime(roomMods, squadMeta?.carryWt);
+  if (activePreset?.mode === "da" && hasStructuredPhases) {
+    // Derive DA practical combat uptime directly from the 180s timer minus resolved
+    // mid-fight mechanic phases (already reflects Counter Assist clash & missing-parry stalls
+    // with zero double-counting).
+    combatUptimeFactor = Math.max(0.45, Math.min(0.95, (180.0 - resolvedPhases.totalSec) / 180.0));
+  } else if (!hasStructuredPhases) {
+    if (counterAssistTriggered && activePreset?.mode === "da") {
+      combatUptimeFactor = Math.min(0.95, combatUptimeFactor + clashSaveSec / 180.0);
+    }
+    if (activePreset?.requiresParry && resolvedDefAssistCount === 0) {
+      combatUptimeFactor *= 0.90;
     }
   }
 
@@ -1080,16 +1546,35 @@ export function estimateEndgamePerformance(
     }
   }
 
-  const effLiveDps = Math.max(1, liveDps * combatUptimeFactor);
-  const rawShiyuClearSec = liveDps > 0 ? Math.min(999, shiyuRefHp / effLiveDps + SHIYU_WAVE_OVERHEAD_SEC) : 999;
-  const shiyuClearSec =
-    counterAssistTriggered && activePreset?.mode === "shiyu" && liveDps > 0
-      ? Math.max(SHIYU_WAVE_OVERHEAD_SEC + 1, rawShiyuClearSec - counterAssistTimeSavedSec)
-      : rawShiyuClearSec;
-  const { score: shiyuScore, timedOut: shiyuTimedOut } =
-    liveDps > 0
-      ? computeShiyu5Score(shiyuClearSec, wave1HpFrac, SHIYU_WAVE_OVERHEAD_SEC)
-      : { score: 0, timedOut: true };
+  let shiyuClearSec = 999;
+  let shiyuScore = 0;
+  let shiyuTimedOut = true;
+  if (liveDps > 0) {
+    if (activePreset?.mode === "shiyu" && hasStructuredPhases) {
+      // Additive physical Shiyu model:
+      // activeCombatSec (5% baseline dodge/reposition friction) + 10s wave transition + Boss mid-HP mechanic stall
+      const activeCombatSec = shiyuRefHp / Math.max(1, liveDps * 0.95);
+      const bossStallSec = resolvedPhases.totalSec;
+      shiyuClearSec = Math.min(999, activeCombatSec + SHIYU_WAVE_OVERHEAD_SEC + bossStallSec);
+      combatUptimeFactor = Math.max(
+        0.45,
+        Math.min(0.95, (shiyuRefHp / liveDps) / Math.max(1, activeCombatSec + bossStallSec))
+      );
+      const res = computeShiyu5Score(shiyuClearSec, wave1HpFrac, SHIYU_WAVE_OVERHEAD_SEC, bossStallSec);
+      shiyuScore = res.score;
+      shiyuTimedOut = res.timedOut;
+    } else {
+      const effLiveDps = Math.max(1, liveDps * combatUptimeFactor);
+      const rawShiyuClearSec = Math.min(999, shiyuRefHp / effLiveDps + SHIYU_WAVE_OVERHEAD_SEC);
+      shiyuClearSec =
+        counterAssistTriggered && activePreset?.mode === "shiyu"
+          ? Math.max(SHIYU_WAVE_OVERHEAD_SEC + 1, rawShiyuClearSec - counterAssistTimeSavedSec)
+          : rawShiyuClearSec;
+      const res = computeShiyu5Score(shiyuClearSec, wave1HpFrac, SHIYU_WAVE_OVERHEAD_SEC);
+      shiyuScore = res.score;
+      shiyuTimedOut = res.timedOut;
+    }
+  }
 
   let shiyuGradeLabel = "B 级/超时";
   let shiyuGradeClass: "ok" | "info" | "warn" = "warn";
@@ -1128,6 +1613,9 @@ export function estimateEndgamePerformance(
     shiyuGradeClass,
     shiyuRefHp,
     combatUptimeFactor,
+    mechanicDowntimeSec,
+    mechanicPhaseBreakdown,
+    mechanicDowntimeSummary,
     counterAssistTriggered,
     counterAssistTimeSavedSec,
     counterAssistNote,

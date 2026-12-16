@@ -513,6 +513,9 @@ function scoreAnchorAffinityForBoss(
   if (bp.requiresParry && ch.defAssist) {
     score += 10;
   }
+  if (bp.requiresChainParry && ch.defAssist) {
+    score += 8;
+  }
   if (bp.controlSkillClash === "clashable" && ch.counterAssist) {
     score += 8;
   }
@@ -559,6 +562,7 @@ function scorePartnerForAnchorOnBoss(
 
   // Boss-specific tactical synergy
   if (bp.requiresParry && !anc.defAssist && p.defAssist) sc += 18;
+  if (bp.requiresChainParry && p.defAssist) sc += anc.defAssist ? 10 : 22;
   if (bp.controlSkillClash === "clashable" && !anc.counterAssist && p.counterAssist) sc += 12;
   if ((bp.roomMods?.critDmgResOnlyWithoutAnom || bp.roomMods?.opsScoreCapNoAnom) && anc.wt !== "Anomaly" && p.wt === "Anomaly") {
     sc += 20;

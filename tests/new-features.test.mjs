@@ -615,4 +615,189 @@ test("v3.4.1 Counter Assist (反制支援/角力) roster, boss eligibility & cla
   assert.equal(estArm2.daOpsScore, 3500, "Counter Assist does not bypass Phaethon Anomaly part-break ops cap");
 });
 
+test("Structured mid-fight boss mechanic phases, × Chain Parry defAssistCount & additive Shiyu downtime", () => {
+  const byId = Object.fromEntries(egMod.ENDGAME_BOSS_PRESETS.map((b) => [b.id, b]));
+  const combatBosses = egMod.ENDGAME_BOSS_PRESETS.filter((b) => b.mode !== "dummy");
+  assert.equal(combatBosses.length, 15, "Expected 15 combat endgame boss presets");
+
+  // 1) Every combat boss defines structured mechanicPhases with positive baseline seconds; dummy has 0
+  for (const bp of combatBosses) {
+    assert.ok(
+      Array.isArray(bp.mechanicPhases) && bp.mechanicPhases.length > 0,
+      `${bp.id} must define non-empty mechanicPhases`
+    );
+    const resolved = egMod.resolveBossMechanicPhases(bp);
+    assert.ok(resolved.totalSec >= 6.0, `${bp.id} expected >= 6s baseline mechanic downtime, got ${resolved.totalSec}`);
+    assert.ok(resolved.summary && resolved.summary.includes("机制总耗时约"), `${bp.id} must format mechanic summary`);
+  }
+  const dummyResolved = egMod.resolveBossMechanicPhases(byId[egMod.STANDARD_DUMMY_ID]);
+  assert.equal(dummyResolved.totalSec, 0);
+  assert.equal(dummyResolved.summary, null);
+
+  // 2) Exact DA uptime conservation (zero double-counting with Counter Assist)
+  for (const bp of combatBosses.filter((b) => b.mode === "da")) {
+    const env = makeBaseEnv({
+      ...egMod.buildEnvPatchForEndgamePreset(bp),
+      stageBuffs: deepClone(STAGE_BUFFS[bp.stageId] || STAGE_BUFFS.none),
+      daOpsScore: 5000
+    });
+    for (const hasCA of [false, true]) {
+      const est = egMod.estimateEndgamePerformance(220_000, 220_000 * 180, env, {
+        carryWt: "Armorer",
+        anomCount: 0,
+        hasDefAssist: true,
+        defAssistCount: 3,
+        hasCounterAssist: hasCA,
+        counterAssistNames: hasCA ? ["挽昼"] : []
+      });
+      const expectedUptime = Math.max(0.45, Math.min(0.95, (180 - est.mechanicDowntimeSec) / 180));
+      assert.ok(
+        Math.abs(est.combatUptimeFactor - expectedUptime) < 1e-6,
+        `${bp.id} (CA=${hasCA}) uptime ${est.combatUptimeFactor} must exactly equal (180 - ${est.mechanicDowntimeSec})/180`
+      );
+    }
+  }
+
+  // 3) Ye Shiyuan (da_v34_next_t2) models opening 9s invuln + Sobek swap + 6-parry Miasma rush (~36–47s)
+  const ysEnv = makeBaseEnv({
+    ...egMod.buildEnvPatchForEndgamePreset(byId.da_v34_next_t2),
+    stageBuffs: deepClone(STAGE_BUFFS.da_34_armorer),
+    daOpsScore: 5000
+  });
+  const ysAtk = egMod.estimateEndgamePerformance(220_000, 220_000 * 180, ysEnv, {
+    carryWt: "Attack",
+    anomCount: 0,
+    hasDefAssist: true,
+    defAssistCount: 2
+  });
+  const ysAnom = egMod.estimateEndgamePerformance(220_000, 220_000 * 180, ysEnv, {
+    carryWt: "Anomaly",
+    anomCount: 2,
+    hasDefAssist: true,
+    defAssistCount: 2
+  });
+  assert.ok(ysAtk.mechanicDowntimeSec >= 36 && ysAtk.combatUptimeFactor <= 0.80, `Ye Shiyuan Attack downtime expected >=36s, got ${ysAtk.mechanicDowntimeSec}`);
+  assert.ok(ysAnom.mechanicDowntimeSec >= 45 && ysAnom.combatUptimeFactor <= 0.75, `Ye Shiyuan Anomaly downtime expected >=45s, got ${ysAnom.mechanicDowntimeSec}`);
+
+  // 4) buildEndgameSquadMeta accurately counts Defensive Assist agents (0 / 1 / 2) and applies × Chain Parry tiers on Truvia
+  const truviaEnv = makeBaseEnv({
+    ...egMod.buildEnvPatchForEndgamePreset(byId.da_v34_cur_3, "da_34_blazing"),
+    stageBuffs: deepClone(STAGE_BUFFS.da_34_blazing),
+    daOpsScore: 5000
+  });
+  const simTwoParry = simMod.simulateTeamV2(
+    [makeDefaultSlot("1321"), makeDefaultSlot("1161"), makeDefaultSlot("1311")], // Evelyn(T) + Lighter(T) + Astra(F)
+    truviaEnv,
+    CHAR_MAP,
+    SC_WEPS,
+    { fastMode: true, skipSoloBaseline: true }
+  );
+  const simOneParry = simMod.simulateTeamV2(
+    [makeDefaultSlot("1241"), makeDefaultSlot("1251"), makeDefaultSlot("1311")], // Zhu Yuan(F) + Qingyi(T) + Astra(F)
+    truviaEnv,
+    CHAR_MAP,
+    SC_WEPS,
+    { fastMode: true, skipSoloBaseline: true }
+  );
+  const simZeroParry = simMod.simulateTeamV2(
+    [makeDefaultSlot("1181"), makeDefaultSlot("1211"), makeDefaultSlot("1311")], // Grace(F) + Rina(F) + Astra(F)
+    truviaEnv,
+    CHAR_MAP,
+    SC_WEPS,
+    { fastMode: true, skipSoloBaseline: true }
+  );
+  assert.equal(egMod.buildEndgameSquadMeta(simTwoParry).defAssistCount, 2);
+  assert.equal(egMod.buildEndgameSquadMeta(simOneParry).defAssistCount, 1);
+  assert.equal(egMod.buildEndgameSquadMeta(simZeroParry).defAssistCount, 0);
+
+  const truvia2P = egMod.estimateEndgamePerformance(240_000, 240_000 * 180, truviaEnv, {
+    carryWt: "Attack",
+    anomCount: 0,
+    hasDefAssist: true,
+    defAssistCount: 2
+  });
+  const truvia1P = egMod.estimateEndgamePerformance(240_000, 240_000 * 180, truviaEnv, {
+    carryWt: "Attack",
+    anomCount: 0,
+    hasDefAssist: true,
+    defAssistCount: 1
+  });
+  const truvia0P = egMod.estimateEndgamePerformance(240_000, 240_000 * 180, truviaEnv, {
+    carryWt: "Attack",
+    anomCount: 0,
+    hasDefAssist: false,
+    defAssistCount: 0
+  });
+  assert.equal(truvia2P.daOpsScore, 5000);
+  assert.equal(truvia1P.daOpsScore, 3000, "1-parry squad on Truvia must lose 2x1000 × Chain Parry ops");
+  assert.equal(truvia0P.daOpsScore, 500, "0-parry squad on Truvia must cap ops at 500");
+  assert.ok(
+    Math.abs((truvia1P.mechanicDowntimeSec - truvia2P.mechanicDowntimeSec) - 13.0) < 1e-6,
+    `Expected +13s single-parry Chain Parry penalty on Truvia, got ${truvia1P.mechanicDowntimeSec - truvia2P.mechanicDowntimeSec}`
+  );
+  assert.ok(
+    Math.abs((truvia0P.mechanicDowntimeSec - truvia2P.mechanicDowntimeSec) - 30.0) < 1e-6,
+    `Expected +30s zero-parry penalty on Truvia, got ${truvia0P.mechanicDowntimeSec - truvia2P.mechanicDowntimeSec}`
+  );
+  assert.ok(truvia2P.daTotalScore > truvia1P.daTotalScore && truvia1P.daTotalScore > truvia0P.daTotalScore);
+
+  // 5) Phaethon (da_v34_cur_2): airborne 3-parry ops penalty stacks cleanly with non-Anomaly ops cap
+  const phEnv = makeBaseEnv({
+    ...egMod.buildEnvPatchForEndgamePreset(byId.da_v34_cur_2),
+    stageBuffs: deepClone(STAGE_BUFFS.da_34_encircle),
+    daOpsScore: 5000
+  });
+  const phAnom0P = egMod.estimateEndgamePerformance(220_000, 220_000 * 180, phEnv, {
+    carryWt: "Anomaly",
+    anomCount: 1,
+    hasDefAssist: false,
+    defAssistCount: 0
+  });
+  const phNoAnom0P = egMod.estimateEndgamePerformance(220_000, 220_000 * 180, phEnv, {
+    carryWt: "Attack",
+    anomCount: 0,
+    hasDefAssist: false,
+    defAssistCount: 0
+  });
+  assert.equal(phAnom0P.daOpsScore, 3500, "Anomaly 0-parry squad on Phaethon must lose 1500 airborne shootdown ops");
+  assert.equal(phNoAnom0P.daOpsScore, 2000, "Non-Anomaly 0-parry squad on Phaethon must lose both 1500 Anomaly + 1500 parry ops");
+
+  // 6) Additive Shiyu Defense mechanic phases: Tepes & Avarus penalize 0-parry, while Conqueror (red-flash dodge) does NOT
+  const tepesEnv = makeBaseEnv({ ...egMod.buildEnvPatchForEndgamePreset(byId.shiyu_v34_p1_r1) });
+  const tepesParry = egMod.estimateEndgamePerformance(220_000, 220_000 * 180, tepesEnv, {
+    carryWt: "Attack",
+    hasDefAssist: true,
+    defAssistCount: 2
+  });
+  const tepesNoParry = egMod.estimateEndgamePerformance(220_000, 220_000 * 180, tepesEnv, {
+    carryWt: "Attack",
+    hasDefAssist: false,
+    defAssistCount: 0
+  });
+  assert.equal(tepesParry.mechanicDowntimeSec, 8.0);
+  assert.equal(tepesNoParry.mechanicDowntimeSec, 18.0);
+  assert.ok(
+    Math.abs((tepesNoParry.shiyuClearSec - tepesParry.shiyuClearSec) - 10.0) < 1e-6,
+    `Tepes 0-parry must add exact +10s to Shiyu clear time, got ${tepesNoParry.shiyuClearSec - tepesParry.shiyuClearSec}`
+  );
+  assert.ok(tepesParry.shiyuScore > tepesNoParry.shiyuScore);
+
+  const conqEnv = makeBaseEnv({ ...egMod.buildEnvPatchForEndgamePreset(byId.shiyu_v333_r1) });
+  const conqParry = egMod.estimateEndgamePerformance(220_000, 220_000 * 180, conqEnv, {
+    carryWt: "Attack",
+    hasDefAssist: true,
+    defAssistCount: 2
+  });
+  const conqNoParry = egMod.estimateEndgamePerformance(220_000, 220_000 * 180, conqEnv, {
+    carryWt: "Attack",
+    hasDefAssist: false,
+    defAssistCount: 0
+  });
+  assert.equal(conqParry.mechanicDowntimeSec, 10.5);
+  assert.equal(conqNoParry.mechanicDowntimeSec, 10.5, "Conqueror uses red-flash Dodge Counter — must NOT penalize 0-parry squads");
+  assert.equal(conqParry.shiyuClearSec, conqNoParry.shiyuClearSec);
+  assert.equal(conqParry.shiyuScore, conqNoParry.shiyuScore);
+});
+
+
 

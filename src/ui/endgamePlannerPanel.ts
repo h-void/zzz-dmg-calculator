@@ -12,7 +12,8 @@ import { escHtml } from "../engine/constants";
 import {
   ENDGAME_BOSS_PRESETS,
   type EndgameBossPreset,
-  applyEndgamePresetToEnv
+  applyEndgamePresetToEnv,
+  resolveBossMechanicPhases
 } from "../engine/endgameBenchmarks";
 import type {
   MultiTeamDiscAllocationResult,
@@ -235,11 +236,24 @@ function renderRoomConstraintsHtml(scenario: ScenarioSpec): string {
               : bp.mode === "da"
               ? `<span class="badge" title="该首领无控制技，锋御/防护无法触发角力">不可角力</span>`
               : "";
+          const baseMech = resolveBossMechanicPhases(bp);
+          const hasDodgeMech = Boolean(bp.mechanicPhases?.some((p) => p.kind === "dodge_sequence"));
+          const parryTag = bp.requiresChainParry
+            ? `<span class="badge b-warn" title="首领含「×连携双招架」，需至少 2 名招架支援角色才不亏时与操作分">需双招架</span>`
+            : bp.requiresParry
+            ? `<span class="badge b-info" title="首领含连续黄光招架破盾/击落机制，需至少 1 名招架支援角色">需招架</span>`
+            : hasDodgeMech
+            ? `<span class="badge b-info" title="首领含红光极限闪避反击破盾机制（全角色均可触发）">红光闪反</span>`
+            : "";
+          const mechSecTag =
+            baseMech.totalSec > 0
+              ? `<span class="badge mono" title="${escHtml(baseMech.summary || "")}">机制~${Math.round(baseMech.totalSec)}s</span>`
+              : "";
           return `
             <div class="pl-room-setup-card">
               <div class="row" style="justify-content:space-between;gap:6px;">
                 <strong>第 ${idx + 1} 路 · ${escHtml(bp.name.replace(/^.*?·\s*/, ""))}</strong>
-                <div class="row" style="gap:4px;flex-wrap:wrap;">${weakTags}${resTags}${clashTag}</div>
+                <div class="row" style="gap:4px;flex-wrap:wrap;">${weakTags}${resTags}${parryTag}${clashTag}${mechSecTag}</div>
               </div>
               <div class="muted" style="font-size:11px;margin:2px 0 6px;">${escHtml(bp.roomMods?.mechanicSummary || bp.subtitle)}</div>
               <div class="pl-chip-row">
@@ -394,6 +408,11 @@ function renderSolutionBodyHtml(
                     ${
                       r.estimate?.counterAssistTriggered
                         ? `<span class="badge b-ok" title="${escHtml(r.estimate.counterAssistNote || "")}">角力省${r.estimate.counterAssistTimeSavedSec}s</span>`
+                        : ""
+                    }
+                    ${
+                      (r.estimate?.mechanicDowntimeSec || 0) > 0
+                        ? `<span class="badge ${(r.estimate?.mechanicPhaseBreakdown || []).some((p) => p.deltaSec > 0) ? "b-warn" : ""} mono" title="${escHtml(r.estimate.mechanicDowntimeSummary || "")}">机制耗${Math.round(r.estimate.mechanicDowntimeSec)}s</span>`
                         : ""
                     }
                   </div>
