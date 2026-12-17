@@ -119,6 +119,8 @@ interface AgentBlockContext {
   refAvgDmgM: number;
   refAvgAnomDmgM: number;
   cdResMult: number;
+  cdSub: number;
+  cdSubUptime: number;
   canUseCritForBlock: boolean;
   nicoleShredFull: number;
   rinaPenFull: number;
@@ -237,6 +239,8 @@ function buildAgentBlockContext(sr: any, sim: any, env: any): AgentBlockContext 
   const refAvgAnomDmgM = Math.max(0.1, (1.0 + universalBaseDmg) * (1.0 + anomDmgZone) * miasmaMult);
 
   const cdResMult = Number(bd.critDmgResMult ?? 1.0);
+  const cdSub = Number(bd.critDmgSub ?? 0);
+  const cdSubUptime = Number(bd.critDmgSubUptime ?? 0);
   const canUseCritForBlock = wt !== "Armorer" && (!ch.prof?.anom_split || ch.id === "1091");
 
   const nicoleShredFull = nicoleSlot
@@ -319,6 +323,8 @@ function buildAgentBlockContext(sr: any, sim: any, env: any): AgentBlockContext 
     refAvgDmgM,
     refAvgAnomDmgM,
     cdResMult,
+    cdSub,
+    cdSubUptime,
     canUseCritForBlock,
     nicoleShredFull,
     rinaPenFull,
@@ -412,7 +418,14 @@ function computeBlockInstantPhysics(
   if (actx.hasIceOrFrost && actx.canUseCritForBlock) {
     const avgFb = Number(tl?.frostbiteCovByCid?.[ch.id] ?? sim.ctx?.anomCtx?.frostbiteUptime ?? 0);
     const cdDelta = (covFrostbite - avgFb) * 0.10;
-    blockCritM = calcCritMult(Number(bd.c_cr || 0), Math.max(0, Number(bd.c_cd || 0) + cdDelta), false, actx.cdResMult);
+    blockCritM = calcCritMult(
+      Number(bd.c_cr || 0),
+      Math.max(0, Number(bd.c_cd || 0) + cdDelta),
+      false,
+      actx.cdResMult,
+      actx.cdSub,
+      actx.cdSubUptime
+    );
   }
 
   let blockDefM = Number(bd.defM || 1.0);

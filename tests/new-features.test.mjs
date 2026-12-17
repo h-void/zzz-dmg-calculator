@@ -411,8 +411,8 @@ test("v3.4.1 Deadly Assault boss calibration & buildEndgameSquadMeta completenes
   // 1) Official v3.4.1 live boss parameter checks
   assert.equal(b1.stunMultBase, 1.25, "Newborn Chain base stun multiplier must be 125%");
   assert.ok(
-    typeof b1.roomMods?.critDmgResMult === "number" && b1.roomMods.critDmgResMult < 1.0,
-    "Newborn Chain must include Corruptive Barrier CRIT DMG resistance for non-Armorer squads"
+    typeof b1.roomMods?.critDmgSub === "number" && b1.roomMods.critDmgSub >= 1.0 && (b1.roomMods.critDmgSubUptime || 0) > 0,
+    "Newborn Chain must include Corruptive Barrier -100% additive CRIT DMG reduction for non-Armorer squads"
   );
   assert.equal(
     b2.roomMods?.opsScoreCapNoAnom,
@@ -582,8 +582,8 @@ test("v3.4.1 Counter Assist (反制支援/角力) roster, boss eligibility & cla
   const estArm1 = egMod.estimateEndgamePerformance(simArm1.teamActualDps, simArm1.da3MinTotal, env1, metaArm1);
   assert.equal(estArm1.counterAssistTriggered, true);
   assert.ok(
-    estArm1.combatUptimeFactor >= 0.81 && estArm1.combatUptimeFactor <= 0.825,
-    `Expected non-double-counted Armorer uptime ~0.819 on Boss 1, got ${estArm1.combatUptimeFactor}`
+    Math.abs(estArm1.combatUptimeFactor - (180 - 24.5) / 180) < 1e-6,
+    `Expected exact non-double-counted Armorer uptime ${(180 - 24.5) / 180} on Boss 1, got ${estArm1.combatUptimeFactor}`
   );
 
   // 5) Non-clashable boss (Boss 3 Truvia): even Wanzhou + Robin must NOT trigger Counter Assist
@@ -798,6 +798,126 @@ test("Structured mid-fight boss mechanic phases, × Chain Parry defAssistCount &
   assert.equal(conqParry.shiyuClearSec, conqNoParry.shiyuClearSec);
   assert.equal(conqParry.shiyuScore, conqNoParry.shiyuScore);
 });
+
+test("v3.4.1 boss shields, Notorious +40% RES, additive critDmgSub, Armorer immunity & Phaethon calibration", async () => {
+  const formulas = await importRepoModule("src/engine/formulas.ts");
+  const optMod = await importRepoModule("src/engine/substatOptimizer.ts");
+  const byId = Object.fromEntries(egMod.ENDGAME_BOSS_PRESETS.map((b) => [b.id, b]));
+
+  // 1) Official Notorious DA +40% resistance vs Shiyu +20% resistance + Wiki boss stats
+  const phPatch = egMod.buildEnvPatchForEndgamePreset(byId.da_v34_cur_2);
+  const trPatch = egMod.buildEnvPatchForEndgamePreset(byId.da_v34_cur_3);
+  const s1Patch = egMod.buildEnvPatchForEndgamePreset(byId.shiyu_v34_p1_r1);
+  assert.equal(phPatch.elemResMap.Physical, 0.40, "DA Notorious Boss Phaethon must have +40% Physical RES");
+  assert.equal(phPatch.elemResMap.Ice, -0.20, "DA Phaethon must have -20% Ice weakness");
+  assert.equal(trPatch.elemResMap.Ice, 0.40, "DA Notorious Boss Truvia must have +40% Ice RES");
+  assert.equal(s1Patch.elemResMap.Ice, 0.20, "Shiyu Boss Tepes must retain +20% Ice RES");
+  assert.equal(byId.shiyu_v34_p1_r1.stunMultBase, 1.25, "Tepes official base stun mult must be 125%");
+  assert.equal(byId.da_v34_next_1.stunMultBase, 1.0, "Adversity Girtablullu official base stun mult must be 100%");
+  assert.ok(byId.da_v34_next_t2.weaknesses.includes("Ice"), "Ye Shiyuan must include Ice weakness");
+
+  // 2) Phase-coupled additive CRIT DMG reduction (Corruptive Barrier -100% / Into Flames -125%) & Armorer immunity
+  const normCrit = formulas.calcCritMult(1.0, 2.0, false, 1.0, 0, 0);
+  const halfBarrier = formulas.calcCritMult(1.0, 2.0, false, 1.0, 1.0, 0.5);
+  assert.ok(Math.abs(normCrit - 3.0) < 1e-12);
+  assert.ok(Math.abs(halfBarrier - 2.5) < 1e-12, `Expected 0.5*3.0 + 0.5*2.0 = 2.5, got ${halfBarrier}`);
+  const armPlain = formulas.calcCritMult(1.5, 1.2, true, 1.0, 0, 0);
+  const armBarrier = formulas.calcCritMult(1.5, 1.2, true, 1.0, 1.25, 1.0);
+  assert.equal(armPlain, armBarrier, "Armorer Laceration DMG must be 100% immune to additive critDmgSub");
+
+  // Helper to evaluate a squad on a boss preset with best allowed stage buff
+  const evalBestDa = (slotsSpec, bossId, bangbooId = "b_snap") => {
+    const bp = byId[bossId];
+    const stageIds = bp.allowedStageIds?.length ? bp.allowedStageIds : [bp.stageId];
+    let best = null;
+    for (const sid of stageIds) {
+      const env = makeBaseEnv({
+        bangbooId,
+        ...egMod.buildEnvPatchForEndgamePreset(bp, sid),
+        stageBuffs: deepClone(STAGE_BUFFS[sid] || STAGE_BUFFS.none),
+        daOpsScore: 5000
+      });
+      const slots = slotsSpec.map(([cid, m = 0, wid, ref = 1, fourPc]) => {
+        const s = makeDefaultSlot(cid);
+        s.m = m;
+        if (wid) s.wid = wid;
+        s.ref = ref;
+        if (fourPc) s.fourPc = fourPc;
+        return s;
+      });
+      const sim = simMod.simulateTeamV2(slots, env, CHAR_MAP, SC_WEPS, { fastMode: true, skipSoloBaseline: true });
+      const est = egMod.estimateEndgamePerformance(sim.teamActualDps, sim.da3MinTotal, env, egMod.buildEndgameSquadMeta(sim));
+      if (!best || est.daTotalScore > best.est.daTotalScore) best = { sim, est, env };
+    }
+    return best;
+  };
+
+  // 3) Phaethon (cur_2) & Truvia (cur_3) live v3.4.1 score calibration sanity
+  const proVivYuz = [["1541", 0, "14154", 1, "囚徒"], ["1331", 0, "14133", 1, "法厄同"], ["1411", 0, "14141", 1, "月光"]];
+  const proVivRem = [["1541", 0, "14154", 1], ["1331", 0, "14133", 1], ["1581", 0, "14158", 1]];
+  const miyNanYuz = [["1091", 0, "14109", 1], ["1511", 0, "14151", 1], ["1411", 0, "14141", 1]];
+  const miyAstNic = [["1091", 0, "14109", 1], ["1311", 0, "14131", 1], ["1031", 6, "13103", 5]];
+  const sunRoxRob = [["1601", 0, "14160", 1, "星碑"], ["1621", 0, "14162", 1, "赤翼"], ["1661", 0, "14166", 1, "雪兔"]];
+  const eveLigAst = [["1321", 0, "14132", 1], ["1161", 0, "14116", 1], ["1311", 0, "14131", 1]];
+
+  const pvy2 = evalBestDa(proVivYuz, "da_v34_cur_2", "b_robin");
+  const pvr2 = evalBestDa(proVivRem, "da_v34_cur_2", "b_prism");
+  const mny2 = evalBestDa(miyNanYuz, "da_v34_cur_2", "b_snap");
+  const man2 = evalBestDa(miyAstNic, "da_v34_cur_2", "b_resonaboo");
+  const srr1 = evalBestDa(sunRoxRob, "da_v34_cur_1", "b_sleepwalker");
+  const srr2 = evalBestDa(sunRoxRob, "da_v34_cur_2", "b_sleepwalker");
+  const srr3 = evalBestDa(sunRoxRob, "da_v34_cur_3", "b_sleepwalker");
+  const ela1 = evalBestDa(eveLigAst, "da_v34_cur_1", "b_snap");
+  const ela2 = evalBestDa(eveLigAst, "da_v34_cur_2", "b_snap");
+  const ela3 = evalBestDa(eveLigAst, "da_v34_cur_3", "b_snap");
+
+  assert.ok(
+    pvy2.est.daTotalScore >= 34000 && pvy2.est.daTotalScore <= 46000,
+    `0+1 Promeia/Vivian/Yuzuha on Phaethon must calibrate to 34k-46k, got ${pvy2.est.daTotalScore}`
+  );
+  assert.ok(
+    pvr2.est.daTotalScore >= 40000 && pvr2.est.daTotalScore <= 52000,
+    `0+1 Promeia/Vivian/Remielle on Phaethon must calibrate to 40k-52k (not 65k kill), got ${pvr2.est.daTotalScore}`
+  );
+  assert.ok(
+    mny2.est.daTotalScore > man2.est.daTotalScore,
+    `Miyabi+Nangong+Yuzuha (${mny2.est.daTotalScore}) must outperform Miyabi+Astra+Nicole (${man2.est.daTotalScore}) on Phaethon`
+  );
+  assert.ok(
+    srr1.est.daTotalScore >= srr2.est.daTotalScore,
+    `Sunbringer+Roxy+Robin on Fire-weak Newborn Chain (${srr1.est.daTotalScore}) must not trail Phaethon (${srr2.est.daTotalScore})`
+  );
+  assert.ok(
+    srr3.est.daTotalScore >= 29000,
+    `Sunbringer+Roxy+Robin on Truvia (Armorer immune to purple barrier -100% CD) must reach >=29k, got ${srr3.est.daTotalScore}`
+  );
+  assert.ok(
+    ela1.est.daTotalScore > ela2.est.daTotalScore && ela3.est.daTotalScore > ela2.est.daTotalScore,
+    `Fire Attack Evelyn+Lighter+Astra must score higher on Fire-weak cur_1 (${ela1.est.daTotalScore}) & cur_3 (${ela3.est.daTotalScore}) than Phaethon (${ela2.est.daTotalScore})`
+  );
+
+  // 4) Strict IEEE-754 parity between evalSlotDamage and buildCompiledSlotKernel under additive critDmgSub + bossSelfWindswept
+  const keys = ["atk_pct", "atk_flat", "hp_pct", "hp_flat", "def_pct", "def_flat", "cr", "cd", "ap", "pen_flat"];
+  for (const run of [pvr2, man2, srr3, ela2]) {
+    for (let i = 0; i < run.sim.slotResults.length; i++) {
+      const sr = run.sim.slotResults[i];
+      const { kernel } = simMod.buildCompiledSlotKernel(
+        sr.ch, sr.m, sr.w, sr.refLevel, sr.fourPc, sr.twoPc, sr.d4, sr.d5, sr.d6,
+        sr.aaActive, sr.tb, run.env, run.sim.ctx, sr.cfg, i, sr.selfMemberCtx
+      );
+      const vec = new Int32Array(keys.length);
+      keys.forEach((k, idx) => { vec[idx] = Math.round(sr.sub?.[k] || 0); });
+      const kDmg = optMod.evalCompiledKernelVec(kernel, vec);
+      const exact = simMod.evalSlotDamage(
+        sr.ch, sr.m, sr.w, sr.refLevel, sr.fourPc, sr.twoPc, sr.d4, sr.d5, sr.d6,
+        sr.sub, sr.aaActive, sr.tb, run.env, run.sim.ctx, sr.cfg, i, sr.selfMemberCtx
+      ).rawDmg;
+      const relErr = Math.abs(kDmg - exact) / Math.max(1e-6, exact);
+      assert.ok(relErr < 1e-12, `Compiled kernel drift for ${sr.ch.n} (${relErr})`);
+    }
+  }
+});
+
 
 
 

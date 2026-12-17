@@ -178,10 +178,21 @@ export interface BossRoomMods {
   abloomBonusIfAnom?: number;
   /** Bonus anomaly buildup rate granted by room effect (e.g. Truvia +10%) */
   buildupBonus?: number;
-  /** Effective CRIT DMG taken multiplier for regular CRIT teams (Attack/Rupture) under Corruptive Barrier / 赴火 */
+  /** Effective CRIT DMG taken multiplier for regular CRIT teams (Attack/Rupture) under legacy/custom rules */
   critDmgResMult?: number;
-  /** Apply critDmgResMult only when squad has 0 Anomaly agents (e.g. Phaethon 赴火 dispelled by Anomaly) */
+  /** Apply critDmgResMult only when squad has 0 Anomaly agents (legacy/custom) */
   critDmgResOnlyWithoutAnom?: boolean;
+  /** Authentic additive CRIT DMG subtraction (e.g. 1.00 = -100% Corruptive Barrier, 1.25 = -125% 5-stack Into Flames).
+   *  Armorer (锋御) uses Laceration DMG (锐暴), NOT CRIT DMG, and is immune. */
+  critDmgSub?: number;
+  /** Authentic additive CRIT DMG subtraction indexed by squad Anomaly count [0, 1, 2+] (e.g. Phaethon 赴火).
+   *  For 1-Anomaly squads, dynamically interpolated using squad totalAnomProcsPerCycle. */
+  critDmgSubByAnom?: [number, number, number];
+  /** Fraction of active combat spent under additive CRIT DMG subtraction (0..1) */
+  critDmgSubUptime?: number;
+  /** True for Phaethon Gale Scorcher: boss self-inflicts weak boss-level Windswept during Gale Scorcher,
+   *  diluting non-Velina Abloom underlays and partially intercepting non-Wind Disorder into weak Vortex. */
+  bossSelfWindswept?: boolean;
   /** Room Sharp DMG bonus for Armorer (e.g. Newborn Chain 裂核 +30%, Adversity Kusarikku 识破 +45%) */
   roomSharpDmg?: number;
   /** Room Laceration DMG bonus for Armorer (e.g. Adversity Kusarikku 识破 +15%) */

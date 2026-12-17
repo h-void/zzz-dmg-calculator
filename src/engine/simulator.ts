@@ -1587,7 +1587,12 @@ export function resolveEffectiveStageBuff(rawStage: any, ch: any, ctx: any, room
     sharp_dmg: Number(s.sharp_dmg) || 0,
     stun_mult: Number(s.stun_mult) || 0,
     anomTakenMult: 1.0,
-    critDmgResMult: 1.0
+    critDmgResMult: 1.0,
+    critDmgSub: 0,
+    critDmgSubUptime: 0,
+    abloomRoomMult: 1.0,
+    disorderRoomMult: 1.0,
+    directRoomMult: 1.0
   };
 
   if (Array.isArray(s.rules)) {
@@ -1649,6 +1654,53 @@ export function resolveEffectiveStageBuff(rawStage: any, ch: any, ctx: any, room
     if (typeof roomMods.critDmgResMult === "number" && Number.isFinite(roomMods.critDmgResMult)) {
       const applies = !roomMods.critDmgResOnlyWithoutAnom || (ctx?.anomCount || 0) === 0;
       if (applies) out.critDmgResMult *= Math.max(0.2, Math.min(1.0, roomMods.critDmgResMult));
+    }
+    // Authentic additive CRIT DMG subtraction (Corruptive Barrier -100% / Phaethon 5-stack Into Flames -125%):
+    // Armorer (锋御) uses Laceration DMG (锐暴), NOT CRIT DMG, and is completely immune.
+    if (ch.wt !== "Armorer") {
+      let resolvedSub = 0;
+      let resolvedUp = Math.max(0, Math.min(1.0, Number(roomMods.critDmgSubUptime ?? 1.0)));
+      if (Array.isArray(roomMods.critDmgSubByAnom) && roomMods.critDmgSubByAnom.length >= 3) {
+        const ac = Math.min(2, Math.max(0, ctx?.anomCount || 0));
+        resolvedSub = Math.max(0, Number(roomMods.critDmgSubByAnom[ac]) || 0);
+        // Removing Into Flames stacks reduces both average stacks AND time spent under Into Flames.
+        if (ac === 0) {
+          resolvedUp = Math.min(1.0, resolvedUp * 1.15);
+        } else if (ac === 1) {
+          const procs = Number(ctx?.anomCtx?.totalAnomProcsPerCycle) || 0;
+          if (procs > 0) {
+            const sub0 = Math.max(resolvedSub, Number(roomMods.critDmgSubByAnom[0]) || resolvedSub);
+            const sub2 = Math.min(resolvedSub, Number(roomMods.critDmgSubByAnom[2]) || 0);
+            const slowCap = Math.min(sub0, resolvedSub + (sub0 - resolvedSub) * 0.72);
+            const fastFloor = Math.max(sub2, resolvedSub - (resolvedSub - sub2) * 0.35);
+            const tFast = Math.max(0, Math.min(1, (procs - 4.0) / 5.5));
+            resolvedSub = slowCap * (1.0 - tFast) + fastFloor * tFast;
+            resolvedUp = Math.min(1.0, resolvedUp * (1.12 * (1.0 - tFast) + 0.88 * tFast));
+          }
+        } else {
+          resolvedUp = resolvedUp * 0.60;
+        }
+      } else if (typeof roomMods.critDmgSub === "number" && Number.isFinite(roomMods.critDmgSub)) {
+        resolvedSub = Math.max(0, roomMods.critDmgSub);
+      }
+      if (resolvedSub > 0) {
+        out.critDmgSub = resolvedSub;
+        out.critDmgSubUptime = resolvedUp;
+      }
+    }
+    // Phaethon Gale Scorcher self-inflicted boss-level Windswept:
+    // dilutes non-Velina Abloom underlays, intercepts non-Wind Disorder into weak boss-Windswept Vortex,
+    // and disrupts Miyabi's Disorder-triggered Fallen Frost stack refund when lacking Polarity Disorder.
+    if (roomMods.bossSelfWindswept) {
+      const hasVelina = Boolean(ctx?.anomCtx?.windContext?.velinaInSquad);
+      out.abloomRoomMult *= hasVelina ? 0.94 : 0.86;
+      if (!hasVelina) {
+        out.disorderRoomMult *= 0.76;
+        if (ch.id === "1091") {
+          const soloNoPol = (ctx?.anomCount || 0) <= 1 && !ctx?.hasNangongPol;
+          out.directRoomMult *= soloNoPol ? 0.80 : 0.94;
+        }
+      }
     }
   }
 
@@ -1867,7 +1919,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     windCtx?.active && ch.eb !== "Lumiflux"
       ? (windCtx.directDmgBonusByElem?.[ch.eb] ?? 0)
       : 0;
-  const directDmgMult = windDirectBonus > 0 ? 1.0 + windDirectBonus : 1.0;
+  const directDmgMult = (windDirectBonus > 0 ? 1.0 + windDirectBonus : 1.0) * (stage.directRoomMult ?? 1.0);
 
   // Stun DMG Multiplier (fix veil_vuln so inStunVal never drops below boss stunMultBase #8 M5)
   const safeStunMultBase = safeFiniteNum(env.stunMultBase, 1.0, 3.0, 1.5);
@@ -1885,6 +1937,10 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   const subParts: Record<string, number> = {};
   const anomSplit = getEffectiveAnomSplit(ch, slotCfg);
   const cdResM = stage.critDmgResMult ?? 1.0;
+  const cdSub = stage.critDmgSub ?? 0;
+  const cdSubUp = stage.critDmgSubUptime ?? 0;
+  const abloomRoomM = stage.abloomRoomMult ?? 1.0;
+  const disorderRoomM = stage.disorderRoomMult ?? 1.0;
   const anomTakenM = stage.anomTakenMult ?? 1.0;
 
   // Skill-category specific bonuses (strictly isolated from universalDmgBonus; Aftershock includes Shadow Harmony 2pc +15%!)
@@ -1916,7 +1972,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
 
   if (wt === "Rupture") {
     const sheer = calcSheerForce(combat_hp, combat_atk, (prof.self_sheer_flat || 0) * coreBuffScale + eff.c_sheer + tb.sheer);
-    const critM = calcCritMult(c_cr, c_cd, false, cdResM);
+    const critM = calcCritMult(c_cr, c_cd, false, cdResM, cdSub, cdSubUp);
     const resM = evalResMult(0);
     // All 4 S-rank Rupture sigs, Yunkui 4pc, Lucia M2, and Stage Sheer DMG% multiply in sheerIndepM (#5 C2)
     activeSheerZone =
@@ -1940,7 +1996,8 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     };
   } else if (wt === "Armorer") {
     const rawLacDmg = ch.scd + (prof.self_lac_dmg || 0) * coreBuffScale + aa_lac + tb.lac_dmg + (stage.lac_dmg || 0);
-    const armorerCdResM = env.bossRoomMods?.roomSharpDmg ? 1.0 : cdResM;
+    // Armorer uses Laceration DMG (锐暴), NOT CRIT DMG — immune to Corruptive Barrier (-100% CD) & Phaethon Into Flames (-125% CD).
+    const armorerCdResM = 1.0;
     const critM = calcCritMult(c_cr, rawLacDmg, true, armorerCdResM);
     const cr2 = Math.max(0, Math.min(1.0, c_cr - 1.0));
     const defM = evalDirectDefMult();
@@ -2010,7 +2067,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     }
   } else if (anomSplit) {
     const sp = anomSplit;
-    const critM = calcCritMult(c_cr, c_cd, false, cdResM);
+    const critM = calcCritMult(c_cr, c_cd, false, cdResM, cdSub, cdSubUp);
     const defM = evalDirectDefMult();
     const anomDefM = evalDefMult(0, false);
     const resM = evalResMult(0);
@@ -2248,7 +2305,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       const disZoneMult = Math.max(0, (1.0 + disorderDmgZone) * dmgTakenMult);
       const commonDisOuter =
         disZoneMult * disStunMult * disorderCrit * refringeM * amFactor * 0.45 * disAvailM *
-        (mods.yanagi_pol_mult || 1) * yanagiApPolScale * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop * anomTakenM;
+        (mods.yanagi_pol_mult || 1) * yanagiApPolScale * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop * anomTakenM * disorderRoomM;
       const selfDisUnit =
         combat_atk * (c_ap / 100) * anomLvMult * (1.0 + universalDmgBonus) * anomDefM * resM * dilutionMult * disDurM;
       if (disU?.active && disU.mateWeightedPower > 0) {
@@ -2284,7 +2341,10 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     const abMult = 1.0 + activeAbloomZone;
     // Aria (1501) Abloom scales with initial AM / 150 AND receives +50% ratio bonus vs Stunned targets! (#5 C5)
     const ariaStunM = cid === "1501" ? calcAriaAbloomStunMult(sShare) : 1.0;
-    const abFac = Math.pow(1 + Math.max(0, buildupRate), 0.20);
+    // Abloom requires active Anomaly underlays; higher boss buildup threshold (anomResScale > 1.0 in S3 DA)
+    // lowers Anomaly proc cadence and active Abloom detonation windows (1.0x invariant at anomResScale = 1.0).
+    const abThreshM = Math.pow(1.0 / anomResScale, 0.65);
+    const abFac = Math.pow(1 + Math.max(0, buildupRate), 0.20) * abThreshM;
     const abModMult = cid === "1641" ? (mods.phx_ab_mult || 1) : 1.0;
     const abAvailM = (cid === "1561" && !ctx.velinaVortexOk) ? 0.65 : 1.0;
     const abU = charAnomInfo?.abloomUnderlay;
@@ -2336,14 +2396,15 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
         0.45 *
         abModMult *
         abAvailM *
-        anomTakenM;
+        anomTakenM *
+        abloomRoomM;
     } else {
       const abScale = cid === "1501" ? (init_am / 150.0) * ariaStunM : 1.0;
       const abCrit = Math.max(ariaAbloomCritM, phxCritM, janeAssaultCritM);
       const rawAbCouplingM = charAnomInfo?.abloomScaleMult ?? 1.0;
       abVal =
         combat_atk * (c_ap / 100) * anomLvMult * anomDmgM * abDefM * resM * stunMult * abCrit *
-        refringeM * abMult * abScale * abFac * 0.45 * abModMult * abAvailM * rawAbCouplingM * anomTakenM;
+        refringeM * abMult * abScale * abFac * 0.45 * abModMult * abAvailM * rawAbCouplingM * anomTakenM * abloomRoomM;
     }
 
     const pDirect = (sp.direct || 0) * directVal * mods.skill_lv_mult * mods.proc_mult * aa_proc;
@@ -2466,10 +2527,10 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       _nonWindVortexSplit: nonWindVortexSplit
     };
   } else {
-    let critM = calcCritMult(c_cr, c_cd, false, cdResM);
+    let critM = calcCritMult(c_cr, c_cd, false, cdResM, cdSub, cdSubUp);
     if (cid === "1481" && aaActive) {
       const exSh = sh.ex || 0;
-      critM = (1 - exSh) * critM + exSh * calcCritMult(c_cr, c_cd + 0.50, false, cdResM);
+      critM = (1 - exSh) * critM + exSh * calcCritMult(c_cr, c_cd + 0.50, false, cdResM, cdSub, cdSubUp);
     }
     const defM = evalDirectDefMult();
     const resM = evalResMult(((sh.chain || 0) + (sh.ult || 0)) * eff.res_ign_cu);
@@ -2481,7 +2542,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
     if (eff.cannon_proc_bonus > 0) rawDmg *= (1 + eff.cannon_proc_bonus);
     // Big Cylinder (13112): guaranteed-CRIT 600%~960% DEF additional DMG proc (scales properly with CD/DMG%/DEF/RES/Stun!) (#8 H5)
     if (w.id === "13112" && eff.big_cylinder_mult > 0) {
-      rawDmg += combat_def * 0.22 * eff.big_cylinder_mult * (1.0 + Math.max(0, c_cd) * cdResM) * dmgM * defM * resM * stunMult * mods.proc_mult * aa_proc;
+      rawDmg += combat_def * 0.22 * eff.big_cylinder_mult * calcCritMult(1.0, c_cd, false, cdResM, cdSub, cdSubUp) * dmgM * defM * resM * stunMult * mods.proc_mult * aa_proc;
     }
     subParts.direct = rawDmg;
 
@@ -2540,7 +2601,7 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
       const phxCritM = tb.phoenix_crit ? (1.0 + tb.phoenix_crit.cr * tb.phoenix_crit.cd) : 1.0;
       const hasAnomMate = ctx.anomCount >= 1 || ctx.freedomBluesElems.size >= 1;
       const disRate = !ctx.canDisorder ? 0 : (hasAnomMate ? 0.28 : 0.04);
-      const corrDmg = combat_atk * (c_ap / 100) * anomLvMult * defM * resM * stunMult * phxCritM * amFactor * (0.14 * nicAnomDmgM + disRate * nicDisDmgM) * anomTakenM;
+      const corrDmg = combat_atk * (c_ap / 100) * anomLvMult * defM * resM * stunMult * phxCritM * amFactor * (0.14 * nicAnomDmgM + disRate * nicDisDmgM * disorderRoomM) * anomTakenM;
       rawDmg += corrDmg;
       subParts.corruption = corrDmg;
     }
@@ -2571,6 +2632,10 @@ export function evalSlotDamage(ch, m, w, refLevel, fourPc, twoPc, d4, d5, d6, su
   breakdown.miasma = miasma;
   breakdown.anomTakenMult = anomTakenM;
   breakdown.critDmgResMult = cdResM;
+  breakdown.critDmgSub = cdSub;
+  breakdown.critDmgSubUptime = cdSubUp;
+  breakdown.abloomRoomMult = abloomRoomM;
+  breakdown.disorderRoomMult = disorderRoomM;
   breakdown.inStunVal = inStunVal;
   breakdown.outStunVal = outStunVal;
   breakdown.s_pen_flat = s_pen_flat;
@@ -3571,8 +3636,9 @@ export function buildCompiledSlotKernel(
       disConstMult = 0;
     } else {
       const disU = charAnomInfo?.disorderUnderlay;
+      const disorderRoomM = bd.disorderRoomMult ?? 1.0;
       const baseDisOuterNoZone =
-        0.45 * disAvailM * (mods.yanagi_pol_mult || 1) * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop * anomTakenM * refringeM;
+        0.45 * disAvailM * (mods.yanagi_pol_mult || 1) * (ctx.hasNangongPol ? 1.14 : 1.0) * kafkaErLoop * anomTakenM * refringeM * disorderRoomM;
       if (disU?.active && disU.mateWeightedPower > 0 && spDisorder > 0) {
         const selfShareDis = Math.max(0, Math.min(1.0, disU.selfShare));
         const mateShareDis = 1.0 - selfShareDis;
@@ -3616,7 +3682,10 @@ export function buildCompiledSlotKernel(
     if (cid !== "1581") {
       const abMult = 1.0 + (dz.abloomDmgZone || 0);
       const ariaStunM = cid === "1501" ? calcAriaAbloomStunMult(bd.sShare) : 1.0;
-      const abFac = Math.pow(1 + Math.max(0, miyabiBaseBuildup), 0.20);
+      const anomResScaleK = Math.max(0.5, Number(env.anomThresholdScale) || 1.0);
+      const abThreshM = Math.pow(1.0 / anomResScaleK, 0.65);
+      const abloomRoomM = bd.abloomRoomMult ?? 1.0;
+      const abFac = Math.pow(1 + Math.max(0, miyabiBaseBuildup), 0.20) * abThreshM;
       const abModMult = cid === "1641" ? (mods.phx_ab_mult || 1) : 1.0;
       const abAvailM = (cid === "1561" && !ctx.velinaVortexOk) ? 0.65 : 1.0;
       const abU = charAnomInfo?.abloomUnderlay;
@@ -3629,7 +3698,7 @@ export function buildCompiledSlotKernel(
         abScalesWithAp = cid === "1331";
         abApDivisor = 620.0;
         const ariaScale = cid === "1501" ? (st.init_am / 150.0) * ariaStunM : 1.0;
-        const commonAb = ariaScale * refringeM * abMult * abFac * 0.45 * abModMult * abAvailM * anomTakenM;
+        const commonAb = ariaScale * refringeM * abMult * abFac * 0.45 * abModMult * abAvailM * anomTakenM * abloomRoomM;
         abOwnConstMult = (abU.selfBarFactor / 0.889) * commonAb;
         const mateAbDefIgn = (tb.def_ign_abloom || 0) + (abU.mateJaneDefIgn || 0);
         const safeDef = safeFiniteNum(env.enemyDef, 0, 4000, 953);
@@ -3671,7 +3740,7 @@ export function buildCompiledSlotKernel(
         abUsesUnderlay = false;
         const ariaScale = cid === "1501" ? (st.init_am / 150.0) * ariaStunM : 1.0;
         const rawAbCouplingM = charAnomInfo?.abloomScaleMult ?? 1.0;
-        abOwnConstMult = refringeM * abMult * ariaScale * (miyabiCrToBuildup ? 1.0 : abFac) * 0.45 * abModMult * abAvailM * rawAbCouplingM * anomTakenM;
+        abOwnConstMult = refringeM * abMult * ariaScale * (miyabiCrToBuildup ? abThreshM : abFac) * 0.45 * abModMult * abAvailM * rawAbCouplingM * anomTakenM * abloomRoomM;
       }
     }
   } else {
@@ -3709,7 +3778,8 @@ export function buildCompiledSlotKernel(
       const phxCritM = tb.phoenix_crit ? (1.0 + tb.phoenix_crit.cr * tb.phoenix_crit.cd) : 1.0;
       const hasAnomMate = ctx.anomCount >= 1 || ctx.freedomBluesElems.size >= 1;
       const disRate = !ctx.canDisorder ? 0 : (hasAnomMate ? 0.28 : 0.04);
-      nicoleCorrFactor = calcAnomLevelMult(safeAgentLv) * bd.resM * bd.stunMult * phxCritM * amFactor * (0.14 * nicAnomDmgM + disRate * nicDisDmgM) * (bd.anomTakenMult ?? 1.0);
+      const nicDisRoomM = bd.disorderRoomMult ?? 1.0;
+      nicoleCorrFactor = calcAnomLevelMult(safeAgentLv) * bd.resM * bd.stunMult * phxCritM * amFactor * (0.14 * nicAnomDmgM + disRate * nicDisDmgM * nicDisRoomM) * (bd.anomTakenMult ?? 1.0);
     }
   }
 
@@ -3748,7 +3818,9 @@ export function buildCompiledSlotKernel(
     cCdOffset,
     cApOffset,
     cdResM: bd.critDmgResMult ?? 1.0,
-    armorerCdResM: env.bossRoomMods?.roomSharpDmg ? 1.0 : (bd.critDmgResMult ?? 1.0),
+    cdSub: bd.critDmgSub ?? 0,
+    cdSubUptime: bd.critDmgSubUptime ?? 0,
+    armorerCdResM: 1.0,
     lacDmg: wt === "Armorer" ? (bd.c_cd || 0) : 0,
     thornFourPc,
     kotsSelfActive,
@@ -4190,7 +4262,7 @@ function buildPureKernelOptKey(
     `${q4(k.coreBuffScale)}|${q4(rotWeight)}|${q1(k.baseInitAtk)}|${q1(k.atkPerRollPct)}|${q1(k.baseInitHp)}|${q1(k.hpPerRollPct)}|${q1(k.baseInitDef)}|${q1(k.defPerRollPct)}|` +
     `${q4(k.baseSheetCd)}|${q4(k.baseInitCr)}|${q4(k.baseInitCd)}|${q1(k.baseInitAp)}|${q1(k.basePenFlat)}|` +
     `${q4(k.cAtkMult)}|${q1(k.cAtkFlat0)}|${q4(k.cHpMult)}|${q4(k.cDefMult)}|${q1(k.cDefFlat0)}|${q4(k.cCrOffset)}|${q4(k.cCdOffset)}|${q1(k.cApOffset)}|` +
-    `${q4(k.cdResM)}|${q4(k.armorerCdResM)}|${q4(k.lacDmg)}|${q4(k.universalDmgBonus)}|${q4(k.skillCatDmgBonus)}|${q4(k.directDmgMult)}|` +
+    `${q4(k.cdResM)}|${q4(k.cdSub || 0)}|${q4(k.cdSubUptime || 0)}|${q4(k.armorerCdResM)}|${q4(k.lacDmg)}|${q4(k.universalDmgBonus)}|${q4(k.skillCatDmgBonus)}|${q4(k.directDmgMult)}|` +
     `${q4(k.sheerDmgZone)}|${q4(k.sharpDmgZone)}|${q4(k.anomDmgZone)}|${q4(k.disorderDmgZone)}|${q4(k.abloomDmgZone)}|` +
     `${q1(k.enemyDef)}|${k.agentLv}|${q4(k.baseShred)}|${q4(k.totalPen)}|${q4(k.defIgnExtra)}|${q4(k.asDefIgn)}|${q4(k.abDefIgn)}|` +
     `${q4(k.miasma.defBonus)}|${q4(k.miasma.dmgRed)}|${q4(k.miasma.uptime)}|${q4(k.resM)}|${q4(k.stunMult)}|${q4(k.inStunVal)}|${q4(k.outStunVal)}|` +
@@ -5019,6 +5091,8 @@ function buildTeammateGradients(activeMembers: any[], slotResults: any[], env: a
     const critM = Math.max(0.5, bd.critM || 1.0);
     const effCr = Math.min(1.0, Math.max(0, bd.c_cr || 0));
     const cdResM = bd.critDmgResMult ?? 1.0;
+    const cdSub = bd.critDmgSub ?? 0;
+    const cdSubUp = bd.critDmgSubUptime ?? 0;
     const sp = m.ch.prof?.anom_split;
     const directFrac = sp ? (sp.direct || 0) : 1.0;
     const anomFrac = sp ? ((sp.anom || 0) + (sp.abloom || 0)) : 0;
@@ -5049,10 +5123,16 @@ function buildTeammateGradients(activeMembers: any[], slotResults: any[], env: a
 
     const isRemielle = m.ch.id === "1581";
     const dDmg = (wDmg * (isRemielle ? directFrac : 1.0)) / baseDmgSum;
+    const baseCdEff = Math.max(0, bd.c_cd || 1.0) * cdResM;
+    const avgEffCd =
+      cdSub > 0 && cdSubUp > 0
+        ? (1.0 - cdSubUp) * baseCdEff + cdSubUp * Math.max(0, baseCdEff - cdSub)
+        : baseCdEff;
+    const dCdPhaseSlope = cdSub > 0 && cdSubUp > 0 ? (1.0 - cdSubUp) + (baseCdEff > cdSub ? cdSubUp : 0) : 1.0;
     const dCr = wt === "Armorer"
       ? wDmg * ((bd.c_cd || 0.7) * 1.35 / critM)
-      : wDmg * directFrac * ((bd.c_cr || 0) < 1.0 ? ((bd.c_cd || 1.0) * cdResM / critM) : 0);
-    const dCd = wt === "Armorer" ? 0 : wDmg * directFrac * (effCr * cdResM / critM);
+      : wDmg * directFrac * ((bd.c_cr || 0) < 1.0 ? (avgEffCd / critM) : 0);
+    const dCd = wt === "Armorer" ? 0 : wDmg * directFrac * (effCr * cdResM * dCdPhaseSlope / critM);
     const dLacDmg = wt === "Armorer" ? wDmg * (Math.min(2.0, bd.c_cr || 1.0) * (1 + (bd.c_cd || 0.7) * 0.5) / critM) : 0;
 
     // DEF / PEN derivatives (0 for Rupture! Remielle's Luminize uses underlay PEN/DEF, so own PEN only affects directFrac)
@@ -5532,7 +5612,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     const lumSig = m.ch.id === "1581" && anomCtxArg?.luminizeContext?.active
       ? `${Math.round(anomCtxArg.luminizeContext.storedUnderlayBaseNoDefRes || 0)}:${Math.round((anomCtxArg.luminizeContext.refringeCadenceFactor || 1) * 1e4)}`
       : "0";
-    const sqAnomSig = `${Math.round((anomCtxArg?.anyAnomalyUptime ?? 0) * 1e4)}:${Math.round((anomCtxArg?.geminiAvgStacks ?? 0) * 1e3)}`;
+    const sqAnomSig = `${Math.round((anomCtxArg?.anyAnomalyUptime ?? 0) * 1e4)}:${Math.round((anomCtxArg?.geminiAvgStacks ?? 0) * 1e3)}:${Math.round((anomCtxArg?.totalAnomProcsPerCycle ?? 0) * 1e3)}`;
     const caSig = charAnom
       ? `${charAnom.reactionKind || ""}:${Math.round((charAnom.dilutionMult || 1) * 1e4)}:${Math.round((charAnom.disorderScaleMult || 1) * 1e4)}:${Math.round(charAnom.disorderUnderlay?.mateWeightedMvScaledPower || 0)}:${Math.round(charAnom.abloomUnderlay?.mateWeightedPower || 0)}:${Math.round(charAnom.vortexUnderlay?.underlayBaseNoDefRes || 0)}:${Math.round(windDirectB * 1e4)}:${lumSig}:${sqAnomSig}`
       : `${Math.round(windDirectB * 1e4)}:${lumSig}:${sqAnomSig}`;

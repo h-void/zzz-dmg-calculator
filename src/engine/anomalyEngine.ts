@@ -1478,7 +1478,8 @@ export function computeTeamAnomalyContext(
     const luminizeApMult = (1.0 + 0.002 * remAp * remCoreScale) / (1.0 + 0.002 * 350);
     const avgMv = vfWeightSum > 0 ? vfMvSum / vfWeightSum : 0;
     const avgMvRatio = avgMv > 0 ? avgMv / REF_LUMINIZE_UNDERLAY_MV : 1.0;
-    const refringeCadenceFactor = calcLumifluxCadenceFactor(vfWeightSum);
+    const lumThreshM = Math.pow(1.0 / Math.max(0.5, anomResScale), 0.35);
+    const refringeCadenceFactor = calcLumifluxCadenceFactor(vfWeightSum / Math.max(0.5, anomResScale)) * lumThreshM;
 
     luminizeContext = {
       active: vfWeightSum > 0,

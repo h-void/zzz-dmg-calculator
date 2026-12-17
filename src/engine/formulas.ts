@@ -202,18 +202,35 @@ export function calcDazeResMult(enemyElemRes: number): number {
 /**
  * Exact CRIT / Armorer Double-Laceration Multiplier.
  * - Standard: `1 + clamp(cr, 0, 1) * max(0, cd) * cdResMult`
+ *   When phase-coupled additive CRIT DMG subtraction is active (`cdSub > 0`, `cdSubUptime > 0`,
+ *   e.g. Corruptive Barrier -100% CD or Phaethon 5-stack Into Flames -125% CD):
+ *   `(1 - u) * (1 + effCr * baseCd) + u * (1 + effCr * max(0, baseCd - cdSub))`
  * - Armorer:  `(1 - cr1) + cr1*(1 - cr2)*(1 + L) + cr1*cr2*(1 + L)^2`, where `L = max(0, cd) * cdResMult`
+ *   (Armorer Laceration DMG is NOT CRIT DMG and is immune to additive `cdSub`.)
  */
-export function calcCritMult(cr: number, cd: number, isArmorer = false, cdResMult = 1.0): number {
+export function calcCritMult(
+  cr: number,
+  cd: number,
+  isArmorer = false,
+  cdResMult = 1.0,
+  cdSub = 0,
+  cdSubUptime = 0
+): number {
   const cRes = Math.max(0.0, Number(cdResMult) || 0);
-  const effCd = Math.max(0, Number(cd) || 0) * cRes;
+  const baseCd = Math.max(0, Number(cd) || 0) * cRes;
   if (isArmorer) {
     const cr1 = Math.min(1.0, Math.max(0, Number(cr) || 0));
     const cr2 = Math.max(0, Math.min(1.0, (Number(cr) || 0) - 1.0));
-    return (1.0 - cr1) + cr1 * (1.0 - cr2) * (1.0 + effCd) + cr1 * cr2 * Math.pow(1.0 + effCd, 2);
+    return (1.0 - cr1) + cr1 * (1.0 - cr2) * (1.0 + baseCd) + cr1 * cr2 * Math.pow(1.0 + baseCd, 2);
   }
   const effCr = Math.min(1.0, Math.max(0, Number(cr) || 0));
-  return 1.0 + effCr * effCd;
+  const sub = Math.max(0, Number(cdSub) || 0);
+  const u = Math.max(0, Math.min(1.0, Number(cdSubUptime) || 0));
+  if (sub > 0 && u > 0) {
+    const reducedCd = Math.max(0, baseCd - sub);
+    return (1.0 - u) * (1.0 + effCr * baseCd) + u * (1.0 + effCr * reducedCd);
+  }
+  return 1.0 + effCr * baseCd;
 }
 
 /**

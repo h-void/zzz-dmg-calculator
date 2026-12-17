@@ -131,6 +131,8 @@ export interface CompiledSlotKernel {
   cCdOffset: number; // self_cd + aa_cd + f4.c_cd + eff.c_cd + tb.cd (excl dynamic self-CD) + stage.cd
   cApOffset: number; // self_ap + f4.c_ap + eff.c_ap + tb.ap + stage.ap + AM->AP conv
   cdResM: number; // CRIT DMG resistance multiplier (for standard/Rupture)
+  cdSub?: number; // Authentic additive CRIT DMG subtraction (Corruptive Barrier / Into Flames)
+  cdSubUptime?: number; // Fraction of active combat under cdSub (0..1)
   armorerCdResM: number; // CRIT DMG resistance multiplier for Armorer Laceration
   lacDmg: number; // Total Armorer Laceration DMG (excl armorerCdResM)
 
@@ -468,6 +470,8 @@ export function evalCompiledKernelVec(
   }
 
   // 3. Channel damage formula (inlined hot arithmetic matching formulas.ts bit-for-bit!)
+  const cdSub = k.cdSub || 0;
+  const cdSubUp = k.cdSubUptime || 0;
   let rawDmg = 0;
 
   if (k.formulaKind === "rupture") {
@@ -476,8 +480,11 @@ export function evalCompiledKernelVec(
       Math.floor(0.3 * (combatAtk > 0 ? combatAtk : 0)) +
       k.sheerFlat;
     const effCr = cCr >= 1.0 ? 1.0 : cCr <= 0 ? 0 : cCr;
-    const effCd = cCd > 0 ? cCd * k.cdResM : 0;
-    const critM = 1.0 + effCr * effCd;
+    const baseCd = cCd > 0 ? cCd * k.cdResM : 0;
+    const critM =
+      cdSub > 0 && cdSubUp > 0
+        ? (1.0 - cdSubUp) * (1.0 + effCr * baseCd) + cdSubUp * (1.0 + effCr * (baseCd > cdSub ? baseCd - cdSub : 0))
+        : 1.0 + effCr * baseCd;
     const dmgM =
       (1.0 + k.universalDmgBonus + extraDmg + k.skillCatDmgBonus) *
       (1.0 + k.sheerDmgZone) *
@@ -500,8 +507,11 @@ export function evalCompiledKernelVec(
     rawDmg = unit * (k.armorerDirectFactor + k.armorerMaimFactor) * k.armorerJinmieMult;
   } else if (k.formulaKind === "anomaly") {
     const effCr = cCr >= 1.0 ? 1.0 : cCr <= 0 ? 0 : cCr;
-    const effCd = cCd > 0 ? cCd * k.cdResM : 0;
-    const critM = 1.0 + effCr * effCd;
+    const baseCd = cCd > 0 ? cCd * k.cdResM : 0;
+    const critM =
+      cdSub > 0 && cdSubUp > 0
+        ? (1.0 - cdSubUp) * (1.0 + effCr * baseCd) + cdSubUp * (1.0 + effCr * (baseCd > cdSub ? baseCd - cdSub : 0))
+        : 1.0 + effCr * baseCd;
     const defM = evalKernelDefM(k, penFlat);
     const univDmg = k.universalDmgBonus + extraDmg;
 
@@ -613,7 +623,7 @@ export function evalCompiledKernelVec(
         }
       } else {
         const abDefM = k.abDefIgn > 1e-9 ? evalKernelDefM(k, penFlat, k.abDefIgn) : defM;
-        const abFac = k.miyabiCrToBuildup ? Math.pow(1 + (effBuildupBonus > 0 ? effBuildupBonus : 0), 0.25) : 1.0;
+        const abFac = k.miyabiCrToBuildup ? Math.pow(1 + (effBuildupBonus > 0 ? effBuildupBonus : 0), 0.20) : 1.0;
         abVal =
           combatAtk *
           (cAp * 0.01) *
@@ -639,11 +649,17 @@ export function evalCompiledKernelVec(
   } else {
     // Standard Direct (Attack / Stun / Support / Defense)
     const effCr = cCr >= 1.0 ? 1.0 : cCr <= 0 ? 0 : cCr;
-    const effCd = cCd > 0 ? cCd * k.cdResM : 0;
-    let critM = 1.0 + effCr * effCd;
+    const baseCd = cCd > 0 ? cCd * k.cdResM : 0;
+    let critM =
+      cdSub > 0 && cdSubUp > 0
+        ? (1.0 - cdSubUp) * (1.0 + effCr * baseCd) + cdSubUp * (1.0 + effCr * (baseCd > cdSub ? baseCd - cdSub : 0))
+        : 1.0 + effCr * baseCd;
     if (k.dialynExShare > 0) {
-      const exEffCd = (cCd + 0.50) > 0 ? (cCd + 0.50) * k.cdResM : 0;
-      const exCritM = 1.0 + effCr * exEffCd;
+      const exBaseCd = (cCd + 0.50) > 0 ? (cCd + 0.50) * k.cdResM : 0;
+      const exCritM =
+        cdSub > 0 && cdSubUp > 0
+          ? (1.0 - cdSubUp) * (1.0 + effCr * exBaseCd) + cdSubUp * (1.0 + effCr * (exBaseCd > cdSub ? exBaseCd - cdSub : 0))
+          : 1.0 + effCr * exBaseCd;
       critM = (1.0 - k.dialynExShare) * critM + k.dialynExShare * exCritM;
     }
     const defM = evalKernelDefM(k, penFlat);
@@ -666,7 +682,10 @@ export function evalCompiledKernelVec(
       k.directExtraMult;
 
     if (k.bigCylinderDefScale > 0) {
-      const guarCrit = 1.0 + effCd;
+      const guarCrit =
+        cdSub > 0 && cdSubUp > 0
+          ? (1.0 - cdSubUp) * (1.0 + baseCd) + cdSubUp * (1.0 + (baseCd > cdSub ? baseCd - cdSub : 0))
+          : 1.0 + baseCd;
       rawDmg += combatDef * k.bigCylinderDefScale * guarCrit * dmgM * defM * k.resM * k.stunMult;
     }
 
@@ -931,6 +950,8 @@ export function computeTeammateSensitivitiesFromSim(
     const critM = Math.max(0.5, bd.critM || 1.0);
     const effCr = Math.min(1.0, Math.max(0, bd.c_cr || 0));
     const cdResM = bd.critDmgResMult ?? 1.0;
+    const cdSub = bd.critDmgSub ?? 0;
+    const cdSubUp = bd.critDmgSubUptime ?? 0;
     const sp = ch.prof?.anom_split;
     const directFrac = sp ? (sp.direct || 0) : 1.0;
     const anomFrac = sp ? ((sp.anom || 0) + (sp.abloom || 0)) : 0;
@@ -960,11 +981,17 @@ export function computeTeammateSensitivitiesFromSim(
 
     const isRemielle = ch.id === "1581";
     out.dDmg += (wDmg * (isRemielle ? directFrac : 1.0)) / baseDmgSum;
+    const baseCdEff = Math.max(0, bd.c_cd || 1.0) * cdResM;
+    const avgEffCd =
+      cdSub > 0 && cdSubUp > 0
+        ? (1.0 - cdSubUp) * baseCdEff + cdSubUp * Math.max(0, baseCdEff - cdSub)
+        : baseCdEff;
+    const dCdPhaseSlope = cdSub > 0 && cdSubUp > 0 ? (1.0 - cdSubUp) + (baseCdEff > cdSub ? cdSubUp : 0) : 1.0;
     out.dCr +=
       wt === "Armorer"
         ? wDmg * (((bd.c_cd || 0.7) * 1.35) / critM)
-        : wDmg * directFrac * ((bd.c_cr || 0) < 1.0 ? ((bd.c_cd || 1.0) * cdResM) / critM : 0);
-    out.dCd += wt === "Armorer" ? 0 : wDmg * directFrac * ((effCr * cdResM) / critM);
+        : wDmg * directFrac * ((bd.c_cr || 0) < 1.0 ? avgEffCd / critM : 0);
+    out.dCd += wt === "Armorer" ? 0 : wDmg * directFrac * ((effCr * cdResM * dCdPhaseSlope) / critM);
     out.dLacDmg += wt === "Armorer" ? wDmg * ((Math.min(2.0, bd.c_cr || 1.0) * (1 + (bd.c_cd || 0.7) * 0.5)) / critM) : 0;
 
     if (wt !== "Rupture") {

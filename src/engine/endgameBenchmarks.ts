@@ -40,6 +40,8 @@ export interface BossMechanicPhase {
   sec: number;
   /** Optional archetype-specific baseline seconds overriding `sec` */
   secByArchetype?: Partial<Record<BossArchetypeKey, number>>;
+  /** Optional Anomaly-count-indexed baseline seconds [0, 1, 2+] (e.g. Phaethon 5-stack Into Flames clear speed) */
+  secByAnomCount?: [number, number, number];
   /** True when Counter Assist (反制支援/角力) can clash & shorten this Control Skill phase */
   clashable?: boolean;
   /** Extra lost seconds when squad has only 1 Defensive Assist agent on a × Chain Parry phase */
@@ -77,6 +79,8 @@ export interface EndgameBossPreset {
   subtitle: string;
   weaknesses: ElementCode[];
   resistances: ElementCode[];
+  /** Elemental resistance applied to `resistances` (defaults to 0.40 for DA Notorious Bosses, 0.20 for Shiyu) */
+  resistanceVal?: number;
   stageId: string;
   /** Optional list of selectable cycle stage buffs (e.g. Deadly Assault's 3 selectable buffs) */
   allowedStageIds?: string[];
@@ -232,7 +236,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/12/02 – 2026/12/18",
     status: "ongoing",
     name: "试炼 1 路 · 新生之结·？？？",
-    subtitle: "危局试炼 · 3.40亿血 · 弱火/抗冰 · 125%基易伤/裂核/紫盾",
+    subtitle: "危局试炼 · 3.40亿血 · 弱火/抗冰(+40%) · 125%基易伤/裂核/侵蚀紫盾",
     weaknesses: ["Fire"],
     resistances: ["Ice"],
     stageId: "da_34_armorer",
@@ -242,7 +246,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunMultBase: 1.25,
     dazeThreshold: 4400,
     stunDurationBase: 12.0,
-    anomThresholdScale: 1.05,
+    anomThresholdScale: 1.25,
     miasmaFactor: 1.0,
     requiresParry: true,
     requiresChainParry: true,
@@ -255,23 +259,23 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       {
         name: "紫盾分裂体连斩+×连携招架",
         kind: "chain_parry",
-        sec: 12.0,
-        secByArchetype: { armorer: 10.6, anomaly: 13.0 },
+        sec: 9.5,
+        secByArchetype: { armorer: 8.0, anomaly: 10.5 },
         extraSecSingleParry: 4.0,
         extraSecNoParry: 10.0
       },
       {
         name: "升空双「始主祭剑」招架弹反",
         kind: "parry_sequence",
-        sec: 13.0,
-        secByArchetype: { armorer: 12.0 },
+        sec: 8.5,
+        secByArchetype: { armorer: 7.5 },
         extraSecNoParry: 10.0
       },
       {
         name: "强化部位招架与转场位移",
         kind: "parry_sequence",
-        sec: 7.2,
-        secByArchetype: { armorer: 6.0, anomaly: 8.0 },
+        sec: 6.0,
+        secByArchetype: { armorer: 5.0, anomaly: 7.0 },
         extraSecNoParry: 5.0
       }
     ],
@@ -280,11 +284,12 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       anomDmgTakenMult: 0.60,
       roomSharpDmg: 0.30,
       roomStunMult: 0.20,
-      critDmgResMult: 0.85,
-      uptimeByArchetype: { armorer: 0.78, anomaly: 0.75, rupture: 0.76, attack: 0.76 },
-      mechanicSummary: "基失衡易伤125% · 异常伤-40% · 裂核(锐化+30%/易伤+20%) · 控制技可角力(-7s) · 需×连携双招架"
+      critDmgSub: 1.00,
+      critDmgSubUptime: 0.28,
+      uptimeByArchetype: { armorer: 0.825, anomaly: 0.7944, rupture: 0.8056, attack: 0.8056 },
+      mechanicSummary: "基易伤125% · 异常伤-40% · 紫盾(-100%暴伤/锋御免疫) · 裂核(锐化+30%/易伤+20%) · 控制技可角力(-7s) · 需×双招架"
     },
-    mechanicsNote: "v3.4.1 当期试炼 1 路（3.40亿血，953防，弱火抗冰）：实装基础失衡易伤 125%（招架/破紫盾叠满2层「裂核」后达 145% 并赋予锋御锐化+30%），自带属性异常受伤-40%；全程含开场控制技（锋御/知更鸟/凯撒/赛斯角力可省 7s）、紫盾分裂体×连携招架、升空双「始主祭剑」招架弹反与强化部位招架，常规机制耗时约 32.6–45s（缺双招架/无招架会明显拖慢破盾并扣减操作分）。"
+    mechanicsNote: "v3.4.1 当期试炼 1 路（3.40亿血，953防，弱火/抗冰+40%，S3 1.25×异常积蓄）：实装基础失衡易伤 125%（招架/破紫盾叠满2层「裂核」后达 145% 并赋予锋御锐化+30%），自带属性异常受伤-40%与侵蚀紫盾（盾期-100%加算暴伤，锋御锐暴免疫）；全程含开场控制技（锋御/知更鸟/凯撒/赛斯角力可省 7s）、紫盾分裂体×连携招架与升空双「始主祭剑」弹反（完美反制/部位破坏附带高额百分比扣血，折算机制净耗约 24.5–37s）。"
   },
   {
     id: "da_v34_cur_2",
@@ -293,7 +298,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/12/02 – 2026/12/18",
     status: "ongoing",
     name: "试炼 2 路 · 焚昼余火·法厄同",
-    subtitle: "危局试炼 · 2.25亿血 · 弱冰·风/抗物理 · 赴火清层/异放+30%",
+    subtitle: "危局试炼 · 2.25亿血 · 弱冰·风/抗物理(+40%) · 双焚风/赴火-125%暴伤/自挂风化",
     weaknesses: ["Ice", "Wind"],
     resistances: ["Physical"],
     stageId: "da_34_encircle",
@@ -303,7 +308,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunMultBase: 1.5,
     dazeThreshold: 4200,
     stunDurationBase: 12.0,
-    anomThresholdScale: 1.0,
+    anomThresholdScale: 1.25,
     miasmaFactor: 1.0,
     requiresParry: true,
     opsCapNoParry: 3500,
@@ -311,19 +316,33 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     clashTimeSavedSec: 7.0,
     mechanicPhases: [
       { name: "开场控制技(慢·慢·快三段)", kind: "control_skill", sec: 10.0, clashable: true },
-      { name: "升空三连招架击落", kind: "parry_sequence", sec: 10.0, extraSecNoParry: 9.0 },
-      { name: "焚风转场与5层赴火清层", kind: "shield_phase", sec: 14.2, secByArchetype: { anomaly: 5.2 } }
+      { name: "升空三连招架击落", kind: "parry_sequence", sec: 10.5, extraSecNoParry: 9.0 },
+      {
+        name: "双轮「焚风」风甲龙卷与5层赴火清层",
+        kind: "shield_phase",
+        sec: 28.0,
+        secByAnomCount: [28.0, 20.5, 15.0],
+        secByArchetype: { anomaly: 15.0 }
+      },
+      {
+        name: "拟态重构与跨场冲刺位移",
+        kind: "invuln_phase",
+        sec: 8.0,
+        secByAnomCount: [8.0, 6.5, 6.0],
+        secByArchetype: { anomaly: 6.0 }
+      }
     ],
     highAggro: false,
     roomMods: {
-      abloomBonusIfAnom: 0.30,
-      critDmgResMult: 0.65,
-      critDmgResOnlyWithoutAnom: true,
+      abloomBonusIfAnom: 0.12,
+      bossSelfWindswept: true,
+      critDmgSubByAnom: [1.25, 0.85, 0.25],
+      critDmgSubUptime: 0.62,
       opsScoreCapNoAnom: 3500,
-      uptimeByArchetype: { anomaly: 0.86, armorer: 0.81, rupture: 0.81, attack: 0.81 },
-      mechanicSummary: "焚风5层赴火(无异常降暴伤且操作分按3500保底估算) · 升空三连招架击落 · 开场控制技可角力(-7s)"
+      uptimeByArchetype: { anomaly: 0.7694, armorer: 0.725, rupture: 0.6861, attack: 0.6861 },
+      mechanicSummary: "双轮焚风风甲(5层赴火-125%暴伤/锋御免疫/无异常操作分≤3500) · 自挂风化稀释异放与紊乱 · 升空三连弹刀 · 开场角力(-7s)"
     },
-    mechanicsNote: "v3.4.1 当期试炼 2 路（2.25亿血，953防，弱冰/风，抗物理）：开场控制技支持锋御/防护反制支援角力跳过（约省 7s 并立刻拿满 2000 完美反制操作分）；中段强制升空需招架支援三连击落（全队无招架会滞空拖轴并损失击落操作分），焚风期 5 层「赴火」需触发异常部位破坏驱散（无异常队操作分封顶 3500）。"
+    mechanicsNote: "v3.4.1 当期试炼 2 路（2.25亿血，953防，弱冰/风，抗物理+40%，S3 1.25×异常积蓄）：开场控制技支持锋御/防护反制支援角力跳过（约省 7s 并立刻拿满完美反制操作分）；中段强制升空需招架支援三连击落；全程约 2 轮「焚风」绿色风甲龙卷会自挂低面板风化（非维利娜队异放/紊乱受干扰，单冰异常雅的紊乱回落霜亦受影响）并叠满 5 层「赴火」（每层-25%共-125%加算暴伤，锋御锐暴免疫，无异常队无法触发部位破坏且操作分封顶 3500），机制净耗约 41.5s（双异常）/47.5s（单异常）/49.5–56.5s（无异常）。"
   },
   {
     id: "da_v34_cur_3",
@@ -332,7 +351,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/12/02 – 2026/12/18",
     status: "ongoing",
     name: "试炼 3 路 · 以太异体·特里薇亚",
-    subtitle: "危局试炼 · 2.65亿血 · 弱火/抗冰 · 蜡翼异常+30%/双紫盾/15s失衡",
+    subtitle: "危局试炼 · 2.65亿血 · 弱火/抗冰(+40%) · 蜡翼异常+30%/双侵蚀紫盾/15s失衡",
     weaknesses: ["Fire"],
     resistances: ["Ice"],
     stageId: "da_34_blazing",
@@ -342,7 +361,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunMultBase: 1.5,
     dazeThreshold: 4600,
     stunDurationBase: 15.0,
-    anomThresholdScale: 0.95,
+    anomThresholdScale: 1.18,
     miasmaFactor: 1.0,
     requiresParry: true,
     requiresChainParry: true,
@@ -368,7 +387,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
         name: "二段无敌紫盾+踩金色曜界双招架+×连携",
         kind: "chain_parry",
         sec: 26.2,
-        secByArchetype: { anomaly: 22.6, armorer: 24.6 },
+        secByArchetype: { anomaly: 22.6, armorer: 24.5 },
         extraSecSingleParry: 8.0,
         extraSecNoParry: 18.0
       },
@@ -376,18 +395,19 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
         name: "双紫盾冻失衡/吞伤额外损耗",
         kind: "shield_phase",
         sec: 11.0,
-        secByArchetype: { anomaly: 0, armorer: 11.0 }
+        secByArchetype: { anomaly: 0, armorer: 3.0 }
       }
     ],
     highAggro: true,
     roomMods: {
       buildupBonus: 0.10,
-      anomDmgTakenMultByAnom: [1.0, 1.12, 1.25],
-      critDmgResMult: 0.65,
-      uptimeByArchetype: { anomaly: 0.78, armorer: 0.68, rupture: 0.66, attack: 0.66 },
-      mechanicSummary: "积蓄+10% · 蜡翼(异常受创+30%) · 双紫盾+踩金圈双招架+×连携(机制耗40~61s) · 无控制技不可角力"
+      anomDmgTakenMultByAnom: [1.0, 1.10, 1.18],
+      critDmgSub: 1.00,
+      critDmgSubUptime: 0.48,
+      uptimeByArchetype: { anomaly: 0.78, armorer: 0.725, rupture: 0.66, attack: 0.66 },
+      mechanicSummary: "积蓄+10% · 蜡翼(异常受创+30%) · 双紫盾(-100%暴伤/锋御免疫)+踩金圈+×双招架(耗40~61s) · 不可角力"
     },
-    mechanicsNote: "v3.4.1 当期试炼 3 路（2.65亿血，953防，弱火抗冰，实装失衡时长 15.02s）：无控制技（不可角力）；全部 5,000 操作分均绑定踩金色曜界招架与两轮×连携双招架（仅 1 名招架角色会丢失 2×1000 连携分且多耗约 13s）；「泄露奇点」长过场叠加两道侵蚀紫盾，机制净耗约 39.6s（异常）至 61.2s（直伤），极度利好火/异常异放体系。"
+    mechanicsNote: "v3.4.1 当期试炼 3 路（2.65亿血，953防，弱火/抗冰+40%，S3 1.18×异常积蓄，实装失衡时长 15.02s）：无控制技（不可角力）；全部 5,000 操作分均绑定踩金色曜界招架与两轮×连携双招架（仅 1 名招架角色会丢失 2×1000 连携分且多耗约 13s）；两道侵蚀紫盾期间附带-100%加算暴伤（强攻/命破大受压制，锋御锐暴免疫可直接压盾破防），机制净耗约 39.6s（异常）/49.5s（锋御）/61.2s（直伤）。"
   },
   {
     id: "da_v34_adv_1",
@@ -397,7 +417,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     status: "ongoing",
     isAdversity: true,
     name: "绝境首领 · 异构·库萨里库",
-    subtitle: "绝境非线性计分 · 6.14亿血 · 弱火 · 识破锐化+50%/3万满奖",
+    subtitle: "绝境非线性计分 · 6.14亿血 · 弱火 · 识破锐化+50%/侵蚀紫盾/3万满奖",
     weaknesses: ["Fire"],
     resistances: [],
     stageId: "da_34_armorer",
@@ -407,7 +427,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunMultBase: 1.5,
     dazeThreshold: 4800,
     stunDurationBase: 11.5,
-    anomThresholdScale: 1.15,
+    anomThresholdScale: 1.25,
     miasmaFactor: 1.0,
     requiresParry: true,
     opsCapNoParry: 3500,
@@ -433,11 +453,12 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     roomMods: {
       roomSharpDmg: 0.50,
       roomLacDmg: 0.15,
-      critDmgResMult: 0.75,
+      critDmgSub: 1.00,
+      critDmgSubUptime: 0.36,
       uptimeByArchetype: { armorer: 0.825, anomaly: 0.815, rupture: 0.80, attack: 0.80 },
-      mechanicSummary: "绝境6.14亿(28%=1.5万/39%=2.5万分) · 识破(锐化+50%/锐暴+15%) · 裂界闪袭连弹 · 控制技可角力(-8s)"
+      mechanicSummary: "绝境6.14亿(28%=1.5万/39%=2.5万分) · 紫盾(-100%暴伤/锋御免疫) · 识破(锐化+50%/锐暴+15%) · 裂界闪袭连弹 · 开场角力(-8s)"
     },
-    mechanicsNote: "v3.4.1 当期绝境首领（6.14亿血，953防，弱火无抗）：采用非线性计分（打28%血=1.5万伤害分/2万总分3★，39%血=2.5万伤害分/3万总分满奖）；含开场升空四段控制技（锋御/防护角力可省 8s）及紫盾「裂界闪袭」3–4 段钻缝招架弹刀（叠 4 层「识破」并大幅放大锋御锐化/锐暴），全程机制约耗 23.5–36s。"
+    mechanicsNote: "v3.4.1 当期绝境首领（6.14亿血，953防，弱火无抗，S3 1.25×异常积蓄）：采用非线性计分（打28%血=1.5万伤害分/2万总分3★，39%血=2.5万伤害分/3万总分满奖）；含开场升空四段控制技（锋御/防护角力可省 8s）及侵蚀紫盾「裂界闪袭」3–4 段钻缝招架弹刀（盾期-100%暴伤、锋御免疫，叠 4 层「识破」并大幅放大锋御锐化/锐暴），全程机制约耗 23.5–36s。"
   },
 
   // ======================== Ongoing Shiyu 3.4.1 5th Frontier (2026/12/11 – 2026/12/25) ========================
@@ -448,14 +469,14 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/12/11 – 2026/12/25",
     status: "ongoing",
     name: "第五防线 · 1 间「蜕生·特佩什」",
-    subtitle: "5万分制(S≥2.5万) · 6350万总血 · 弱火·电/抗冰 · 锋御无视20%火抗",
+    subtitle: "5万分制(S≥2.5万) · 6350万总血 · 弱火·电/抗冰 · 125%易伤/锋御无视20%火抗",
     weaknesses: ["Fire", "Electric"],
     resistances: ["Ice"],
     stageId: "shiyu_341_r1",
     refHp: 63_500_000,
     wave1HpFrac: 0.25,
     enemyDef: 953,
-    stunMultBase: 1.5,
+    stunMultBase: 1.25,
     dazeThreshold: 4300,
     stunDurationBase: 12.0,
     anomThresholdScale: 1.0,
@@ -474,9 +495,9 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     highAggro: false,
     roomMods: {
       uptimeByArchetype: { armorer: 0.88, anomaly: 0.85, rupture: 0.85, attack: 0.85 },
-      mechanicSummary: "特攻小怪+蜕生特佩什 · 双钉锤连续招架破位(~6.5~8s) · 防+15%/锋御锐化+20%/无视20%火抗"
+      mechanicSummary: "特攻小怪+蜕生特佩什(125%易伤) · 双钉锤连续招架破位(~6.5~8s) · 防+15%/锋御锐化+20%/无视20%火抗"
     },
-    mechanicsNote: "2026/12/11 – 12/25 当期式舆 3.4.1 第五防线 1 间（弱火·电，抗冰）：蜕生·特佩什无控制技（不可角力），中段会强化双钉锤高减伤状态，需连续招架破位约耗 6.5–8s（无招架支援会额外多拖约 10s）；房间增益强推火锋御挽昼与电锋御克拉蕾体系。"
+    mechanicsNote: "2026/12/11 – 12/25 当期式舆 3.4.1 第五防线 1 间（弱火·电，抗冰+20%，125% 失衡易伤）：蜕生·特佩什无控制技（不可角力），中段会强化双钉锤高减伤状态，需连续招架破位约耗 6.5–8s（无招架支援会额外多拖约 10s）；房间增益强推火锋御挽昼与电锋御克拉蕾体系。"
   },
   {
     id: "shiyu_v34_p1_r2",
@@ -578,7 +599,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/12/18 – 2027/01/01",
     status: "upcoming",
     name: "二期试炼 1 路 · 新生之结·？？？",
-    subtitle: "12/18 预告 · 3.45亿血 · 弱火/抗冰 · 125%基易伤/裂核/紫盾",
+    subtitle: "12/18 预告 · 3.45亿血 · 弱火/抗冰(+40%) · 125%基易伤/裂核/侵蚀紫盾",
     weaknesses: ["Fire"],
     resistances: ["Ice"],
     stageId: "da_34_armorer",
@@ -588,7 +609,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunMultBase: 1.25,
     dazeThreshold: 4400,
     stunDurationBase: 12.0,
-    anomThresholdScale: 1.05,
+    anomThresholdScale: 1.25,
     miasmaFactor: 1.0,
     requiresParry: true,
     requiresChainParry: true,
@@ -601,23 +622,23 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       {
         name: "紫盾分裂体连斩+×连携招架",
         kind: "chain_parry",
-        sec: 12.0,
-        secByArchetype: { armorer: 10.6, anomaly: 13.0 },
+        sec: 9.5,
+        secByArchetype: { armorer: 8.0, anomaly: 10.5 },
         extraSecSingleParry: 4.0,
         extraSecNoParry: 10.0
       },
       {
         name: "升空双「始主祭剑」招架弹反",
         kind: "parry_sequence",
-        sec: 13.0,
-        secByArchetype: { armorer: 12.0 },
+        sec: 8.5,
+        secByArchetype: { armorer: 7.5 },
         extraSecNoParry: 10.0
       },
       {
         name: "强化部位招架与转场位移",
         kind: "parry_sequence",
-        sec: 7.2,
-        secByArchetype: { armorer: 6.0, anomaly: 8.0 },
+        sec: 6.0,
+        secByArchetype: { armorer: 5.0, anomaly: 7.0 },
         extraSecNoParry: 5.0
       }
     ],
@@ -626,11 +647,12 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       anomDmgTakenMult: 0.60,
       roomSharpDmg: 0.30,
       roomStunMult: 0.20,
-      critDmgResMult: 0.85,
-      uptimeByArchetype: { armorer: 0.78, anomaly: 0.75, rupture: 0.76, attack: 0.76 },
-      mechanicSummary: "12/18 预告 · 基失衡易伤125% · 异常伤-40% · 裂核(锐化+30%/易伤+20%) · 控制技可角力(-7s) · 需×连携双招架"
+      critDmgSub: 1.00,
+      critDmgSubUptime: 0.28,
+      uptimeByArchetype: { armorer: 0.825, anomaly: 0.7944, rupture: 0.8056, attack: 0.8056 },
+      mechanicSummary: "12/18 预告 · 基易伤125% · 异常伤-40% · 紫盾(-100%暴伤/锋御免疫) · 裂核(锐化+30%/易伤+20%) · 可角力(-7s) · 需×双招架"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 1 路预告：延续新生之结全套机制（开场控制技可角力省 7s、紫盾分裂体×连携招架、升空双「始主祭剑」弹反与裂核易伤），继续作为火锋御挽昼主场。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 1 路预告：延续新生之结全套机制（弱火/抗冰+40%、S3 1.25×异常积蓄、开场控制技可角力省 7s、侵蚀紫盾-100%暴伤且锋御免疫、升空双「始主祭剑」弹反与裂核易伤），继续作为火锋御挽昼主场。"
   },
   {
     id: "da_v34_next_t2",
@@ -639,8 +661,8 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/12/18 – 2027/01/01",
     status: "upcoming",
     name: "二期试炼 2 路 · 魇缚者·叶释渊",
-    subtitle: "12/18 预告 · 2.55亿血 · 弱物理·风/抗电 · 秽盾/索贝克换场/6连弹刀",
-    weaknesses: ["Physical", "Wind"],
+    subtitle: "12/18 预告 · 2.55亿血 · 弱冰·物理·风/抗电(+40%) · 秽盾/索贝克换场/6连弹刀",
+    weaknesses: ["Ice", "Physical", "Wind"],
     resistances: ["Electric"],
     stageId: "da_34_armorer",
     allowedStageIds: DA_V34_P2_STAGE_IDS,
@@ -649,7 +671,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunMultBase: 1.5,
     dazeThreshold: 4500,
     stunDurationBase: 11.0,
-    anomThresholdScale: 1.15,
+    anomThresholdScale: 1.25,
     miasmaFactor: 0.90,
     miasmaDefBonus: 0.80,
     miasmaDmgRed: 0.25,
@@ -692,7 +714,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       uptimeByArchetype: { attack: 0.7944, rupture: 0.80, armorer: 0.7944, anomaly: 0.74 },
       mechanicSummary: "12/18 预告 · 秽息盾(+80%防/-25%伤) · 开场9s无敌+索贝克换场+6连弹刀(机制耗36~47s) · 不可角力"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 2 路预告：魇缚者·叶释渊弱物理/风、抗电、无控制技（不可角力），实装极长过场机制——开场约 9s 空中表演才可锁定、中段召唤免疫异常与失衡的索贝克换场、秽息盾二波 6 连招架突袭，全程机制净耗约 36–47s（异常队极度受压），利好叶瞬光、赛维里安、星徽·比利与仪玄直伤/命破体系。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 2 路预告：魇缚者·叶释渊弱冰/物理/风、抗电+40%、无控制技（不可角力），实装极长过场机制——开场约 9s 空中表演才可锁定、中段召唤免疫异常与失衡的索贝克换场、秽息盾二波 6 连招架突袭，全程机制净耗约 36–47s（异常队极度受压），利好叶瞬光、赛维里安、星徽·比利与仪玄直伤/命破体系。"
   },
   {
     id: "da_v34_next_t3",
@@ -701,7 +723,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/12/18 – 2027/01/01",
     status: "upcoming",
     name: "二期试炼 3 路 · 基塔布鲁（滞变畸兽）",
-    subtitle: "12/18 预告 · 2.60亿血 · 弱电·火/抗冰 · 电异常紊乱/×连携招架",
+    subtitle: "12/18 预告 · 2.60亿血 · 弱电·火/抗冰(+40%) · 侵蚀紫盾/电异常紊乱/×连携招架",
     weaknesses: ["Electric", "Fire"],
     resistances: ["Ice"],
     stageId: "da_34_elec_anom",
@@ -711,7 +733,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunMultBase: 1.5,
     dazeThreshold: 4400,
     stunDurationBase: 11.5,
-    anomThresholdScale: 1.10,
+    anomThresholdScale: 1.20,
     miasmaFactor: 1.0,
     requiresParry: true,
     requiresChainParry: true,
@@ -742,10 +764,12 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     ],
     highAggro: true,
     roomMods: {
+      critDmgSub: 1.00,
+      critDmgSubUptime: 0.35,
       uptimeByArchetype: { anomaly: 0.85, armorer: 0.83, attack: 0.815, rupture: 0.815 },
-      mechanicSummary: "12/18 预告 · 弱电火抗冰 · 紫盾连续下砸+×连携招架+眷属三连弹刀(耗27~33s) · 常规型不可角力"
+      mechanicSummary: "12/18 预告 · 弱电火抗冰(+40%) · 紫盾(-100%暴伤/锋御免疫)+×双招架+眷属三连弹刀(耗27~33s) · 不可角力"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 3 路预告：常规试炼版基塔布鲁无控制技（不可角力，区别于绝境版异构·基塔布鲁），但包含侵蚀紫盾连续下砸+×连携双招架及召唤眷属三连招架，全程机制耗时约 27–33.3s；弱电/火抗冰，配合电异常紊乱增益强推卡芙卡、柳与菲欧妮体系。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 3 路预告：常规试炼版基塔布鲁无控制技（不可角力，区别于绝境版异构·基塔布鲁），但包含侵蚀紫盾（盾期-100%暴伤、锋御免疫）连续下砸+×连携双招架及召唤眷属三连招架，全程机制耗时约 27–33.3s；弱电/火抗冰+40%，配合电异常紊乱增益强推卡芙卡、柳与菲欧妮体系。"
   },
   {
     id: "da_v34_next_1",
@@ -755,17 +779,17 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     status: "upcoming",
     isAdversity: true,
     name: "二期绝境预告 · 异构·基塔布鲁·滞变畸兽",
-    subtitle: "12/18 换期绝境 · 6.20亿血 · 弱火·风 · 1.25×异常条压力",
+    subtitle: "12/18 换期绝境 · 6.20亿血 · 弱火·风 · 100%基易伤/侵蚀紫盾/1.30×异常条",
     weaknesses: ["Fire", "Wind"],
     resistances: [],
     stageId: "da_34_armorer",
     allowedStageIds: DA_V34_P2_STAGE_IDS,
     refHp: 620_000_000,
     enemyDef: 953,
-    stunMultBase: 1.5,
+    stunMultBase: 1.0,
     dazeThreshold: 4800,
     stunDurationBase: 11.0,
-    anomThresholdScale: 1.25,
+    anomThresholdScale: 1.30,
     miasmaFactor: 1.0,
     requiresParry: true,
     opsCapNoParry: 3500,
@@ -790,11 +814,12 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     highAggro: true,
     roomMods: {
       roomSharpDmg: 0.35,
-      critDmgResMult: 0.78,
+      critDmgSub: 1.00,
+      critDmgSubUptime: 0.40,
       uptimeByArchetype: { armorer: 0.82, anomaly: 0.82, rupture: 0.80, attack: 0.80 },
-      mechanicSummary: "12/18 绝境预告 · 6.20亿非线性计分 · 1.25×异常抗性 · 紫盾招架破位 · 控制技可角力(-7.5s)"
+      mechanicSummary: "12/18 绝境预告 · 6.20亿非线性 · 100%基易伤/1.30×异常条 · 紫盾(-100%暴伤/锋御免疫) · 控制技可角力(-7.5s)"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局绝境首领预告（同期试炼：新生之结·？？？ / 魇缚者·叶释渊 / 基塔布鲁）：异构绝境版附带可反制角力的控制技（约省 7.5s）及侵蚀紫盾充能招架打断，全程机制约耗 24.9–36s，高压多段攻势与 1.25× 异常积蓄门槛。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局绝境首领预告（实装基础失衡易伤 100%，1.30× 异常积蓄门槛）：异构绝境版附带可反制角力的控制技（约省 7.5s）及侵蚀紫盾充能招架打断（盾期-100%暴伤、锋御免疫），全程机制约耗 24.9–36s。"
   },
 
   // ======================== Archived Shiyu 3.3.3 5th Frontier (2026/11/27 – 2026/12/11) ========================
@@ -917,7 +942,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2026/11/06 – 2026/11/20",
     status: "archive",
     name: "提丰·重装破坏者（标准感电木桩）",
-    subtitle: "往期标准木桩 · 2.15亿血 · 953防 + 175%易伤 · 无场地Buff",
+    subtitle: "往期标准木桩 · 2.15亿血 · 弱电·风/抗火(+40%) · 175%易伤/无场地Buff",
     weaknesses: ["Electric", "Wind"],
     resistances: ["Fire"],
     stageId: "none",
@@ -926,7 +951,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     stunMultBase: 1.75,
     dazeThreshold: 4000,
     stunDurationBase: 12.5,
-    anomThresholdScale: 1.0,
+    anomThresholdScale: 1.10,
     miasmaFactor: 1.0,
     requiresParry: true,
     opsCapNoParry: 3500,
@@ -940,17 +965,25 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       uptimeByArchetype: { armorer: 0.90, anomaly: 0.90, rupture: 0.90, attack: 0.90 },
       mechanicSummary: "标准三连弹刀破位参考桩(机制耗18s) · 无特殊减伤机制 · 无控制技不可角力"
     },
-    mechanicsNote: "经典弹刀破韧型首领（无控制技，不可角力），953 标准防御 + 175% 高失衡易伤 + 无场地 Buff；全程含约 3 轮跳砸三连黄光招架破位（共耗约 18s，无招架支援会额外多拖 16s 并扣减弹刀操作分），适合作为跨版本电/风队伍横向对比基准。"
+    mechanicsNote: "经典弹刀破韧型首领（无控制技，不可角力），953 标准防御 + 175% 高失衡易伤 + 弱电风/抗火+40% + 无场地 Buff；全程含约 3 轮跳砸三连黄光招架破位（共耗约 18s，无招架支援会额外多拖 16s 并扣减弹刀操作分），适合作为跨版本电/风队伍横向对比基准。"
   }
 ];
+
+export function resolvePresetResistanceVal(preset: EndgameBossPreset): number {
+  if (typeof preset.resistanceVal === "number" && Number.isFinite(preset.resistanceVal)) {
+    return preset.resistanceVal;
+  }
+  return preset.mode === "da" ? 0.40 : 0.20;
+}
 
 export function buildEnvPatchForEndgamePreset(
   preset: EndgameBossPreset,
   overrideStageId?: string
 ): Partial<EnvConfig> {
   const elemResMap = makeZeroResMap();
+  const resVal = resolvePresetResistanceVal(preset);
   for (const w of preset.weaknesses) elemResMap[w] = -0.20;
-  for (const r of preset.resistances) elemResMap[r] = 0.20;
+  for (const r of preset.resistances) elemResMap[r] = resVal;
   const chosenStage =
     overrideStageId && preset.allowedStageIds?.includes(overrideStageId)
       ? overrideStageId
@@ -978,6 +1011,9 @@ export function buildEnvPatchForEndgamePreset(
             : {}),
           ...(preset.roomMods.anomDmgTakenMultByAnom
             ? { anomDmgTakenMultByAnom: [...preset.roomMods.anomDmgTakenMultByAnom] as [number, number, number] }
+            : {}),
+          ...(preset.roomMods.critDmgSubByAnom
+            ? { critDmgSubByAnom: [...preset.roomMods.critDmgSubByAnom] as [number, number, number] }
             : {})
         }
       : null,
@@ -1037,8 +1073,9 @@ export function doesEnvMatchEndgamePreset(env: any, preset: EndgameBossPreset): 
   if (Boolean(env.highAggro) !== Boolean(preset.highAggro)) return false;
 
   const expectedRes = makeZeroResMap();
+  const resVal = resolvePresetResistanceVal(preset);
   for (const w of preset.weaknesses) expectedRes[w] = -0.20;
-  for (const r of preset.resistances) expectedRes[r] = 0.20;
+  for (const r of preset.resistances) expectedRes[r] = resVal;
   const curRes = env.elemResMap || {};
   for (const eb of Object.keys(expectedRes) as ElementCode[]) {
     const curVal = curRes[eb] !== undefined ? Number(curRes[eb]) || 0 : Number(env.enemyRes) || 0;
@@ -1207,6 +1244,7 @@ export function resolveBossMechanicPhases(
   preset: EndgameBossPreset | undefined,
   opts?: {
     carryWt?: string;
+    anomCount?: number;
     defAssistCount?: number;
     counterAssistTriggered?: boolean;
     counterAssistTimeSavedSec?: number;
@@ -1223,6 +1261,10 @@ export function resolveBossMechanicPhases(
     };
   }
   const archKey = toArchetypeKey(opts?.carryWt);
+  const anomIdx =
+    typeof opts?.anomCount === "number" && Number.isFinite(opts.anomCount)
+      ? Math.min(2, Math.max(0, Math.round(opts.anomCount)))
+      : null;
   const defCount = typeof opts?.defAssistCount === "number" && Number.isFinite(opts.defAssistCount)
     ? Math.max(0, Math.round(opts.defAssistCount))
     : 2;
@@ -1238,7 +1280,9 @@ export function resolveBossMechanicPhases(
 
   for (const ph of preset.mechanicPhases) {
     const baseSec =
-      archKey && typeof ph.secByArchetype?.[archKey] === "number"
+      anomIdx !== null && Array.isArray(ph.secByAnomCount) && typeof ph.secByAnomCount[anomIdx] === "number"
+        ? (ph.secByAnomCount[anomIdx] as number)
+        : archKey && typeof ph.secByArchetype?.[archKey] === "number"
         ? (ph.secByArchetype[archKey] as number)
         : ph.sec;
     let actualSec = baseSec;
@@ -1437,6 +1481,7 @@ export function estimateEndgamePerformance(
   const hasStructuredPhases = Boolean(activePreset?.mechanicPhases?.length);
   const resolvedPhases = resolveBossMechanicPhases(activePreset, {
     carryWt: squadMeta?.carryWt,
+    anomCount: squadMeta?.anomCount,
     defAssistCount: resolvedDefAssistCount,
     counterAssistTriggered,
     counterAssistTimeSavedSec

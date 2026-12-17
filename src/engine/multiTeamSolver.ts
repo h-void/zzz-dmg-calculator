@@ -495,7 +495,7 @@ function scoreAnchorAffinityForBoss(
       score -= 36;
     }
     if (
-      (rm.anomDmgTakenMultByAnom || rm.abloomBonusIfAnom || rm.critDmgResOnlyWithoutAnom) &&
+      (rm.anomDmgTakenMultByAnom || rm.abloomBonusIfAnom || rm.critDmgResOnlyWithoutAnom || rm.critDmgSubByAnom) &&
       ch.wt === "Anomaly"
     ) {
       score += 34;
@@ -503,7 +503,11 @@ function scoreAnchorAffinityForBoss(
     if ((rm.roomSharpDmg || rm.roomLacDmg) && ch.wt === "Armorer") {
       score += 42;
     }
-    if (rm.critDmgResMult && rm.critDmgResMult < 0.85 && (ch.wt === "Attack" || ch.wt === "Rupture")) {
+    const hasCritNerf =
+      Boolean(rm.critDmgResMult && rm.critDmgResMult < 0.85) ||
+      ((rm.critDmgSub || 0) >= 0.8 && (rm.critDmgSubUptime || 0) >= 0.25) ||
+      (Array.isArray(rm.critDmgSubByAnom) && (rm.critDmgSubByAnom[0] || 0) >= 0.8 && (rm.critDmgSubUptime || 0) >= 0.25);
+    if (hasCritNerf && (ch.wt === "Attack" || ch.wt === "Rupture")) {
       score -= 16;
     }
   }
@@ -564,7 +568,7 @@ function scorePartnerForAnchorOnBoss(
   if (bp.requiresParry && !anc.defAssist && p.defAssist) sc += 18;
   if (bp.requiresChainParry && p.defAssist) sc += anc.defAssist ? 10 : 22;
   if (bp.controlSkillClash === "clashable" && !anc.counterAssist && p.counterAssist) sc += 12;
-  if ((bp.roomMods?.critDmgResOnlyWithoutAnom || bp.roomMods?.opsScoreCapNoAnom) && anc.wt !== "Anomaly" && p.wt === "Anomaly") {
+  if ((bp.roomMods?.critDmgResOnlyWithoutAnom || bp.roomMods?.critDmgSubByAnom || bp.roomMods?.opsScoreCapNoAnom) && anc.wt !== "Anomaly" && p.wt === "Anomaly") {
     sc += 20;
   }
   if (bp.weaknesses.includes(p.eb as any)) sc += 6;
