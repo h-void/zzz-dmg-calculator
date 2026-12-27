@@ -112,7 +112,7 @@ export interface WorkbenchAppState {
   enkaSubTab?: "showcase" | "warehouse" | "farming";
   warehouseTargetSlot?: number;
   warehouseWeightMode?: "weighted" | "uniform";
-  plannerScenario?: "da_cur_3" | "da_cur_4" | "shiyu_cur_3" | "da_next_3";
+  plannerScenario?: "da_cur_3" | "da_cur_4" | "shiyu_cur_3" | "da_next_3" | "shiyu_next_3" | "da_arc_341";
   plannerObjective?: "max_total" | "max_min" | "threshold_clear";
   plannerUseOwned?: boolean;
   plannerUseVault?: boolean;

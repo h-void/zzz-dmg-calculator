@@ -89,6 +89,12 @@ export interface MultiTeamSolveOptions {
   enforceUniqueBangboo?: boolean;
   /** Enforce at most 1 v3.1 2nd Anniversary 5-pick-1 exemption across the whole account (default true) */
   enforceSingleAnniv31?: boolean;
+  /** Enforce disjoint agents/gear between DA Trials and Adversity (default false: Adversity allows reusing Trial builds) */
+  enforceAdversityDisjoint?: boolean;
+  /** Enforce cross-room W-Engine copy caps across mutually-locked rooms (default true when any Shiyu room is present) */
+  enforceUniqueWeapons?: boolean;
+  /** Per-W-Engine owned copy cap override (default: S-rank=1, A-rank=99) */
+  weaponCopyCaps?: Record<string, number>;
   /** Max branch-and-bound nodes explored in Phase 2 (default 250_000) */
   maxSearchNodes?: number;
 }
@@ -173,6 +179,7 @@ export interface MultiTeamSolution {
   anniv31GlobalCid: string | null;
   anniv31GlobalName: string | null;
   bangbooConflicts: number;
+  weaponConflicts?: number;
   summaryTag: string;
 }
 
@@ -213,6 +220,8 @@ export interface MultiTeamDiscAllocationParams {
   baseEnv: EnvConfig;
   discPool: DiscPiece[];
   registries?: MultiTeamSolveRequest["registries"];
+  /** Enforce disjoint Drive Discs between DA Trials and Adversity (default false) */
+  enforceAdversityDisjoint?: boolean;
   onProgress?: (progress: MultiTeamSolveProgress) => void;
   shouldCancel?: () => boolean;
   yieldFn?: () => Promise<void>;
@@ -244,7 +253,7 @@ function nowMs(): number {
 }
 
 function getDefaultTargetScore(bp: EndgameBossPreset): number {
-  if (bp.mode === "da") return bp.isAdversity ? 20000 : 20000;
+  if (bp.mode === "da") return bp.isAdversity ? 30000 : 20000;
   if (bp.mode === "shiyu") return 25000;
   return 150000;
 }
@@ -373,7 +382,9 @@ function pickFastStageIdsForSquad(
   if (stageIds.length <= 1) return stageIds;
   const carry = trio[0];
   const hasVeil = trio.some((c) => Boolean(c.prof?.has_ether_veil));
-  const hasAnom = trio.some((c) => c.wt === "Anomaly");
+  const anomCount = trio.filter((c) => c.wt === "Anomaly").length;
+  const hasAnom = anomCount > 0;
+  const hasDefense = trio.some((c) => c.wt === "Defense");
   const hasArmorer = trio.some((c) => c.wt === "Armorer");
   const hasAnomCrit = trio.some((c) => c.id === "1261" || c.id === "1571" || c.id === "1651" || c.id === "1091");
   const hasElecAnom = trio.some((c) => c.wt === "Anomaly" && c.eb === "Electric");
@@ -387,6 +398,9 @@ function pickFastStageIdsForSquad(
     for (const rule of rules) {
       if (rule.requireTeam === "veil" && !hasVeil) continue;
       if (rule.requireTeam === "anomaly" && !hasAnom) continue;
+      if (rule.requireTeam === "anom2" && anomCount < 2) continue;
+      if (rule.requireTeam === "anom3" && anomCount < 3) continue;
+      if (rule.requireTeam === "hasDefense" && !hasDefense) continue;
       if (rule.requireTeam === "armorer" && !hasArmorer) continue;
       if (rule.requireTeam === "anomCrit" && !hasAnomCrit) continue;
       if (rule.requireTeam === "elecAnom" && !hasElecAnom) continue;
@@ -718,14 +732,30 @@ export function computeAccountGoldAcrossTeams(
     return { totalGold, limitedSCount, anniv31GlobalCid: firstAnnivCid, anniv31GlobalName: firstAnnivName };
   }
 
-  // Flatten all deployed slots into one account roster and apply analyzeTeamGoldCost once!
+  // Flatten all deployed slots into one account roster, deduplicated by agent CID
+  // (keeps highest Mindscape & higher-gold W-Engine/Ref so Adversity reuse is never double-charged).
   // analyzeTeamGoldCost natively picks the single best v3.1 5-pick-1 exemption across any slot list.
-  const flatSlots: SlotConfig[] = [];
+  const byCid = new Map<string, SlotConfig>();
   for (const slots of teamSlotsList) {
     for (const s of slots) {
-      if (s?.cid) flatSlots.push(s);
+      if (!s?.cid) continue;
+      const prev = byCid.get(s.cid);
+      if (!prev) {
+        byCid.set(s.cid, { ...s });
+        continue;
+      }
+      prev.m = Math.max(prev.m ?? 0, s.m ?? 0);
+      const prevW = prev.wid ? wepMap[prev.wid] : undefined;
+      const curW = s.wid ? wepMap[s.wid] : undefined;
+      const prevWScore = (prevW?.r === "S" && prevW.id !== "14155" ? 10 : 0) + (prev.ref || 1);
+      const curWScore = (curW?.r === "S" && curW.id !== "14155" ? 10 : 0) + (s.ref || 1);
+      if (curWScore > prevWScore) {
+        prev.wid = s.wid;
+        prev.ref = s.ref;
+      }
     }
   }
+  const flatSlots = [...byCid.values()];
   const acctBd = analyzeTeamGoldCost(flatSlots, charMap, wepMap);
   return {
     totalGold: acctBd.totalGold,
@@ -736,11 +766,14 @@ export function computeAccountGoldAcrossTeams(
 }
 
 /**
- * Resolves Bangboo uniqueness across rooms using each candidate's ranked backup Bangboo list.
+ * Resolves Bangboo uniqueness across mutually-locked rooms using each candidate's
+ * ranked backup Bangboo list. Independent rooms (e.g. DA Adversity) pick their #1
+ * Bangboo without consuming the shared pool.
  */
 function assignUniqueBangboos(
   rooms: RoomSquadCandidate[],
-  enforceUnique: boolean
+  enforceUnique: boolean,
+  isIndependentFlags?: boolean[]
 ): { chosenIds: string[]; conflicts: number } {
   if (!enforceUnique) {
     return { chosenIds: rooms.map((r) => r.bangbooId), conflicts: 0 };
@@ -749,9 +782,12 @@ function assignUniqueBangboos(
   const chosenIds: string[] = new Array(rooms.length).fill("none");
   let conflicts = 0;
 
-  // Assign rooms with fewer Bangboo options or higher score priority first
-  const order = rooms.map((_, idx) => idx).sort((a, b) => rooms[b].roomScore - rooms[a].roomScore);
-  for (const rIdx of order) {
+  // Assign mutually-locked rooms with higher score priority first
+  const lockedOrder = rooms
+    .map((_, idx) => idx)
+    .filter((idx) => !isIndependentFlags?.[idx])
+    .sort((a, b) => rooms[b].roomScore - rooms[a].roomScore);
+  for (const rIdx of lockedOrder) {
     const r = rooms[rIdx];
     const pool = r.rankedBangbooIds.length > 0 ? r.rankedBangbooIds : [r.bangbooId];
     const pick = pool.find((bid) => bid !== "none" && !used.has(bid));
@@ -763,7 +799,135 @@ function assignUniqueBangboos(
       if (r.bangbooId !== "none") conflicts++;
     }
   }
+
+  // Independent rooms pick their #1 ranked Bangboo without consuming shared pool
+  for (let rIdx = 0; rIdx < rooms.length; rIdx++) {
+    if (!isIndependentFlags?.[rIdx]) continue;
+    const r = rooms[rIdx];
+    const pool = r.rankedBangbooIds.length > 0 ? r.rankedBangbooIds : [r.bangbooId];
+    chosenIds[rIdx] = pool.find((bid) => bid !== "none") || r.bangbooId || "none";
+  }
+
   return { chosenIds, conflicts };
+}
+
+/**
+ * Enforces cross-room W-Engine copy caps across mutually-locked rooms (e.g. Shiyu 5th Frontier).
+ * Keeps signature holders, main carries, and higher-scoring rooms first; reassigns overflowed
+ * copies to the highest-priority compatible fallback W-Engine within cap.
+ */
+function assignUniqueWeaponsAcrossRooms(
+  rooms: RoomSquadCandidate[],
+  isIndependentFlags: boolean[],
+  enforceUniqueWeapons: boolean,
+  weaponCopyCaps: Record<string, number> | undefined,
+  charMap: Record<string, AgentDef>,
+  wepMap: Record<string, WEngineDef>
+): { slotsByRoom: SlotConfig[][]; changedRooms: boolean[]; conflicts: number } {
+  const slotsByRoom = rooms.map((r) => r.slots.map((s) => deepClone(s)));
+  const changedRooms = rooms.map(() => false);
+  if (!enforceUniqueWeapons) {
+    return { slotsByRoom, changedRooms, conflicts: 0 };
+  }
+
+  const capOf = (wid: string): number => {
+    if (weaponCopyCaps && typeof weaponCopyCaps[wid] === "number") {
+      return Math.max(0, Math.floor(weaponCopyCaps[wid]));
+    }
+    return wepMap[wid]?.r === "S" ? 1 : 99;
+  };
+
+  interface WepClaim {
+    rIdx: number;
+    sIdx: number;
+    cid: string;
+    wid: string;
+    isSig: boolean;
+    isCarry: boolean;
+    roomScore: number;
+  }
+
+  const claims: WepClaim[] = [];
+  for (let rIdx = 0; rIdx < rooms.length; rIdx++) {
+    if (isIndependentFlags[rIdx]) continue;
+    const sls = slotsByRoom[rIdx];
+    for (let sIdx = 0; sIdx < sls.length; sIdx++) {
+      const sl = sls[sIdx];
+      if (!sl?.cid || !sl.wid || !charMap[sl.cid] || !wepMap[sl.wid]) continue;
+      claims.push({
+        rIdx,
+        sIdx,
+        cid: sl.cid,
+        wid: sl.wid,
+        isSig: charMap[sl.cid].sig === sl.wid,
+        isCarry: sIdx === 0,
+        roomScore: rooms[rIdx].roomScore
+      });
+    }
+  }
+
+  // Signature holders > main carries > higher-scoring rooms claim W-Engines first
+  claims.sort((a, b) => {
+    if (a.isSig !== b.isSig) return a.isSig ? -1 : 1;
+    if (a.isCarry !== b.isCarry) return a.isCarry ? -1 : 1;
+    if (b.roomScore !== a.roomScore) return b.roomScore - a.roomScore;
+    if (a.rIdx !== b.rIdx) return a.rIdx - b.rIdx;
+    return a.sIdx - b.sIdx;
+  });
+
+  const usedCounts = new Map<string, number>();
+  const exhausted = new Set<string>();
+  const markUsed = (wid: string) => {
+    const next = (usedCounts.get(wid) || 0) + 1;
+    usedCounts.set(wid, next);
+    if (next >= capOf(wid)) exhausted.add(wid);
+  };
+
+  // Mark weapons with cap 0 as exhausted immediately
+  if (weaponCopyCaps) {
+    for (const [wid, cap] of Object.entries(weaponCopyCaps)) {
+      if (Math.floor(cap) <= 0) exhausted.add(wid);
+    }
+  }
+
+  let conflicts = 0;
+  for (const cl of claims) {
+    const curCount = usedCounts.get(cl.wid) || 0;
+    if (curCount < capOf(cl.wid)) {
+      markUsed(cl.wid);
+      continue;
+    }
+
+    const ch = charMap[cl.cid];
+    const slotRef = slotsByRoom[cl.rIdx][cl.sIdx];
+    const rep = pickBestF2PWeaponForAgent(ch, wepMap, exhausted);
+    let chosenWid = "";
+    let chosenRef = 5;
+
+    if (rep.wid && wepMap[rep.wid] && (usedCounts.get(rep.wid) || 0) < capOf(rep.wid)) {
+      chosenWid = rep.wid;
+      chosenRef = rep.ref;
+    } else {
+      const compat = Object.values(wepMap)
+        .filter((w) => w.wt === ch.wt && (usedCounts.get(w.id) || 0) < capOf(w.id))
+        .sort((a, b) => (a.r === "A" ? 0 : 1) - (b.r === "A" ? 0 : 1));
+      if (compat.length > 0) {
+        chosenWid = compat[0].id;
+        chosenRef = compat[0].r === "S" ? (compat[0].id === "14155" ? 5 : 1) : 5;
+      }
+    }
+
+    if (chosenWid) {
+      slotRef.wid = chosenWid;
+      slotRef.ref = chosenRef;
+      changedRooms[cl.rIdx] = true;
+      markUsed(chosenWid);
+    } else {
+      conflicts++;
+    }
+  }
+
+  return { slotsByRoom, changedRooms, conflicts };
 }
 
 function compareSolutionMetrics(
@@ -842,12 +1006,19 @@ export async function solveMultiTeamEndgame(
     };
   }
 
+  const isIndependentRoom = (bp: EndgameBossPreset): boolean =>
+    Boolean(bp.mode === "da" && bp.isAdversity && !opts.enforceAdversityDisjoint);
+  const isIndependentFlags = resolvedBosses.map(isIndependentRoom);
+  const enforceUniqueWeapons = opts.enforceUniqueWeapons ?? resolvedBosses.some((b) => b.mode === "shiyu");
+
   const ownedSet = req.ownedCharIds ? new Set(req.ownedCharIds.filter((id) => Boolean(charMap[id]))) : null;
   const fullPool: AgentDef[] = Object.values(charMap).filter((c) => !ownedSet || ownedSet.has(c.id));
 
-  if (fullPool.length < resolvedBosses.length * 3) {
+  const lockedRoomCount = resolvedBosses.filter((bp) => !isIndependentRoom(bp)).length;
+  const requiredPoolSize = Math.max(lockedRoomCount * 3, resolvedBosses.length > 0 ? 3 : 0);
+  if (fullPool.length < requiredPoolSize) {
     warnings.push(
-      `可用角色数 (${fullPool.length}) 少于 ${resolvedBosses.length} 路满编所需 (${resolvedBosses.length * 3} 人)，可能无法排出完全不撞人的满编阵容。`
+      `可用角色数 (${fullPool.length}) 少于互斥房间满编所需 (${requiredPoolSize} 人)，可能无法排出完全不撞人的满编阵容。`
     );
   }
 
@@ -865,9 +1036,10 @@ export async function solveMultiTeamEndgame(
   const getConstraint = (roomIdx: number, bossId: string): RoomConstraint | undefined =>
     req.roomConstraints?.[bossId] || req.roomConstraints?.[String(roomIdx)];
 
-  // Validate locked agent collisions across rooms early
+  // Validate locked agent collisions across mutually-locked rooms early (independent Adversity rooms do not collide)
   const lockedOwner = new Map<string, number>();
   resolvedBosses.forEach((bp, rIdx) => {
+    if (isIndependentFlags[rIdx]) return;
     const c = getConstraint(rIdx, bp.id);
     for (const cid of c?.lockedCids || []) {
       if (lockedOwner.has(cid)) {
@@ -908,29 +1080,35 @@ export async function solveMultiTeamEndgame(
     fastMode: boolean,
     preferredBangbooId?: string,
     presetFourPcs?: [string | null, string | null, string | null],
-    forcedBangbooId?: string
+    forcedBangbooId?: string,
+    overrideSlots?: SlotConfig[]
   ): RoomSquadCandidate | null => {
-    const rawSlots = orderedTrio.map((ch, i) =>
-      createSolverSlot(
-        ch.id,
-        charMap,
-        wepMap,
-        useF2PWeps,
-        rollBudget,
-        req.syncedSlotsByCid,
-        presetFourPcs?.[i] ?? null
-      )
-    );
-    if (rawSlots.some((s) => !s)) return null;
+    let dedupSlots: SlotConfig[];
+    if (overrideSlots && overrideSlots.length === 3) {
+      dedupSlots = overrideSlots.map((s) => deepClone(s));
+    } else {
+      const rawSlots = orderedTrio.map((ch, i) =>
+        createSolverSlot(
+          ch.id,
+          charMap,
+          wepMap,
+          useF2PWeps,
+          rollBudget,
+          req.syncedSlotsByCid,
+          presetFourPcs?.[i] ?? null
+        )
+      );
+      if (rawSlots.some((s) => !s)) return null;
 
-    const dedupSlots = deduplicateSquadUniqueWeapons(
-      deduplicateSquadAuraSets(rawSlots as SlotConfig[], charMap, discSets),
-      charMap,
-      wepMap
-    ) as SlotConfig[];
+      dedupSlots = deduplicateSquadUniqueWeapons(
+        deduplicateSquadAuraSets(rawSlots as SlotConfig[], charMap, discSets),
+        charMap,
+        wepMap
+      ) as SlotConfig[];
+    }
 
     const goldBd = analyzeTeamGoldCost(dedupSlots, charMap, wepMap);
-    if (goldBd.totalGold > maxGoldPerTeam) return null;
+    if (!overrideSlots && goldBd.totalGold > maxGoldPerTeam) return null;
 
     const rankedBb = rankBangboosForSquad(orderedTrio, availableBangboos, req.bangbooStarMap, preferredBangbooId);
     const chosenBbId = forcedBangbooId || rankedBb[0] || "none";
@@ -1031,9 +1209,11 @@ export async function solveMultiTeamEndgame(
     });
 
     const bannedSet = new Set<string>(constraint?.bannedCids || []);
-    // Agents locked in OTHER rooms are effectively unavailable in this room
-    for (const [lCid, ownerRoom] of lockedOwner.entries()) {
-      if (ownerRoom !== rIdx) bannedSet.add(lCid);
+    // Agents locked in OTHER mutually-locked rooms are unavailable here; independent Adversity rooms can reuse them
+    if (!isIndependentFlags[rIdx]) {
+      for (const [lCid, ownerRoom] of lockedOwner.entries()) {
+        if (ownerRoom !== rIdx) bannedSet.add(lCid);
+      }
     }
 
     const lockedCids = (constraint?.lockedCids || []).filter(
@@ -1363,14 +1543,15 @@ export async function solveMultiTeamEndgame(
       }
 
       const origRoomIdx = searchOrder[depth];
+      const isIndep = isIndependentFlags[origRoomIdx];
       const list = indexedRoomCands[depth];
       for (let i = 0; i < list.length; i++) {
         const entry = list[i];
-        if ((usedMask & entry.mask) !== 0n) continue;
+        if (!isIndep && (usedMask & entry.mask) !== 0n) continue;
         curPicked[origRoomIdx] = entry.cand;
         dfs(
           depth + 1,
-          usedMask | entry.mask,
+          isIndep ? usedMask : (usedMask | entry.mask),
           accScore + entry.cand.roomScore,
           Math.min(accMinScore, entry.cand.roomScore),
           Math.min(accMinRatio, entry.ratio),
@@ -1384,21 +1565,39 @@ export async function solveMultiTeamEndgame(
     dfs(0, 0n, 0, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, 0);
   }
 
-  // Finalize Top-N plans with unique Bangboo resolution + deduplicated exact simulation across all allowed stage buffs
-  req.onProgress?.({ done: 86, total: 100, stage: "精确复核邦布互斥、最优增益与终局分数..." });
+  // Finalize Top-N plans with unique Bangboo resolution + cross-room W-Engine lock + exact simulation
+  req.onProgress?.({ done: 86, total: 100, stage: "精确复核邦布/音擎互斥、最优增益与终局分数..." });
   const finalSolutions: MultiTeamSolution[] = [];
   const exactRoomCache = new Map<string, RoomSquadCandidate>();
 
   for (let sIdx = 0; sIdx < topPicks.length; sIdx++) {
     if (await maybeYield(sIdx + 1)) break;
     const pick = topPicks[sIdx];
-    const { chosenIds, conflicts } = assignUniqueBangboos(pick.pickedByOrigRoom, enforceUniqueBangboo);
+    const { chosenIds, conflicts } = assignUniqueBangboos(
+      pick.pickedByOrigRoom,
+      enforceUniqueBangboo,
+      isIndependentFlags
+    );
+    const {
+      slotsByRoom,
+      changedRooms,
+      conflicts: weaponConflicts
+    } = assignUniqueWeaponsAcrossRooms(
+      pick.pickedByOrigRoom,
+      isIndependentFlags,
+      enforceUniqueWeapons,
+      opts.weaponCopyCaps,
+      charMap,
+      wepMap
+    );
 
     const finalizedRooms: RoomSquadCandidate[] = [];
     for (let rIdx = 0; rIdx < pick.pickedByOrigRoom.length; rIdx++) {
       const roomCand = pick.pickedByOrigRoom[rIdx];
       const assignedBbId = chosenIds[rIdx];
-      const exactKey = `${rIdx}|${roomCand.cids.join(",")}|${assignedBbId}`;
+      const overrideSlots = changedRooms[rIdx] ? slotsByRoom[rIdx] : undefined;
+      const wepSig = (overrideSlots || roomCand.slots).map((s) => `${s.wid}:${s.ref}`).join(",");
+      const exactKey = `${rIdx}|${roomCand.cids.join(",")}|${assignedBbId}|${wepSig}`;
       let exact = exactRoomCache.get(exactKey);
       if (!exact) {
         const bp = resolvedBosses[rIdx];
@@ -1421,7 +1620,8 @@ export async function solveMultiTeamEndgame(
             true,
             assignedBbId,
             undefined,
-            assignedBbId
+            assignedBbId,
+            overrideSlots
           );
           if (stProbe) winStage = stProbe.stageId;
         }
@@ -1434,14 +1634,21 @@ export async function solveMultiTeamEndgame(
           false,
           assignedBbId,
           undefined,
-          assignedBbId
+          assignedBbId,
+          overrideSlots
         );
-        exact = resim || { ...roomCand, bangbooId: assignedBbId };
+        exact = resim || { ...roomCand, bangbooId: assignedBbId, slots: overrideSlots || roomCand.slots };
         exactRoomCache.set(exactKey, exact);
       }
       finalizedRooms.push(exact);
     }
 
+    const acctGold = computeAccountGoldAcrossTeams(
+      finalizedRooms.map((r) => r.slots),
+      charMap,
+      wepMap,
+      enforceSingleAnniv31
+    );
     const totalScore = finalizedRooms.reduce((acc, r) => acc + r.roomScore, 0);
     const minScore = finalizedRooms.reduce((m, r) => Math.min(m, r.roomScore), Number.POSITIVE_INFINITY);
     const minTargetRatio = finalizedRooms.reduce(
@@ -1470,11 +1677,12 @@ export async function solveMultiTeamEndgame(
       minTargetRatio: Number.isFinite(minTargetRatio) ? minTargetRatio : 0,
       roomsClearedCount,
       allTargetsMet,
-      accountTotalGold: pick.totalGold,
-      accountLimitedSCount: pick.limitedSCount,
-      anniv31GlobalCid: pick.anniv31GlobalCid,
-      anniv31GlobalName: pick.anniv31GlobalName,
+      accountTotalGold: acctGold.totalGold,
+      accountLimitedSCount: acctGold.limitedSCount,
+      anniv31GlobalCid: acctGold.anniv31GlobalCid,
+      anniv31GlobalName: acctGold.anniv31GlobalName,
       bangbooConflicts: conflicts,
+      weaponConflicts,
       summaryTag
     });
   }
@@ -1569,7 +1777,21 @@ export async function solveMultiTeamDiscAllocation(
     }
   }
 
-  const globalForbiddenUids = new Set<string>();
+  const isIndependentFlags = updatedRooms.map((r) => {
+    const bp = bossById.get(r.bossId);
+    return Boolean(bp && bp.mode === "da" && bp.isAdversity && !params.enforceAdversityDisjoint);
+  });
+  const sharedForbiddenUids = new Set<string>();
+  const indepForbiddenByRoom = new Map<number, Set<string>>();
+  const getForbiddenForRoom = (rIdx: number): Set<string> => {
+    if (!isIndependentFlags[rIdx]) return sharedForbiddenUids;
+    let s = indepForbiddenByRoom.get(rIdx);
+    if (!s) {
+      s = new Set<string>();
+      indepForbiddenByRoom.set(rIdx, s);
+    }
+    return s;
+  };
   const assignedDiscUidsByCid: Record<string, string[]> = {};
   const borrowDiffs: DiscBorrowDiff[] = [];
   let cancelled = false;
@@ -1611,6 +1833,7 @@ export async function solveMultiTeamDiscAllocation(
     const bp = bossById.get(room.bossId);
     const ch = charMap[cid];
     if (!bp || !ch) continue;
+    const roomForbiddenUids = getForbiddenForRoom(roomIdx);
 
     params.onProgress?.({
       done: Math.round((tIdx / Math.max(1, tasks.length)) * 90),
@@ -1658,7 +1881,7 @@ export async function solveMultiTeamDiscAllocation(
     const availSlotMask = [false, false, false, false, false, false];
     for (const d of params.discPool) {
       if (!d) continue;
-      if (d.uid && globalForbiddenUids.has(String(d.uid))) continue;
+      if (d.uid && roomForbiddenUids.has(String(d.uid))) continue;
       const sNum = Math.max(1, Math.min(6, Number(d.slot) || 1));
       availSlotMask[sNum - 1] = true;
     }
@@ -1674,7 +1897,7 @@ export async function solveMultiTeamDiscAllocation(
       discPool: params.discPool,
       ch,
       relevantKeys,
-      forbiddenUids: globalForbiddenUids,
+      forbiddenUids: roomForbiddenUids,
       fallbackPieces: room.slots[slotIdx].pieces,
       topKVerifyCount: 16,
       evalCombo: (cand) => {
@@ -1765,7 +1988,7 @@ export async function solveMultiTeamDiscAllocation(
         const piece = opt.bestPieces[pIdx];
         if (!piece?.uid) continue;
         const uidStr = String(piece.uid);
-        globalForbiddenUids.add(uidStr);
+        roomForbiddenUids.add(uidStr);
         assignedUids.push(uidStr);
         if (piece.equippedBy && piece.equippedBy !== cid) {
           borrowDiffs.push({
@@ -1782,7 +2005,8 @@ export async function solveMultiTeamDiscAllocation(
           });
         }
       }
-      assignedDiscUidsByCid[cid] = assignedUids;
+      const assignKey = assignedDiscUidsByCid[cid] ? `${cid}@R${roomIdx + 1}` : cid;
+      assignedDiscUidsByCid[assignKey] = assignedUids;
     }
   }
 

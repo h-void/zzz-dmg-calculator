@@ -79,6 +79,10 @@ import {
   analyzeTeamDilution
 } from "../engine/dilutionEngine";
 import { evaluateTimelineBlockDetail, getMoveCatLabelZh } from "../engine/blockInspector";
+import {
+  type CeilingAndSensitivityResult,
+  evaluateTheoreticalCeilingAndSensitivity
+} from "../engine/actionStateMachine";
 import { type GoldMatrixResult, computeGoldMatrix } from "../engine/goldMatrix";
 import {
   ENDGAME_BOSS_PRESETS,
@@ -228,6 +232,21 @@ let goldMatrixMemoKey = "";
 let goldMatrixMemoVal: GoldMatrixResult | null = null;
 let goldMatrixLoading = false;
 let goldMatrixReqSeq = 0;
+let ceilingMemoKey = "";
+let ceilingMemoVal: CeilingAndSensitivityResult | null = null;
+
+function getMemoizedCeilingAnalysis(sim: any): CeilingAndSensitivityResult {
+  if (ceilingMemoKey === currentSimSignature && ceilingMemoVal) {
+    return ceilingMemoVal;
+  }
+  ceilingMemoVal = evaluateTheoreticalCeilingAndSensitivity(
+    sim,
+    appStore.state.env,
+    getSquadEndgameMeta(sim)
+  );
+  ceilingMemoKey = currentSimSignature;
+  return ceilingMemoVal;
+}
 
 function resolveEffectiveSlotFourPc(sl: SlotConfig | null): string {
   if (!sl || !sl.cid || !CHAR_MAP[sl.cid]) return "无";
@@ -1351,7 +1370,17 @@ function renderLiveTelemetryBar(sim: any) {
 
     ${
       sim.activeCount > 0
-        ? `
+        ? (() => {
+            const ceil = getMemoizedCeilingAnalysis(sim);
+            const tc = ceil.theoreticalCeiling;
+            const sens = ceil.executionSensitivity;
+            const isShiyu = ceil.mode === "shiyu";
+            const ceilVal = isShiyu ? tc.ceilingShiyuScore : tc.ceilingDaScore;
+            const p90Val = isShiyu ? sens.p90.shiyuScore : sens.p90.daScore;
+            const p50Val = isShiyu ? sens.p50.shiyuScore : sens.p50.daScore;
+            const highCliff = sens.cliffWarnings.find((w) => w.severity === "high" || w.severity === "warn");
+            const srcTag = tc.frameSource === "blk_exact" ? ".blk实帧" : "60fps校准";
+            return `
       <div class="tele-benchmark-strip" title="${escHtml(bmStripTitle)}">
         <button type="button" class="tele-bm-cell" data-rail-jump="env">
           <span class="tele-bm-k">${eg.isAdversity ? "危局绝境" : "危局参考线"}</span>
@@ -1364,7 +1393,22 @@ function renderLiveTelemetryBar(sim: any) {
           <span class="tele-bm-tag ${eg.shiyuGradeClass}">${escHtml(eg.shiyuGradeLabel)}</span>
         </button>
       </div>
-    `
+      <div class="tele-ceiling-strip" style="margin-top:6px;padding:7px 9px;border-radius:10px;border:1px solid var(--border);background:color-mix(in srgb,var(--surface-2,var(--card)) 82%,transparent);font-size:11px;">
+        <div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap;">
+          <strong>理论极限上限 <span class="badge b-info mono" style="font-size:10px;">${srcTag}</span></strong>
+          <span class="mono" style="color:var(--primary);font-weight:800;">${fmtNum(ceilVal)} 分 · 时停省 ${tc.timerFreezeSavedSec.toFixed(1)}s</span>
+        </div>
+        <div class="muted mono" style="margin-top:3px;line-height:1.4;">
+          实战区间 P90~P50：${fmtNum(p90Val)} ~ ${fmtNum(p50Val)}（波动 ${sens.practicalSpreadPct.toFixed(1)}%）
+        </div>
+        ${
+          highCliff
+            ? `<div class="badge ${highCliff.severity === "high" ? "b-warn" : "b-info"}" style="margin-top:4px;font-size:10.5px;" title="${escHtml(highCliff.detail)}">断轴悬崖：${escHtml(highCliff.title)}</div>`
+            : ""
+        }
+      </div>
+    `;
+          })()
         : ""
     }
 
@@ -5260,6 +5304,58 @@ function renderSection04SwapAndTimeline(sim: any) {
         .join("")}
     </div>
 
+    ${(() => {
+      if (!active.length) return "";
+      const ceil = getMemoizedCeilingAnalysis(sim);
+      const tc = ceil.theoreticalCeiling;
+      const sens = ceil.executionSensitivity;
+      const isShiyu = ceil.mode === "shiyu";
+      const srcTag = tc.frameSource === "blk_exact" ? ".blk 实测帧表" : "60 FPS 校准帧表";
+      const tierRows = [
+        { label: "Layer 1 理论极限 (0f)", dps: tc.ceilingDps, score: isShiyu ? tc.ceilingShiyuScore : tc.ceilingDaScore, extra: `时停省 ${tc.timerFreezeSavedSec.toFixed(1)}s · 拦截CD冲突 ${tc.switchCdViolationsPrevented} 次`, cls: "b-ok" },
+        { label: sens.p90.label, dps: sens.p90.dps, score: isShiyu ? sens.p90.shiyuScore : sens.p90.daScore, extra: `${sens.p90.deltaPct}% (${sens.p90.delayMs}ms延迟)`, cls: "b-info" },
+        { label: sens.p50.label, dps: sens.p50.dps, score: isShiyu ? sens.p50.shiyuScore : sens.p50.daScore, extra: `${sens.p50.deltaPct}% (${sens.p50.delayMs}ms延迟)`, cls: "b-info" },
+        { label: sens.p20.label, dps: sens.p20.dps, score: isShiyu ? sens.p20.shiyuScore : sens.p20.daScore, extra: `${sens.p20.deltaPct}%${sens.p20.missedParry ? " · 漏黄光" : ""}`, cls: "b-warn" }
+      ];
+      return `
+      <div class="card" style="margin:10px 0;padding:10px 12px;border:1px solid var(--border);background:color-mix(in srgb,var(--surface-2,var(--card)) 88%,transparent);">
+        <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <strong>理论极限上限 vs 实战断轴容错</strong>
+            <span class="badge b-info mono">${srcTag}</span>
+            <span class="badge mono">${ceil.logicFps} FPS · ${ceil.stageDurationFrames}f</span>
+          </div>
+          <span class="muted mono" style="font-size:11px;">有效动作 ${tc.effectiveActionsCount} · 失衡窗 ${tc.stunWindowsCount} · 紊乱/异放 ${tc.anomalyProcsCount}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:6px;">
+          ${tierRows
+            .map(
+              (tr) => `
+            <div style="padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--card);">
+              <div class="row" style="justify-content:space-between;gap:4px;">
+                <span style="font-size:11px;font-weight:700;">${escHtml(tr.label)}</span>
+                <span class="badge ${tr.cls} mono" style="font-size:10px;">${fmtNum(tr.score)}分</span>
+              </div>
+              <div class="mono" style="font-size:12px;font-weight:800;margin-top:2px;">DPS ${fmtNum(tr.dps)}/s</div>
+              <div class="muted mono" style="font-size:10.5px;">${escHtml(tr.extra)}</div>
+            </div>`
+            )
+            .join("")}
+        </div>
+        ${
+          sens.cliffWarnings.length > 0
+            ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px;">
+                ${sens.cliffWarnings
+                  .map(
+                    (w) => `<span class="badge ${w.severity === "high" ? "b-warn" : w.severity === "warn" ? "b-warn" : "b-info"}" title="${escHtml(w.detail)}">⚠ ${escHtml(w.title)}</span>`
+                  )
+                  .join("")}
+              </div>`
+            : `<div class="muted" style="font-size:11px;margin-top:6px;">✓ 当前轴线在 P90~P50 延迟范围内未检测到掉星或跨时间档位断轴悬崖。</div>`
+        }
+      </div>`;
+    })()}
+
     <details class="physics-drawer" id="physicsDrawerEl" ${physicsDrawerOpen ? "open" : ""}>
       <summary>
         <span>八维合轴底层物理参数精调矩阵</span>
@@ -7128,7 +7224,7 @@ function renderSection06Environment() {
       <div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
         <div>
           <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">
-            <div class="sec-mini-title" style="margin:0;">v3.4.1 危局强袭战 &amp; 式舆第五防线首领档期档案（实时模拟当前队过本表现）</div>
+            <div class="sec-mini-title" style="margin:0;">v3.4.2 危局强袭战 &amp; 式舆第五防线首领档期档案（实时模拟当前队过本表现）</div>
             ${
               activeBoss
                 ? `<span class="badge b-ok">当前已套用：${escHtml(activeBoss.name.split(/[（(]/)[0].trim())}</span>`

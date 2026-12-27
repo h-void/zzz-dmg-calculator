@@ -50,7 +50,7 @@ export interface PlannerPanelCallbacks {
   onRefreshUI: () => void;
 }
 
-type ScenarioId = "da_cur_3" | "da_cur_4" | "shiyu_cur_3" | "da_next_3";
+type ScenarioId = "da_cur_3" | "da_cur_4" | "shiyu_cur_3" | "da_next_3" | "shiyu_next_3" | "da_arc_341";
 
 interface ScenarioSpec {
   id: ScenarioId;
@@ -63,26 +63,38 @@ const PLANNER_SCENARIOS: ScenarioSpec[] = [
   {
     id: "da_cur_3",
     label: "当期危局 3 试炼",
-    shortDesc: "v3.4.1 新生之结 / 法厄同 / 特里薇亚（9人不重 · 9★满星）",
-    bossIds: ["da_v34_cur_1", "da_v34_cur_2", "da_v34_cur_3"]
+    shortDesc: "v3.4.2 S52 冥宁芙·刻琳 / 叶释渊 / 3.0基塔布鲁（9人不重 · 9★满星）",
+    bossIds: ["da_v34_next_t1", "da_v34_next_t2", "da_v34_next_t3"]
   },
   {
     id: "da_cur_4",
     label: "当期危局 3+1 绝境",
-    shortDesc: "3 试炼 + 绝境·异构库萨里库（12人不重 · 全奖规划）",
-    bossIds: ["da_v34_cur_1", "da_v34_cur_2", "da_v34_cur_3", "da_v34_adv_1"]
+    shortDesc: "3 试炼 + 绝境·3.0基塔布鲁（9人试炼+绝境可复用主力 · 绝境3万3★满奖）",
+    bossIds: ["da_v34_next_t1", "da_v34_next_t2", "da_v34_next_t3", "da_v34_next_1"]
   },
   {
     id: "shiyu_cur_3",
-    label: "当期式舆 3.4.1 三间",
-    shortDesc: "12/11 第五防线 5-1/5-2/5-3（9人不重 · 冲10万 S+）",
-    bossIds: ["shiyu_v34_p1_r1", "shiyu_v34_p1_r2", "shiyu_v34_p1_r3"]
+    label: "当期式舆 3.4.2 三间",
+    shortDesc: "12/25 第五防线 P64 5-1/5-2/5-3（9人不重+锁音擎驱动盘 · 冲10万S+）",
+    bossIds: ["shiyu_v34_p2_r1", "shiyu_v34_p2_r2", "shiyu_v34_p2_r3"]
   },
   {
     id: "da_next_3",
-    label: "12/18 危局二期预告",
-    shortDesc: "v3.4.2 新生之结 / 叶释渊 / 基塔布鲁（提前演练）",
-    bossIds: ["da_v34_next_t1", "da_v34_next_t2", "da_v34_next_t3"]
+    label: "01/01 危局 S53 预告",
+    shortDesc: "v3.4.3 魇缚者·叶释渊 / 3.0基塔布鲁 / 司祭（提前演练）",
+    bossIds: ["da_v34_s53_t1", "da_v34_s53_t2", "da_v34_s53_t3"]
+  },
+  {
+    id: "shiyu_next_3",
+    label: "01/08 式舆 3.4.3 预告",
+    shortDesc: "第五防线 P65 5-1/5-2/5-3（提前演练 · 锁音擎驱动盘）",
+    bossIds: ["shiyu_v34_p3_r1", "shiyu_v34_p3_r2", "shiyu_v34_p3_r3"]
+  },
+  {
+    id: "da_arc_341",
+    label: "往期危局 3.4.1",
+    shortDesc: "S51 新生之结 / 法厄同 / 特里薇亚（归档复盘）",
+    bossIds: ["da_v34_cur_1", "da_v34_cur_2", "da_v34_cur_3"]
   }
 ];
 
@@ -249,11 +261,16 @@ function renderRoomConstraintsHtml(scenario: ScenarioSpec): string {
             baseMech.totalSec > 0
               ? `<span class="badge mono" title="${escHtml(baseMech.summary || "")}">机制~${Math.round(baseMech.totalSec)}s</span>`
               : "";
+          const ruleBadgeTag = bp.isAdversity
+            ? `<span class="badge b-ok" title="绝境不锁试炼角色/音擎/驱动盘/邦布；24管血表 3★ 满奖线为 30,000 分">绝境独立不锁人 · 3★≥30,000</span>`
+            : bp.mode === "shiyu"
+            ? `<span class="badge b-info" title="式舆第五防线三间互斥锁定角色、音擎与驱动盘">锁音擎&amp;驱动盘</span>`
+            : "";
           return `
             <div class="pl-room-setup-card">
               <div class="row" style="justify-content:space-between;gap:6px;">
                 <strong>第 ${idx + 1} 路 · ${escHtml(bp.name.replace(/^.*?·\s*/, ""))}</strong>
-                <div class="row" style="gap:4px;flex-wrap:wrap;">${weakTags}${resTags}${parryTag}${clashTag}${mechSecTag}</div>
+                <div class="row" style="gap:4px;flex-wrap:wrap;">${ruleBadgeTag}${weakTags}${resTags}${parryTag}${clashTag}${mechSecTag}</div>
               </div>
               <div class="muted" style="font-size:11px;margin:2px 0 6px;">${escHtml(bp.roomMods?.mechanicSummary || bp.subtitle)}</div>
               <div class="pl-chip-row">
@@ -351,7 +368,14 @@ function renderSolutionBodyHtml(
         ${
           sol.bangbooConflicts > 0
             ? `<span class="badge b-warn">邦布池不足，${sol.bangbooConflicts} 路空置</span>`
+            : res.bosses.some((b) => b.mode === "shiyu") && (sol.weaponConflicts || 0) === 0
+            ? `<span class="badge b-ok">角色/邦布/S音擎 0 撞车</span>`
             : `<span class="badge b-ok">角色与邦布 0 撞车</span>`
+        }
+        ${
+          (sol.weaponConflicts || 0) > 0
+            ? `<span class="badge b-warn">音擎库存不足，${sol.weaponConflicts} 处冲突</span>`
+            : ""
         }
       </div>
       <div class="row" style="gap:6px;flex-wrap:wrap;">
@@ -601,9 +625,12 @@ function bindPlannerEvents(
         returnFocusEl: btn,
         onSelect: (cid) => {
           if (!cid) return;
-          // Remove from other rooms' locks and this room's bans
-          for (const rc of Object.values(PLANNER_STATE.roomConstraints)) {
-            if (rc.lockedCids) rc.lockedCids = rc.lockedCids.filter((x) => x !== cid);
+          // Remove from other mutually-locked rooms' locks (allow reusing between Trials and Adversity)
+          if (!bp?.isAdversity) {
+            for (const [otherBid, rc] of Object.entries(PLANNER_STATE.roomConstraints)) {
+              if (otherBid === bid || getBossById(otherBid)?.isAdversity) continue;
+              if (rc.lockedCids) rc.lockedCids = rc.lockedCids.filter((x) => x !== cid);
+            }
           }
           const c = getOrInitConstraint(bid);
           c.bannedCids = (c.bannedCids || []).filter((x) => x !== cid);

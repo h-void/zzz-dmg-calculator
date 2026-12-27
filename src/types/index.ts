@@ -148,7 +148,7 @@ export interface StageBuffRule {
   /** Optional element filter for the recipient agent (e.g. ["Fire"], ["Ice", "Ether"], ["Wind"]) */
   elems?: Array<ElementCode | string>;
   /** Optional squad-level mechanic requirement */
-  requireTeam?: "veil" | "anomCrit" | "elecAnom" | "fireAnom" | "anomaly" | "armorer";
+  requireTeam?: "veil" | "anomCrit" | "elecAnom" | "fireAnom" | "anomaly" | "anom2" | "anom3" | "armorer" | "hasDefense";
   dmg?: number;
   dmg_basic?: number;
   atk_pct?: number;
@@ -793,6 +793,9 @@ export type WorkerRequest =
           topSolutions?: number;
           enforceUniqueBangboo?: boolean;
           enforceSingleAnniv31?: boolean;
+          enforceAdversityDisjoint?: boolean;
+          enforceUniqueWeapons?: boolean;
+          weaponCopyCaps?: Record<string, number>;
         };
       };
     }
@@ -822,3 +825,47 @@ export type WorkerResponse =
       elapsedMs: number;
       error: string;
     };
+
+export type ActionCategory =
+  | "basic"
+  | "ex"
+  | "ult"
+  | "chain"
+  | "assist_followup"
+  | "dodge_counter"
+  | "special_branch";
+
+export interface ActionFrameSpec {
+  actionId: string;
+  label: string;
+  cat: ActionCategory;
+  skillDmgIds: number[];
+  /** Total animation clip duration in canonical 60 FPS logic frames */
+  totalFrames: number;
+  /** Earliest legal swap-cancel frame (AnimatorEventSwitchPhaseEntry) */
+  firstSwapFrame: number;
+  /** Earliest dodge-cancel frame */
+  firstDodgeCancelFrame: number;
+  /** Earliest combo follow-up transition frame */
+  firstComboFrame: number;
+  /** Sub-hit impact frames within [0, totalFrames] */
+  hitFrames: number[];
+  /** Attacker hitlag frames (ConfigEntityAttackProperty.AttackerFrameHalt) */
+  frameHaltTotal: number;
+  /** Stage countdown freeze frames (AnimatorEventPushStopLogicTimerEntry..Pop) */
+  timerFreezeFrames: number;
+  invulnRanges?: Array<[number, number]>;
+  energyCost?: number;
+  decibelCost?: number;
+  gaugeCost?: Record<string, number>;
+  gaugeGain?: Record<string, number>;
+  requiresEntry?: "parry_assist" | "evasive_assist" | "quick_assist" | "chain" | "stun_window";
+  triggersQuickAssist?: boolean;
+  triggersPolarityDisorder?: boolean;
+  triggersTotalize?: boolean;
+  triggersJinmie?: boolean;
+  safety?: "safe_iframe" | "assist_protected" | "unsafe_exposed";
+  buffTag?: { id: string; label: string; dur: number };
+  frameSource: "blk_exact" | "db_hybrid";
+}
+

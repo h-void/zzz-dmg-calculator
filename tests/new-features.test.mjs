@@ -618,7 +618,7 @@ test("v3.4.1 Counter Assist (反制支援/角力) roster, boss eligibility & cla
 test("Structured mid-fight boss mechanic phases, × Chain Parry defAssistCount & additive Shiyu downtime", () => {
   const byId = Object.fromEntries(egMod.ENDGAME_BOSS_PRESETS.map((b) => [b.id, b]));
   const combatBosses = egMod.ENDGAME_BOSS_PRESETS.filter((b) => b.mode !== "dummy");
-  assert.equal(combatBosses.length, 15, "Expected 15 combat endgame boss presets");
+  assert.equal(combatBosses.length, 25, "Expected 25 combat endgame boss presets");
 
   // 1) Every combat boss defines structured mechanicPhases with positive baseline seconds; dummy has 0
   for (const bp of combatBosses) {

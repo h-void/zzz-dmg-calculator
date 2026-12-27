@@ -16,6 +16,7 @@ import {
   resolveAgentAnomalyBar,
   resolveBarParentElem
 } from "./anomalyEngine";
+import { summarizeAvatarDbSkills } from "../data/dbSkillRegistry";
 import { CORE_BUFF_SCALE } from "./constants";
 import { calcBuildupResMult, calcDazeResMult } from "./formulas";
 import {
@@ -895,25 +896,55 @@ export const SPECIFIC_CHAR_MOVES: any = {
 
 const MOVE_POOL_CACHE = new Map<string, { list: any[]; byKey: Map<string, any> }>();
 
-function getOrBuildMovePoolEntry(ch: any, mLevel = 0): { list: any[]; byKey: Map<string, any> } {
+function getOrBuildMovePoolEntry(ch: any, mLevel = 0, skillLv = 12): { list: any[]; byKey: Map<string, any> } {
   const mKey = ch.id === "1211" ? (mLevel >= 1 ? 1 : 0) : 0;
-  const cacheKey = `${ch.id}|${ch.n}|${ch.wt}|${mKey}|${ch.prof?.has_ether_veil ? 1 : 0}`;
+  const effSkillLv = Math.min(16, Math.max(1, Math.round((Number(skillLv) || 12) + (mLevel >= 5 ? 4 : mLevel >= 3 ? 2 : 0))));
+  const cacheKey = `${ch.id}|${ch.n}|${ch.wt}|${mKey}|${effSkillLv}|${ch.prof?.has_ether_veil ? 1 : 0}`;
   const hit = !ch.customSwapProfile ? MOVE_POOL_CACHE.get(cacheKey) : undefined;
   if (hit) return hit;
 
   const sp = getCharSwapProfile(ch);
   const rinaDur = mLevel >= 1 ? 11.0 : 5.5;
+  const dbSum = summarizeAvatarDbSkills(ch.id, effSkillLv);
+  const fallbackLvRatio = 1 + 0.048 * (effSkillLv - 12);
+  const getCatRatio = (cat: string): number => {
+    if (effSkillLv === 12) return 1;
+    const bucket =
+      cat === "ex" || cat === "qa"
+        ? dbSum?.ex
+        : cat === "basic"
+        ? dbSum?.basic
+        : cat === "dash"
+        ? dbSum?.parry
+        : cat === "chain"
+        ? dbSum?.chain
+        : cat === "ult"
+        ? dbSum?.ult
+        : null;
+    return bucket && bucket.ratioToLv12 > 0 ? bucket.ratioToLv12 : fallbackLvRatio;
+  };
+
   const rawSpecific = SPECIFIC_CHAR_MOVES[ch.id] || [];
   const specific = rawSpecific.map((mv: any) => {
+    let out = mv;
     if (ch.id === "1211" && mv.buffTag?.id === "rina") {
-      return { ...mv, buffTag: { ...mv.buffTag, dur: rinaDur, label: mLevel >= 1 ? "丽娜1影11s穿透" : "丽娜0影5.5s穿透" } };
+      out = { ...out, buffTag: { ...out.buffTag, dur: rinaDur, label: mLevel >= 1 ? "丽娜1影11s穿透" : "丽娜0影5.5s穿透" } };
     }
-    return mv;
+    if (effSkillLv !== 12) {
+      const ratio = getCatRatio(out.cat);
+      out = {
+        ...out,
+        mv: Math.round((Number(out.mv) || 0) * ratio),
+        daze: Math.round((Number(out.daze) || 0) * (1 + (ratio - 1) * 0.65))
+      };
+    }
+    return out;
   });
 
   const commit = sp.commitSec || 1.25;
   const isChan = sp.archetype === "channeled_lock";
   const hasVeil = !!ch.prof?.has_ether_veil;
+  const dbBacked = Boolean(dbSum);
 
   const generic = [
     {
@@ -922,12 +953,13 @@ function getOrBuildMovePoolEntry(ch: any, mLevel = 0): { list: any[]; byKey: Map
       cat: "ex",
       totalDur: isChan ? 2.65 : Math.max(1.30, commit + 0.45),
       minSwap: isChan ? 2.10 : 0.48,
-      mv: isChan ? 2350 : 1850,
-      daze: ch.wt === "Stun" ? 480 : 165,
-      anom: ch.wt === "Anomaly" ? 390 : 165,
+      mv: dbSum && dbSum.ex.mv > 0 ? Math.round(dbSum.ex.mv) : (isChan ? 2350 : 1850),
+      daze: dbSum && dbSum.ex.daze > 0 ? Math.round(Math.min(720, dbSum.ex.daze)) : (ch.wt === "Stun" ? 480 : 165),
+      anom: dbSum && dbSum.ex.anom > 0 ? Math.round(Math.min(560, dbSum.ex.anom)) : (ch.wt === "Anomaly" ? 390 : 165),
       energyCost: ch.wt === "Stun" ? 45 : 50,
-      energyGen: 0,
-      decibelGen: 340,
+      energyGen: dbSum && dbSum.ex.energyGen > 0 ? Math.round(dbSum.ex.energyGen * 10) / 10 : 0,
+      decibelGen: dbSum && dbSum.ex.decibelGen > 0 ? Math.round(dbSum.ex.decibelGen) : 340,
+      dbBacked,
       safety: isChan ? "unsafe_exposed" : "safe_iframe",
       triggersQA: (sp.qaOut || 0) >= 0.75,
       buffTag:
@@ -945,12 +977,13 @@ function getOrBuildMovePoolEntry(ch: any, mLevel = 0): { list: any[]; byKey: Map
       cat: "basic",
       totalDur: Math.max(1.55, commit + 0.65),
       minSwap: isChan ? 1.80 : Math.max(0.55, 1.85 - commit * 0.65),
-      mv: 2100,
-      daze: ch.wt === "Stun" ? 410 : 140,
-      anom: ch.wt === "Anomaly" ? 310 : 140,
+      mv: dbSum && dbSum.basic.mv > 0 ? Math.round(dbSum.basic.mv) : 2100,
+      daze: dbSum && dbSum.basic.daze > 0 ? Math.round(Math.min(540, dbSum.basic.daze)) : (ch.wt === "Stun" ? 410 : 140),
+      anom: dbSum && dbSum.basic.anom > 0 ? Math.round(Math.min(480, dbSum.basic.anom)) : (ch.wt === "Anomaly" ? 310 : 140),
       energyCost: 0,
-      energyGen: 15,
-      decibelGen: 270,
+      energyGen: dbSum && dbSum.basic.energyGen > 0 ? Math.round(dbSum.basic.energyGen * 10) / 10 : 15,
+      decibelGen: dbSum && dbSum.basic.decibelGen > 0 ? Math.round(dbSum.basic.decibelGen) : 270,
+      dbBacked,
       safety: sp.safety || "assist_protected"
     },
     {
@@ -959,12 +992,13 @@ function getOrBuildMovePoolEntry(ch: any, mLevel = 0): { list: any[]; byKey: Map
       cat: "dash",
       totalDur: 1.35,
       minSwap: 0.42,
-      mv: 1380,
-      daze: ch.wt === "Stun" ? 540 : 360,
-      anom: 165,
+      mv: dbSum && dbSum.parry.mv > 0 ? Math.round(dbSum.parry.mv) : 1380,
+      daze: dbSum && dbSum.parry.daze > 0 ? Math.round(Math.min(900, dbSum.parry.daze)) : (ch.wt === "Stun" ? 540 : 360),
+      anom: dbSum && dbSum.parry.anom > 0 ? Math.round(Math.min(400, dbSum.parry.anom)) : 165,
       energyCost: 0,
-      energyGen: 10,
-      decibelGen: 290,
+      energyGen: dbSum && dbSum.parry.energyGen > 0 ? Math.round(dbSum.parry.energyGen * 10) / 10 : 10,
+      decibelGen: dbSum && dbSum.parry.decibelGen > 0 ? Math.round(dbSum.parry.decibelGen) : 290,
+      dbBacked,
       safety: "assist_protected"
     },
     {
@@ -973,12 +1007,13 @@ function getOrBuildMovePoolEntry(ch: any, mLevel = 0): { list: any[]; byKey: Map
       cat: "chain",
       totalDur: 1.55,
       minSwap: 0.95,
-      mv: 2450,
-      daze: 120,
-      anom: ch.wt === "Anomaly" ? 280 : 210,
+      mv: dbSum && dbSum.chain.mv > 0 ? Math.round(dbSum.chain.mv) : 2450,
+      daze: dbSum && dbSum.chain.daze > 0 ? Math.round(Math.min(420, dbSum.chain.daze)) : 120,
+      anom: dbSum && dbSum.chain.anom > 0 ? Math.round(Math.min(480, dbSum.chain.anom)) : (ch.wt === "Anomaly" ? 280 : 210),
       energyCost: 0,
       energyGen: 10,
-      decibelGen: 360,
+      decibelGen: dbSum && dbSum.chain.decibelGen > 0 ? Math.round(dbSum.chain.decibelGen) : 360,
+      dbBacked,
       safety: "safe_iframe",
       buffTag:
         ch.id === "1031"
@@ -1013,12 +1048,13 @@ function getOrBuildMovePoolEntry(ch: any, mLevel = 0): { list: any[]; byKey: Map
       cat: "ult",
       totalDur: 2.25,
       minSwap: 1.55,
-      mv: 4250,
-      daze: ch.wt === "Stun" ? 660 : 260,
-      anom: ch.wt === "Anomaly" ? 440 : 220,
+      mv: dbSum && dbSum.ult.mv > 0 ? Math.round(dbSum.ult.mv) : 4250,
+      daze: dbSum && dbSum.ult.daze > 0 ? Math.round(Math.min(820, dbSum.ult.daze)) : (ch.wt === "Stun" ? 660 : 260),
+      anom: dbSum && dbSum.ult.anom > 0 ? Math.round(Math.min(600, dbSum.ult.anom)) : (ch.wt === "Anomaly" ? 440 : 220),
       energyCost: 0,
       energyGen: 14,
       decibelGen: 0,
+      dbBacked,
       safety: "safe_iframe"
     }
   ];
@@ -1037,8 +1073,8 @@ function getOrBuildMovePoolEntry(ch: any, mLevel = 0): { list: any[]; byKey: Map
   return entry;
 }
 
-export function getMovePoolForChar(ch: any, mLevel = 0) {
-  return getOrBuildMovePoolEntry(ch, mLevel).list;
+export function getMovePoolForChar(ch: any, mLevel = 0, skillLv = 12) {
+  return getOrBuildMovePoolEntry(ch, mLevel, skillLv).list;
 }
 
 export function calcSwapSecForMove(move: any, swapCfg: any) {
@@ -1110,7 +1146,9 @@ export function generateSmartTimeline(activeMembers: any[], swapCfg: any, env: a
     return blk;
   };
 
-  const pools = activeMembers.map((m) => getMovePoolForChar(m.ch, m.m ?? m.cfg?.m ?? 0));
+  const pools = activeMembers.map((m) =>
+    getMovePoolForChar(m.ch, m.m ?? m.cfg?.m ?? 0, m.cfg?.skillLv ?? 12)
+  );
   const pick = (mIdx: number, catPref: string) => {
     const pool = pools[mIdx];
     return pool.find((x: any) => x.cat === catPref) || pool[0];
@@ -1409,7 +1447,10 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
   const moveLookupByCid = new Map<string, Map<string, any>>();
   for (let i = 0; i < activeMembers.length; i++) {
     const m = activeMembers[i];
-    moveLookupByCid.set(m.ch.id, getOrBuildMovePoolEntry(m.ch, m.m ?? m.cfg?.m ?? 0).byKey);
+    moveLookupByCid.set(
+      m.ch.id,
+      getOrBuildMovePoolEntry(m.ch, m.m ?? m.cfg?.m ?? 0, m.cfg?.skillLv ?? 12).byKey
+    );
   }
 
   // Pass 1: Pure clone of input blocks (NEVER mutate caller's blocks!), normalize metadata & time span
@@ -1697,7 +1738,10 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
             if (r.requireTeam === "veil" && !teamHasVeil) continue;
             if (r.requireTeam === "anomCrit" && !teamHasAnomCrit) continue;
             if (r.requireTeam === "anomaly" && anomCount < 1) continue;
+            if (r.requireTeam === "anom2" && anomCount < 2) continue;
+            if (r.requireTeam === "anom3" && anomCount < 3) continue;
             if (r.requireTeam === "armorer" && armorerCount < 1) continue;
+            if (r.requireTeam === "hasDefense" && !activeMembers.some((x) => x.ch.wt === "Defense")) continue;
           }
           b += Number(r.buildup) || 0;
         }

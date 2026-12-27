@@ -1605,7 +1605,10 @@ export function resolveEffectiveStageBuff(rawStage: any, ch: any, ctx: any, room
         if (r.requireTeam === "veil" && !ctx?.teamHasVeil) continue;
         else if (r.requireTeam === "anomCrit" && !ctx?.teamHasAnomCrit) continue;
         else if (r.requireTeam === "anomaly" && (ctx?.anomCount || 0) < 1) continue;
+        else if (r.requireTeam === "anom2" && (ctx?.anomCount || 0) < 2) continue;
+        else if (r.requireTeam === "anom3" && (ctx?.anomCount || 0) < 3) continue;
         else if (r.requireTeam === "armorer" && (ctx?.armorerCount || 0) < 1) continue;
+        else if (r.requireTeam === "hasDefense" && (ctx?.defenseCount || 0) < 1) continue;
         else if (r.requireTeam === "elecAnom") {
           teamScale = Number(ctx?.elecAnomCov) || 0;
           if (teamScale <= 0) continue;
@@ -5241,6 +5244,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
   const armorerCount = activeMembers.filter(m => m.ch.wt === "Armorer").length;
   const stunCount = activeMembers.filter(m => m.ch.wt === "Stun").length;
   const attackCount = activeMembers.filter(m => m.ch.wt === "Attack").length;
+  const defenseCount = activeMembers.filter(m => m.ch.wt === "Defense").length;
   const windCount = activeMembers.filter(m => m.ch.eb === "Wind").length;
   const nonWindCount = activeMembers.filter(m => m.ch.eb !== "Wind").length;
   const nonWindNonLumiCount = activeMembers.filter(m => m.ch.eb !== "Wind" && m.ch.eb !== "Lumiflux").length;
@@ -5333,7 +5337,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     qaSwap,
     bangboo,
     activeCount: activeMembers.length,
-    teamElems, anomCount, armorerCount, stunCount, attackCount, windCount, nonWindCount,
+    teamElems, anomCount, armorerCount, stunCount, attackCount, defenseCount, windCount, nonWindCount,
     hasAtkOrRup, teamHasVeil, mateHasVeil, teamHasPhoenix, teamHasJane, teamHasAnomCrit,
     elecAnomCov, fireAnomCov,
     velinaVortexOk, teamHasContam, canDisorder, anomDurBonus, barDurExt, hasNangongPol,
