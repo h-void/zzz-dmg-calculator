@@ -148,7 +148,7 @@ export interface StageBuffRule {
   /** Optional element filter for the recipient agent (e.g. ["Fire"], ["Ice", "Ether"], ["Wind"]) */
   elems?: Array<ElementCode | string>;
   /** Optional squad-level mechanic requirement */
-  requireTeam?: "veil" | "anomCrit" | "elecAnom" | "fireAnom" | "anomaly" | "anom2" | "anom3" | "armorer" | "hasDefense";
+  requireTeam?: "veil" | "anomCrit" | "elecAnom" | "fireAnom" | "anomaly" | "anom2" | "anom3" | "armorer" | "hasDefense" | "hasSupport";
   dmg?: number;
   dmg_basic?: number;
   atk_pct?: number;
@@ -190,8 +190,8 @@ export interface CorruptiveBarrierSpec {
   barrierDmgMultByRole?: Partial<Record<"armorer" | "anomaly" | "rupture" | "attack", number>>;
   /** Effective 3m output multiplier indexed by Anomaly count [0, 1, 2+] due to LockStunModifier freezing stun loops until shield break */
   lockStunPenaltyByAnom?: [number, number, number];
-  /** DA Ops Score tied to breaking each Purple Shield (e.g. 750 * 2 = 1500 on Girtablu 69013904) */
-  breakOpsScorePerShield?: number;
+  /** True for GirReborn (GirReborn_P1_HP_Manager) where ShieldDamage syncs directly to P2 Boss HP instead of being lost for 0 score */
+  syncedToBossHp?: boolean;
 }
 
 export interface BossRoomMods {
@@ -199,6 +199,8 @@ export interface BossRoomMods {
   anomDmgTakenMult?: number;
   /** Anomaly/Disorder/Abloom damage taken multiplier indexed by squad Anomaly count [0, 1, 2+] (e.g. Truvia 蜡翼) */
   anomDmgTakenMultByAnom?: [number, number, number];
+  /** Extra Anomaly damage taken multiplier strictly for Wind agents indexed by squad Anomaly count [0, 1, 2+] (e.g. Girtablu [残翳] Wind Turbulence) */
+  windAnomExtraMultByAnom?: [number, number, number];
   /** Bonus Abloom DMG granted when squad has >=1 Anomaly agent (e.g. Phaethon 赴火 dispel +30% Abloom) */
   abloomBonusIfAnom?: number;
   /** Bonus anomaly buildup rate granted by room effect (e.g. Truvia +10%) */
@@ -224,8 +226,16 @@ export interface BossRoomMods {
   roomSharpDmg?: number;
   /** Room Laceration DMG bonus for Armorer (e.g. Adversity Kusarikku 识破 +15%) */
   roomLacDmg?: number;
+  /** Room Laceration DMG bonus for Armorer when squad can clash Control Skill (e.g. S52 Kelim 69015407 +30%) */
+  roomLacDmgIfClash?: number;
+  /** Room non-Armorer CRIT DMG bonus (e.g. Ye Shiyuan Stun +50% CRIT DMG cycle-weighted 0.25) */
+  roomCd?: number;
+  /** Room Anomaly Proficiency bonus (e.g. GirReborn +40 AP) */
+  roomAp?: number;
   /** Room Stun DMG Multiplier bonus (e.g. Newborn Chain 裂核 +20%) */
   roomStunMult?: number;
+  /** Room Stun DMG Multiplier bonus when squad can clash Control Skill (e.g. S52 Kelim 69015407 +35%) */
+  roomStunMultIfClash?: number;
   /** Room Stun DMG Multiplier bonus indexed by squad Anomaly count [0, 1, 2+] (e.g. Girtablu 裂伤 +30%) */
   roomStunMultByAnom?: [number, number, number];
   /** Authentic [侵蚀壁垒] Purple Shield (HpShieldMixin) 0-score absorption & break refund spec */

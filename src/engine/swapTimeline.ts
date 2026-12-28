@@ -1742,6 +1742,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
             if (r.requireTeam === "anom3" && anomCount < 3) continue;
             if (r.requireTeam === "armorer" && armorerCount < 1) continue;
             if (r.requireTeam === "hasDefense" && !activeMembers.some((x) => x.ch.wt === "Defense")) continue;
+            if (r.requireTeam === "hasSupport" && !activeMembers.some((x) => x.ch.wt === "Support")) continue;
           }
           b += Number(r.buildup) || 0;
         }

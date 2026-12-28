@@ -1609,6 +1609,7 @@ export function resolveEffectiveStageBuff(rawStage: any, ch: any, ctx: any, room
         else if (r.requireTeam === "anom3" && (ctx?.anomCount || 0) < 3) continue;
         else if (r.requireTeam === "armorer" && (ctx?.armorerCount || 0) < 1) continue;
         else if (r.requireTeam === "hasDefense" && (ctx?.defenseCount || 0) < 1) continue;
+        else if (r.requireTeam === "hasSupport" && (ctx?.supportCount || 0) < 1) continue;
         else if (r.requireTeam === "elecAnom") {
           teamScale = Number(ctx?.elecAnomCov) || 0;
           if (teamScale <= 0) continue;
@@ -1639,18 +1640,25 @@ export function resolveEffectiveStageBuff(rawStage: any, ch: any, ctx: any, room
   }
 
   if (roomMods && typeof roomMods === "object") {
+    const bossAnomIdx = Math.min(2, Math.max(0, (ctx?.anomCount || 0) + (ctx?.hasNangongPol ? 1 : 0)));
     if (roomMods.roomSharpDmg && ch.wt === "Armorer") out.sharp_dmg += Number(roomMods.roomSharpDmg) || 0;
     if (roomMods.roomLacDmg && ch.wt === "Armorer") out.lac_dmg += Number(roomMods.roomLacDmg) || 0;
+    if (roomMods.roomLacDmgIfClash && ch.wt === "Armorer" && ctx?.hasCounterAssist) {
+      out.lac_dmg += Number(roomMods.roomLacDmgIfClash) || 0;
+    }
+    if (roomMods.roomCd && ch.wt !== "Armorer") out.cd += Number(roomMods.roomCd) || 0;
+    if (roomMods.roomAp) out.ap += Number(roomMods.roomAp) || 0;
     if (roomMods.roomStunMult) out.stun_mult += Number(roomMods.roomStunMult) || 0;
+    if (roomMods.roomStunMultIfClash && ctx?.hasCounterAssist) {
+      out.stun_mult += Number(roomMods.roomStunMultIfClash) || 0;
+    }
     if (Array.isArray(roomMods.roomStunMultByAnom) && roomMods.roomStunMultByAnom.length >= 3) {
-      const idx = Math.min(2, Math.max(0, ctx?.anomCount || 0));
-      const sVal = Number(roomMods.roomStunMultByAnom[idx]);
+      const sVal = Number(roomMods.roomStunMultByAnom[bossAnomIdx]);
       if (Number.isFinite(sVal) && sVal !== 0) out.stun_mult += sVal;
     }
     if (roomMods.buildupBonus) out.buildup += Number(roomMods.buildupBonus) || 0;
     if (Array.isArray(roomMods.buildupBonusByAnom) && roomMods.buildupBonusByAnom.length >= 3) {
-      const idx = Math.min(2, Math.max(0, ctx?.anomCount || 0));
-      const bVal = Number(roomMods.buildupBonusByAnom[idx]);
+      const bVal = Number(roomMods.buildupBonusByAnom[bossAnomIdx]);
       if (Number.isFinite(bVal) && bVal !== 0) out.buildup += bVal;
     }
     if (roomMods.abloomBonusIfAnom && (ctx?.anomCount || 0) >= 1) {
@@ -1660,9 +1668,12 @@ export function resolveEffectiveStageBuff(rawStage: any, ch: any, ctx: any, room
       out.anomTakenMult *= Math.max(0.1, roomMods.anomDmgTakenMult);
     }
     if (Array.isArray(roomMods.anomDmgTakenMultByAnom) && roomMods.anomDmgTakenMultByAnom.length >= 3) {
-      const idx = Math.min(2, Math.max(0, ctx?.anomCount || 0));
-      const mVal = Number(roomMods.anomDmgTakenMultByAnom[idx]);
+      const mVal = Number(roomMods.anomDmgTakenMultByAnom[bossAnomIdx]);
       if (Number.isFinite(mVal) && mVal > 0) out.anomTakenMult *= mVal;
+    }
+    if (ch.eb === "Wind" && Array.isArray(roomMods.windAnomExtraMultByAnom) && roomMods.windAnomExtraMultByAnom.length >= 3) {
+      const wVal = Number(roomMods.windAnomExtraMultByAnom[bossAnomIdx]);
+      if (Number.isFinite(wVal) && wVal > 0) out.anomTakenMult *= wVal;
     }
     if (typeof roomMods.critDmgResMult === "number" && Number.isFinite(roomMods.critDmgResMult)) {
       const applies = !roomMods.critDmgResOnlyWithoutAnom || (ctx?.anomCount || 0) === 0;
@@ -1674,7 +1685,7 @@ export function resolveEffectiveStageBuff(rawStage: any, ch: any, ctx: any, room
       let resolvedSub = 0;
       let resolvedUp = Math.max(0, Math.min(1.0, Number(roomMods.critDmgSubUptime ?? 1.0)));
       if (Array.isArray(roomMods.critDmgSubByAnom) && roomMods.critDmgSubByAnom.length >= 3) {
-        const ac = Math.min(2, Math.max(0, ctx?.anomCount || 0));
+        const ac = bossAnomIdx;
         resolvedSub = Math.max(0, Number(roomMods.critDmgSubByAnom[ac]) || 0);
         // Removing Into Flames stacks reduces both average stacks AND time spent under Into Flames.
         if (ac === 0) {
@@ -5255,6 +5266,8 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
   const stunCount = activeMembers.filter(m => m.ch.wt === "Stun").length;
   const attackCount = activeMembers.filter(m => m.ch.wt === "Attack").length;
   const defenseCount = activeMembers.filter(m => m.ch.wt === "Defense").length;
+  const supportCount = activeMembers.filter(m => m.ch.wt === "Support").length;
+  const hasCounterAssist = activeMembers.some(m => Boolean(m.ch.counterAssist));
   const windCount = activeMembers.filter(m => m.ch.eb === "Wind").length;
   const nonWindCount = activeMembers.filter(m => m.ch.eb !== "Wind").length;
   const nonWindNonLumiCount = activeMembers.filter(m => m.ch.eb !== "Wind" && m.ch.eb !== "Lumiflux").length;
@@ -5347,7 +5360,7 @@ export function simulateTeamV2(slots, env, charMap = CHAR_MAP, wepMap = SC_WEPS,
     qaSwap,
     bangboo,
     activeCount: activeMembers.length,
-    teamElems, anomCount, armorerCount, stunCount, attackCount, defenseCount, windCount, nonWindCount,
+    teamElems, anomCount, armorerCount, stunCount, attackCount, defenseCount, supportCount, hasCounterAssist, windCount, nonWindCount,
     hasAtkOrRup, teamHasVeil, mateHasVeil, teamHasPhoenix, teamHasJane, teamHasAnomCrit,
     elecAnomCov, fireAnomCov,
     velinaVortexOk, teamHasContam, canDisorder, anomDurBonus, barDurExt, hasNangongPol,

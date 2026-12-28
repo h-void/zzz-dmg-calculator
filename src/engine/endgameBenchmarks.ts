@@ -532,21 +532,21 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     ],
     highAggro: true,
     roomMods: {
-      roomSharpDmg: 0.50,
-      roomLacDmg: 0.15,
+      roomSharpDmg: 0.60,
+      roomLacDmg: 0.20,
       critDmgSub: 1.00,
       critDmgSubUptime: 0.36,
       corruptiveBarrier: {
-        shieldHpPct: 0.08,
+        shieldHpPct: 0.04,
         countIn3Min: 2,
-        breakHpRefundPct: 0.075,
-        extraClashHpBreakPct: 0.015,
+        breakHpRefundPct: 0.02,
+        extraClashHpBreakPct: 0.01,
         shieldWindowShare: 0.36,
-        parryShaveFrac: 0.30,
+        parryShaveFrac: 0.45,
         barrierDmgMultByRole: { armorer: 1.25, anomaly: 0.95, attack: 0.80, rupture: 0.80 }
       },
       uptimeByArchetype: { armorer: 0.825, anomaly: 0.815, rupture: 0.80, attack: 0.80 },
-      mechanicSummary: "绝境6.14亿(24管血表: 39.4%=2.5万/3万3★满奖) · 紫盾(-100%暴伤/锋御免疫) · 识破(锐化+50%/锐暴+15%) · 裂界闪袭连弹 · 开场角力(-8s)"
+      mechanicSummary: "绝境6.14亿(24管血表: 39.4%=2.5万/3万3★满奖) · 紫盾(-100%暴伤/锋御免疫) · 识破(锐化+60%/锐暴+20%) · 裂界闪袭连弹 · 开场角力(-8s)"
     },
     mechanicsNote: "v3.4.1 当期绝境首领（6.14亿血，953防，弱火无抗，S3 1.25×异常积蓄）：采用官方24管血非线性计分（9.1%=3000分，39.4%=2.5万伤害分/3万总分3★满奖，2万总分为2★）；含开场升空四段控制技（锋御/防护角力可省 8s）及侵蚀紫盾「裂界闪袭」3–4 段钻缝招架弹刀（盾期-100%暴伤、锋御免疫，叠 4 层「识破」并大幅放大锋御锐化/锐暴），全程机制约耗 23.5–36s。"
   },
@@ -735,24 +735,25 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     highAggro: true,
     roomMods: {
       anomDmgTakenMult: 0.60,
-      roomSharpDmg: 0.30,
-      roomStunMult: 0.20,
+      roomLacDmg: 0.10,
+      roomLacDmgIfClash: 0.30,
+      roomStunMultIfClash: 0.35,
       critDmgSub: 1.00,
       critDmgSubUptime: 0.28,
       corruptiveBarrier: {
         shieldHpPct: 0.05,
         countIn3Min: 2,
-        breakHpRefundPct: 0.035,
-        extraParryHpBreakPct: 0.005,
-        extraClashHpBreakPct: 0.005,
+        breakHpRefundPct: 0.025,
+        extraParryHpBreakPct: 0.015,
+        extraClashHpBreakPct: 0.015,
         shieldWindowShare: 0.36,
         parryShaveFrac: 0.30,
-        barrierDmgMultByRole: { armorer: 1.10, anomaly: 0.90, attack: 0.92, rupture: 0.92 }
+        barrierDmgMultByRole: { armorer: 1.15, anomaly: 0.90, attack: 0.90, rupture: 0.90 }
       },
       uptimeByArchetype: { armorer: 0.825, anomaly: 0.7944, rupture: 0.8056, attack: 0.8056 },
-      mechanicSummary: "12/18 预告 · 基易伤125% · 异常伤-40% · 紫盾(-100%暴伤/锋御免疫) · 裂核(锐化+30%/易伤+20%) · 可角力(-7s) · 需×双招架"
+      mechanicSummary: "当期S52 · 3.579亿 · 基易伤125% · 异常伤-40% · 完美反制控制技+35%易伤/+30%锐暴 · 失衡期+15%锐暴 · 紫盾 · 可角力(-7s)"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 1 路预告：延续新生之结全套机制（弱火/抗冰+40%、S3 1.25×异常积蓄、开场控制技可角力省 7s、侵蚀紫盾-100%暴伤且锋御免疫、升空双「始主祭剑」弹反与裂核易伤），继续作为火锋御挽昼主场。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局 S52 试炼 1 路（3.579亿血，弱火/抗冰+40%，S3 1.25×异常积蓄）：采用独立增益 69015407——完美反制控制技可获得+35%失衡易伤与全队+30%锐暴伤害，首领失衡期间全队再+15%锐暴，同时属性异常伤害-40%并保留侵蚀紫盾与升空双「始主祭剑」弹反。"
   },
   {
     id: "da_v34_next_t2",
@@ -808,6 +809,8 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     highAggro: true,
     roomMods: {
       anomDmgTakenMult: 0.70,
+      buildupBonus: -0.20,
+      roomCd: 0.25,
       miasmaDefBonus: 0.80,
       miasmaDmgRed: 0.25,
       miasmaUptime: 0.35,
@@ -865,26 +868,26 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     ],
     highAggro: true,
     roomMods: {
-      anomDmgTakenMultByAnom: [1.0, 1.15, 1.225],
-      roomStunMultByAnom: [0, 0.20, 0.30],
-      buildupBonusByAnom: [0, 0.08, 0.15],
-      critDmgSub: 1.00,
-      critDmgSubUptime: 0.35,
+      anomDmgTakenMultByAnom: [1.0, 1.04, 1.08],
+      windAnomExtraMultByAnom: [1.0, 1.04, 1.08],
+      roomStunMultByAnom: [0, 0.10, 0.20],
+      buildupBonusByAnom: [0, 0.03, 0.06],
+      critDmgSubByAnom: [1.00, 0.82, 0.30],
+      critDmgSubUptime: 0.45,
       corruptiveBarrier: {
         shieldHpPct: 0.09,
         countIn3Min: 2,
         breakHpRefundPct: 0.045,
         shieldWindowShare: 0.36,
         parryShaveFrac: 0.18,
-        anomShaveByCount: [0, 0.26, 0.48],
+        anomShaveByCount: [0, 0.18, 0.48],
         barrierDmgMultByRole: { anomaly: 1.05, armorer: 1.0, attack: 0.65, rupture: 0.65 },
-        lockStunPenaltyByAnom: [0.68, 0.88, 1.0],
-        breakOpsScorePerShield: 750
+        lockStunPenaltyByAnom: [0.66, 0.84, 1.0]
       },
       uptimeByArchetype: { anomaly: 0.85, armorer: 0.7389, attack: 0.7333, rupture: 0.7333 },
       mechanicSummary: "当期S52 · 2.015亿 · 纯弱风无抗性 · 侵蚀紫盾(打盾0伤害分+锁失衡) · 异常叠[残翳]削盾20%/失衡转[裂伤]+30%易伤 · ×双招架"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局 S52 试炼 3 路（2.015亿血，纯弱风/无抗性，无控制技不可角力）：首领开启 2 轮 9% 最大生命值的[侵蚀壁垒]（紫盾为独立生命护盾：打盾期间首领本体不扣血=0伤害得分、锁定失衡值且-100%暴伤；仅破盾触发[活性转化]扣除 4.5% 生命并获破盾操作分）；施加属性异常叠[残翳]（最高 3 层共+22.5%异常易伤/+15%风异常易伤，并直接削减 20% 紫盾与累积 15% 失衡值），进失衡转为[裂伤]（最高+30%失衡易伤/-15%异常积蓄抗性），配合「逆涌」强推多异常体系。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局 S52 试炼 3 路（2.015亿血，纯弱风/无抗性，无控制技不可角力）：首领开启 2 轮 9% 最大生命值的[侵蚀壁垒]（紫盾为独立生命护盾：打盾期间首领本体不扣血=0伤害得分、锁定失衡值且-100%暴伤；仅破盾触发[活性转化]扣除 4.5% 生命）；连续下砸招架+×连携招架可拿满 5,000 操作分（69013904）；施加属性异常叠[残翳]（最高 3 层共+22.5%异常易伤/风[乱流]额外+15%，并削减 20% 紫盾与累积 15% 失衡值），进失衡移除[残翳]转为[裂伤]（失衡期间最高+30%失衡易伤/-15%积蓄抗性），配合「逆涌」强推多异常体系。"
   },
   {
     id: "da_v34_next_1",
@@ -894,14 +897,14 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     status: "ongoing",
     isAdversity: true,
     name: "当期绝境首领 · 异构·滞浊体（基塔布鲁）",
-    subtitle: "绝境非线性 · 6.416亿血 · 弱火·电 · 3万3★满奖/100%基易伤/侵蚀紫盾",
+    subtitle: "绝境非线性 · 6.416亿血 · 弱火·电 · 3万3★满奖/125%基易伤/侵蚀紫盾",
     weaknesses: ["Fire", "Electric"],
     resistances: [],
     stageId: "da_342_pierce",
     allowedStageIds: DA_V34_P2_STAGE_IDS,
     refHp: 641_600_000,
     enemyDef: 953,
-    stunMultBase: 1.0,
+    stunMultBase: 1.25,
     dazeThreshold: 4800,
     stunDurationBase: 11.0,
     anomThresholdScale: 1.30,
@@ -928,24 +931,24 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     ],
     highAggro: true,
     roomMods: {
-      anomDmgTakenMultByAnom: [1.0, 1.18, 1.30],
-      roomSharpDmg: 0.40,
+      anomDmgTakenMultByAnom: [1.0, 1.15, 1.26],
+      roomSharpDmg: 0.80,
+      roomLacDmg: 0.15,
+      roomAp: 40,
       critDmgSub: 1.00,
-      critDmgSubUptime: 0.40,
+      critDmgSubUptime: 0.32,
       corruptiveBarrier: {
         shieldHpPct: 0.08,
         countIn3Min: 2,
         breakHpRefundPct: 0.0,
         extraClashHpBreakPct: 0.025,
-        shieldWindowShare: 0.36,
-        parryShaveFrac: 0.25,
-        anomShaveByCount: [0, 0.15, 0.30],
-        barrierDmgMultByRole: { anomaly: 1.75, armorer: 1.50, attack: 0.70, rupture: 0.70 }
+        syncedToBossHp: true,
+        barrierDmgMultByRole: { anomaly: 1.65, armorer: 1.48, attack: 0.85, rupture: 0.85 }
       },
       uptimeByArchetype: { armorer: 0.82, anomaly: 0.82, rupture: 0.80, attack: 0.80 },
-      mechanicSummary: "当期S52绝境 · 6.416亿(24管血表/3万3★满奖) · 弱火电 · 凋蚀印记/锋御锐化+40% · 紫盾 · 可角力(-7.5s)"
+      mechanicSummary: "当期S52绝境 · 6.416亿(24管血表/3万3★满奖) · 弱火电 · 125%基易伤 · 凋蚀印记/毁伤锐化+80% · P1盾伤同步本体 · 可角力(-7.5s)"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局绝境首领（6.416亿血，基础失衡易伤 100%，1.30× 异常积蓄门槛，弱火/电）：采用官方 24 管血非线性计分（30,000 分 3★ 满奖），附带可反制角力的控制技（约省 7.5s）及侵蚀紫盾充能招架打断（凋蚀印记/锋御锐化+40%/盾期-100%暴伤且锋御免疫），全程机制约耗 24.9–36s。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局绝境首领（6.416亿血，基础失衡易伤 125%，1.30× 异常积蓄门槛，弱火/电）：采用官方 24 管血非线性计分（30,000 分 3★ 满奖），P1 护盾伤害同步扣除 P2 本体生命（非0分吞伤）；附带可反制角力的控制技（约省 7.5s）、[凋蚀印记]（异常+10%×3/对盾+25%×3）、[毁伤]（锐化+40%×2/对盾+25%×2）与部位破坏/反制全队精通+40/锐暴+15%。"
   },
 
   // ======================== Live Shiyu 3.4.2 5th Frontier (Period 64: 2026/12/25 – 2027/01/08) ========================
@@ -1075,12 +1078,12 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2027/01/01 – 2027/01/15",
     status: "upcoming",
     name: "三期试炼 1 路 · 库萨里库",
-    subtitle: "01/01 预告 · 弱火·电 · 识破锐化/侵蚀紫盾/可角力",
+    subtitle: "01/01 预告 · 弱火·电/抗冰(+40%) · 识破锐暴+60%/侵蚀紫盾/可角力",
     weaknesses: ["Fire", "Electric"],
-    resistances: [],
+    resistances: ["Ice"],
     stageId: "da_343_peak",
     allowedStageIds: DA_V34_P3_STAGE_IDS,
-    refHp: 280_000_000,
+    refHp: 269_800_000,
     enemyDef: 953,
     stunMultBase: 1.5,
     dazeThreshold: 4600,
@@ -1104,8 +1107,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     highAggro: true,
     roomMods: {
       anomDmgTakenMult: 0.60,
-      roomSharpDmg: 0.45,
-      roomLacDmg: 0.15,
+      roomLacDmg: 0.50,
       critDmgSub: 1.00,
       critDmgSubUptime: 0.34,
       corruptiveBarrier: {
@@ -1118,9 +1120,9 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
         barrierDmgMultByRole: { armorer: 1.25, anomaly: 0.85, attack: 0.80, rupture: 0.80 }
       },
       uptimeByArchetype: { armorer: 0.83, anomaly: 0.80, rupture: 0.80, attack: 0.80 },
-      mechanicSummary: "S53预告 · 库萨里库(31711) · 弱火电 · 异常伤-40%/紫盾(-100%暴伤/锋御免疫) · 可角力(-8s)"
+      mechanicSummary: "S53预告 · 库萨里库(31711) · 弱火电/抗冰+40% · 异常伤-40%/[识破]锐暴+60%/紫盾 · 可角力(-8s)"
     },
-    mechanicsNote: "2027/01/01 预告 v3.4.3 危局第 53 期试炼 1 路：库萨里库（31711）弱火/电无抗性，参考血线基于 DB 缩放系数暂估（待实装校核），利好锋御+防护队伍配合当期增益「尖峰」。"
+    mechanicsNote: "2027/01/01 预告 v3.4.3 危局第 53 期试炼 1 路：库萨里库（31711）弱火/电、抗冰+40%，参考血线约 2.698 亿；69015304 附带异常伤-40% 与 4 层[识破]最高+60%锐暴伤害，利好锋御+防护队伍配合当期增益「尖峰」。"
   },
   {
     id: "da_v34_s53_t2",
@@ -1129,14 +1131,15 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     dateRange: "2027/01/01 – 2027/01/15",
     status: "upcoming",
     name: "三期试炼 2 路 · 提丰·重装破坏者",
-    subtitle: "01/01 预告 · 弱电·风/抗火(+40%) · 175%易伤/跳砸三连弹刀",
+    subtitle: "01/01 预告 · 弱电·风/抗火(+20%) · 200%基易伤/跳砸三连弹刀",
     weaknesses: ["Electric", "Wind"],
     resistances: ["Fire"],
+    resistanceVal: 0.20,
     stageId: "da_343_ionize",
     allowedStageIds: DA_V34_P3_STAGE_IDS,
     refHp: 245_000_000,
     enemyDef: 953,
-    stunMultBase: 1.75,
+    stunMultBase: 2.0,
     dazeThreshold: 4200,
     stunDurationBase: 12.5,
     anomThresholdScale: 1.15,
@@ -1150,10 +1153,11 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     ],
     highAggro: false,
     roomMods: {
+      roomStunMult: 0.15,
       uptimeByArchetype: { armorer: 0.89, anomaly: 0.89, rupture: 0.89, attack: 0.89 },
-      mechanicSummary: "S53预告 · 提丰重装破坏者(11891) · 弱电风抗火 · 175%高易伤/三连黄光弹刀 · 不可角力"
+      mechanicSummary: "S53预告 · 提丰重装破坏者(11891) · 弱电风/抗火+20% · 200%基易伤/[难敌四手]+15%易伤 · 不可角力"
     },
-    mechanicsNote: "2027/01/01 预告 v3.4.3 危局第 53 期试炼 2 路：提丰·重装破坏者（11891）弱电/风、抗火+40%、175% 高易伤，配合当期增益「电离」利好电异常紊乱体系。"
+    mechanicsNote: "2027/01/01 预告 v3.4.3 危局第 53 期试炼 2 路：提丰·重装破坏者（11891）弱电/风、抗火+20%、200% 高易伤且不消耗支援点数（69010308），招架叠[难敌四手]进一步提升失衡效率与易伤，配合当期增益「电离」利好电异常紊乱体系。"
   },
   {
     id: "da_v34_s53_t3",
@@ -1232,7 +1236,7 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     allowedStageIds: DA_V34_P3_STAGE_IDS,
     refHp: 641_600_000,
     enemyDef: 953,
-    stunMultBase: 1.0,
+    stunMultBase: 1.25,
     dazeThreshold: 4800,
     stunDurationBase: 11.0,
     anomThresholdScale: 1.30,
@@ -1253,24 +1257,24 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     ],
     highAggro: true,
     roomMods: {
-      anomDmgTakenMultByAnom: [1.0, 1.18, 1.30],
-      roomSharpDmg: 0.40,
+      anomDmgTakenMultByAnom: [1.0, 1.15, 1.26],
+      roomSharpDmg: 0.80,
+      roomLacDmg: 0.15,
+      roomAp: 40,
       critDmgSub: 1.00,
-      critDmgSubUptime: 0.40,
+      critDmgSubUptime: 0.32,
       corruptiveBarrier: {
         shieldHpPct: 0.08,
         countIn3Min: 2,
         breakHpRefundPct: 0.0,
         extraClashHpBreakPct: 0.025,
-        shieldWindowShare: 0.36,
-        parryShaveFrac: 0.25,
-        anomShaveByCount: [0, 0.15, 0.30],
-        barrierDmgMultByRole: { anomaly: 1.75, armorer: 1.50, attack: 0.70, rupture: 0.70 }
+        syncedToBossHp: true,
+        barrierDmgMultByRole: { anomaly: 1.65, armorer: 1.48, attack: 0.85, rupture: 0.85 }
       },
       uptimeByArchetype: { armorer: 0.82, anomaly: 0.82, rupture: 0.80, attack: 0.80 },
-      mechanicSummary: "S53绝境预告 · 6.416亿(24管血表/3万3★满奖) · 弱火电 · 紫盾 · 可角力(-7.5s)"
+      mechanicSummary: "S53绝境预告 · 6.416亿(24管血表/3万3★满奖) · 弱火电 · 125%基易伤 · 凋蚀印记/毁伤锐化+80% · P1盾伤同步本体 · 可角力(-7.5s)"
     },
-    mechanicsNote: "2027/01/01 预告 v3.4.3 危局第 53 期绝境首领：延续 31678 异构·滞浊体（弱火/电，100% 基易伤，24 管血表，30,000 分 3★ 满奖）。"
+    mechanicsNote: "2027/01/01 预告 v3.4.3 危局第 53 期绝境首领：延续 31678 异构·滞浊体（弱火/电，125% 基易伤，24 管血表，30,000 分 3★ 满奖；P1 护盾伤害同步扣除 P2 本体生命）。"
   },
 
   // ======================== Upcoming Shiyu 3.4.3 5th Frontier (Period 65: 2027/01/08 – 2027/01/22) ========================
@@ -1931,7 +1935,7 @@ export function buildEndgameSquadMeta(sim: any): EndgameSquadMeta {
   const carryWt = carry?.ch?.wt ? String(carry.ch.wt) : sr[0]?.ch?.wt ? String(sr[0].ch.wt) : undefined;
   const carryElem = (carry?.ch?.eb || sr[0]?.ch?.eb) as ElementCode | undefined;
   const hasGroupingAoE = sr.some((x: any) => GROUPING_AOE_CIDS.has(String(x?.ch?.id || "")));
-  const anomCount = sr.filter((x: any) => x?.ch?.wt === "Anomaly").length;
+  const anomCount = sr.filter((x: any) => x?.ch?.wt === "Anomaly" || (x?.ch?.id === "1511" && x?.aa?.active !== false)).length;
   const defAssistCount = sr.filter((x: any) => Boolean(x?.ch?.defAssist)).length;
   const hasDefAssist = defAssistCount > 0;
   const caSlots = sr
@@ -2102,33 +2106,35 @@ export function estimateEndgamePerformance(
       effLive3mDmg *= cb.lockStunPenaltyByAnom[anomIdx];
     }
     const nShields = Math.max(1, cb.countIn3Min || 2);
-    const parryScale = resolvedDefAssistCount >= 2 ? 1.0 : resolvedDefAssistCount === 1 ? 0.45 : 0.0;
-    const parryShave = (cb.parryShaveFrac || 0) * parryScale;
-    const anomShave = Array.isArray(cb.anomShaveByCount) ? (cb.anomShaveByCount[anomIdx] || 0) : 0;
-    const totalShave = Math.max(0, Math.min(0.88, parryShave + anomShave));
     const archKey = toArchetypeKey(squadMeta.carryWt) || "attack";
     const roleMult = Math.max(0.35, cb.barrierDmgMultByRole?.[archKey] ?? 1.0);
     const singleShieldHp = cb.shieldHpPct * daRefHp;
-    const costPerShield = (singleShieldHp * (1.0 - totalShave)) / roleMult;
-    const windowShare = Math.max(0.15, Math.min(0.65, cb.shieldWindowShare ?? 0.36));
-    const maxShieldBudget = effLive3mDmg * windowShare;
-    const totalShieldCost = nShields * costPerShield;
-    const rawBroken = costPerShield > 0 ? Math.min(nShields, maxShieldBudget / costPerShield) : nShields;
-    purpleShieldBrokenCount = Math.floor(rawBroken + 1e-6);
-    const absorbedDmg = Math.min(maxShieldBudget, totalShieldCost);
-    const breakRefundDmg = purpleShieldBrokenCount * (cb.breakHpRefundPct * daRefHp);
-    const extraParryDmg = resolvedDefAssistCount >= 1 ? (cb.extraParryHpBreakPct || 0) * daRefHp : 0;
     const extraClashDmg = counterAssistTriggered ? (cb.extraClashHpBreakPct || 0) * daRefHp : 0;
-    netDaHpDmg = Math.max(0, effLive3mDmg - absorbedDmg + breakRefundDmg + extraParryDmg + extraClashDmg);
-    purpleShieldAbsorbedPct = absorbedDmg / daRefHp;
 
-    if (cb.breakOpsScorePerShield && purpleShieldBrokenCount < nShields) {
-      const lostShields = nShields - purpleShieldBrokenCount;
-      const lostOps = Math.round(lostShields * cb.breakOpsScorePerShield);
-      if (lostOps > 0) {
-        daOpsScore = Math.max(0, daOpsScore - lostOps);
-        opsReasons.push(`未能击破全部侵蚀壁垒(${purpleShieldBrokenCount}/${nShields})，损失破盾操作分 ${lostOps}`);
-      }
+    if (cb.syncedToBossHp) {
+      // GirReborn_P1_HP_Manager: ShieldDamage syncs directly to P2 Boss HP via SyncDecreaseHP_Modifier.
+      // [凋蚀印记] (+75%) and [毁伤] (+50%) amplify synced Barrier DMG; Attack/Rupture suffer -100% CRIT DMG.
+      const shieldPool = Math.min(effLive3mDmg * 0.24, nShields * singleShieldHp);
+      const syncedDelta = shieldPool * (roleMult - 1.0);
+      netDaHpDmg = Math.max(0, effLive3mDmg + syncedDelta + extraClashDmg);
+      purpleShieldAbsorbedPct = 0;
+      purpleShieldBrokenCount = effLive3mDmg * 0.24 >= singleShieldHp ? (effLive3mDmg * 0.24 >= 2 * singleShieldHp ? 2 : 1) : 0;
+    } else {
+      const parryScale = resolvedDefAssistCount >= 2 ? 1.0 : resolvedDefAssistCount === 1 ? 0.45 : 0.0;
+      const parryShave = (cb.parryShaveFrac || 0) * parryScale;
+      const anomShave = Array.isArray(cb.anomShaveByCount) ? (cb.anomShaveByCount[anomIdx] || 0) : 0;
+      const totalShave = Math.max(0, Math.min(0.88, parryShave + anomShave));
+      const costPerShield = (singleShieldHp * (1.0 - totalShave)) / roleMult;
+      const windowShare = Math.max(0.15, Math.min(0.65, cb.shieldWindowShare ?? 0.36));
+      const maxShieldBudget = effLive3mDmg * windowShare;
+      const totalShieldCost = nShields * costPerShield;
+      const rawBroken = costPerShield > 0 ? Math.min(nShields, maxShieldBudget / costPerShield) : nShields;
+      purpleShieldBrokenCount = Math.floor(rawBroken + 1e-6);
+      const absorbedDmg = Math.min(maxShieldBudget, totalShieldCost);
+      const breakRefundDmg = purpleShieldBrokenCount * (cb.breakHpRefundPct * daRefHp);
+      const extraParryDmg = resolvedDefAssistCount >= 1 ? (cb.extraParryHpBreakPct || 0) * daRefHp : 0;
+      netDaHpDmg = Math.max(0, effLive3mDmg - absorbedDmg + breakRefundDmg + extraParryDmg + extraClashDmg);
+      purpleShieldAbsorbedPct = absorbedDmg / daRefHp;
     }
   }
   const finalOpsCappedReason = opsReasons.length > 0 ? opsReasons.join("；") : null;

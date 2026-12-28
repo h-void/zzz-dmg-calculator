@@ -297,14 +297,16 @@ test("DB_SKILL_BY_AVATAR coverage, Lv.12 MV accuracy, 60f switch CD, ceiling mon
   asmMod.clearBlkActionFrameDumps();
 });
 
-test("CorruptiveBarrier (Purple Shield) 0-score absorption on Girtablu 3.0 (da_v34_next_t3)", () => {
+test("CorruptiveBarrier (Purple Shield) 0-score absorption, full 5k Ops Score & S52 cross-team calibration", () => {
   const girtablu = egMod.ENDGAME_BOSS_PRESETS.find((b) => b.id === "da_v34_next_t3");
-  assert.ok(girtablu, "da_v34_next_t3 preset must exist");
+  const girReborn = egMod.ENDGAME_BOSS_PRESETS.find((b) => b.id === "da_v34_next_1");
+  const yeShiyuan = egMod.ENDGAME_BOSS_PRESETS.find((b) => b.id === "da_v34_next_t2");
+  assert.ok(girtablu && girReborn && yeShiyuan, "S52 presets must exist");
   assert.ok(!girtablu.mechanicsNote.includes("弱电/火抗冰"), "mechanicsNote must not carry outdated beta text");
 
-  const runDa = (spec, stageId, bangbooId) => {
+  const runDa = (preset, spec, stageId, bangbooId) => {
     const env = makeBaseEnv({
-      ...egMod.buildEnvPatchForEndgamePreset(girtablu, stageId),
+      ...egMod.buildEnvPatchForEndgamePreset(preset, stageId),
       stageBuffs: deepClone(STAGE_BUFFS[stageId] || STAGE_BUFFS.none),
       bangbooId,
       daOpsScore: 5000
@@ -322,27 +324,71 @@ test("CorruptiveBarrier (Purple Shield) 0-score absorption on Girtablu 3.0 (da_v
     return egMod.estimateEndgamePerformance(sim.teamActualDps, sim.da3MinTotal, env, egMod.buildEndgameSquadMeta(sim));
   };
 
+  const runBestDa = (preset, spec, bangbooId) => {
+    let best = null;
+    for (const sid of preset.allowedStageIds || [preset.stageId]) {
+      const est = runDa(preset, spec, sid, bangbooId);
+      if (!best || est.daTotalScore > best.est.daTotalScore) best = { sid, est };
+    }
+    return best;
+  };
+
   const claretEst = runDa(
+    girtablu,
     [["1611", 0, "14161", 1, "荆棘", "河豚"], ["1211", 1, "14121", 1, "月光", "河豚"], ["1141", 1, "13005", 5, "摇摆", "山王"]],
     "da_342_pierce",
     "b_snap"
   );
-  const kafkaEst = runDa(
+  const kafkaYanagiEst = runBestDa(
+    girtablu,
     [["1651", 0, "14165", 1], ["1221", 0, "14122", 1], ["1411", 0, "14141", 1]],
-    "da_342_surge",
     "b_plugboo"
+  ).est;
+  const kafkaVivRemSurge = runDa(
+    girtablu,
+    [["1651", 0, "14165", 1], ["1331", 0, "14133", 1], ["1581", 0, "14158", 1]],
+    "da_342_surge",
+    "b_prism"
   );
+  const kafkaVivRemRuin = runDa(
+    girtablu,
+    [["1651", 0, "14165", 1], ["1331", 0, "14133", 1], ["1581", 0, "14158", 1]],
+    "da_342_ruinveil",
+    "b_prism"
+  );
+  const miyYanYuz = runBestDa(girtablu, [["1091", 0, "14109", 1], ["1221", 0, "14122", 1], ["1411", 0, "14141", 1]], "b_gulliver").est;
+  const miyNanYuz = runBestDa(girtablu, [["1091", 0, "14109", 1], ["1511", 0, "14151", 1], ["1411", 0, "14141", 1]], "b_sharkboo").est;
+  const miyAstNic = runBestDa(girtablu, [["1091", 0, "14109", 1], ["1311", 0, "14131", 1], ["1031", 6, "13103", 5]], "b_resonaboo").est;
 
+  assert.equal(claretEst.daOpsScore, 5000, "2+ Defensive Assist teams must pick up full 5,000 Ops Score via slam + Chain Parries");
   assert.ok(claretEst.purpleShieldAbsorbedPct > 0.08, `Expected >8% Purple Shield absorption, got ${claretEst.purpleShieldAbsorbedPct}`);
   assert.ok(claretEst.purpleShieldBrokenCount < 2, `Expected 0-Anomaly Claret team to fail breaking both shields, got ${claretEst.purpleShieldBrokenCount}`);
-  assert.ok(claretEst.daTotalScore < 20000, `Expected off-element 0-Anomaly Claret team < 20,000, got ${claretEst.daTotalScore}`);
+  assert.ok(claretEst.daTotalScore < 20000, `Expected off-element 0-Anomaly Claret team < 20,000 even with 5k ops, got ${claretEst.daTotalScore}`);
   assert.equal(claretEst.daTierLabel, "2★");
   assert.equal(claretEst.daTierClass, "info");
 
-  assert.ok(kafkaEst.daTotalScore > 38000, `Expected Kafka+Yanagi+Yuzuha > 38,000 on Girtablu 3.0, got ${kafkaEst.daTotalScore}`);
-  assert.ok(kafkaEst.daTotalScore - claretEst.daTotalScore > 18000, `Expected >18,000 gap over Claret 0-Anomaly team`);
-  assert.equal(kafkaEst.daTierLabel, "3★");
-  assert.equal(kafkaEst.daTierClass, "ok");
+  assert.ok(kafkaYanagiEst.daTotalScore > 38000, `Expected Kafka+Yanagi+Yuzuha > 38,000 on Girtablu 3.0, got ${kafkaYanagiEst.daTotalScore}`);
+  assert.ok(kafkaYanagiEst.daTotalScore - claretEst.daTotalScore > 18000, `Expected >18,000 gap over Claret 0-Anomaly team`);
+  assert.equal(kafkaYanagiEst.daTierLabel, "3★");
+  assert.equal(kafkaYanagiEst.daTierClass, "ok");
+
+  assert.ok(kafkaVivRemSurge.daTotalScore >= 45000 && kafkaVivRemSurge.daTotalScore <= 61000, `Expected 0+1 Kafka+Vivian+Remielle in 45k-61k, got ${kafkaVivRemSurge.daTotalScore}`);
+  assert.ok(kafkaVivRemSurge.daTotalScore > kafkaVivRemRuin.daTotalScore, `Triple Anomaly must prefer da_342_surge (${kafkaVivRemSurge.daTotalScore}) over da_342_ruinveil (${kafkaVivRemRuin.daTotalScore})`);
+  assert.ok(miyYanYuz.daTotalScore > miyAstNic.daTotalScore, `Miyabi+Yanagi+Yuzuha (${miyYanYuz.daTotalScore}) must beat Miyabi+Astra+Nicole (${miyAstNic.daTotalScore}) on Girtablu 3.0`);
+  assert.ok(miyNanYuz.daTotalScore > miyAstNic.daTotalScore, `Miyabi+Nangong+Yuzuha (${miyNanYuz.daTotalScore}) must beat Miyabi+Astra+Nicole (${miyAstNic.daTotalScore}) on Girtablu 3.0`);
+
+  // S52 Adversity GirReborn (da_v34_next_1): synced P1 shield + Maim/Dazzle buffs
+  const advSun = runBestDa(girReborn, [["1601", 0, "14160", 1, "星碑"], ["1621", 0, "14162", 1, "赤翼"], ["1661", 0, "14166", 1, "雪兔"]], "b_sleepwalker").est;
+  const advKaf = runBestDa(girReborn, [["1651", 0, "14165", 1], ["1331", 0, "14133", 1], ["1581", 0, "14158", 1]], "b_prism").est;
+  const advYsg = runBestDa(girReborn, [["1431", 0, "14143", 1], ["1481", 0, "14148", 1], ["1491", 0, "14149", 1]], "b_belion").est;
+  assert.ok(advSun.daTotalScore >= 24000, `Expected Sunbringer+Roxy+Robin >= 24k on GirReborn, got ${advSun.daTotalScore}`);
+  assert.ok(advKaf.daTotalScore >= 24000, `Expected Kafka+Vivian+Remielle >= 24k on GirReborn, got ${advKaf.daTotalScore}`);
+  assert.ok(advSun.daTotalScore - advYsg.daTotalScore > 10000 && advKaf.daTotalScore - advYsg.daTotalScore > 10000, `Expected GirReborn shill teams to beat off-role YSG (${advYsg.daTotalScore}) by >10k`);
+
+  // S52 Trial 2 Ye Shiyuan (da_v34_next_t2): Stun +50% CRIT DMG lets Attack/Rupture beat Armorer
+  const ysYsg = runBestDa(yeShiyuan, [["1431", 0, "14143", 1], ["1481", 0, "14148", 1], ["1491", 0, "14149", 1]], "b_belion").est;
+  const ysSun = runBestDa(yeShiyuan, [["1601", 0, "14160", 1, "星碑"], ["1621", 0, "14162", 1, "赤翼"], ["1661", 0, "14166", 1, "雪兔"]], "b_sleepwalker").est;
+  assert.ok(ysYsg.daTotalScore > ysSun.daTotalScore, `Expected Ye Shunguang (${ysYsg.daTotalScore}) > Sunbringer (${ysSun.daTotalScore}) on Ye Shiyuan`);
 });
 
 test("DA star and Shiyu grade badges contain only bare star/grade labels and color classes", () => {

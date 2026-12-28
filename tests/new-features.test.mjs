@@ -813,7 +813,7 @@ test("v3.4.1 boss shields, Notorious +40% RES, additive critDmgSub, Armorer immu
   assert.equal(trPatch.elemResMap.Ice, 0.40, "DA Notorious Boss Truvia must have +40% Ice RES");
   assert.equal(s1Patch.elemResMap.Ice, 0.20, "Shiyu Boss Tepes must retain +20% Ice RES");
   assert.equal(byId.shiyu_v34_p1_r1.stunMultBase, 1.25, "Tepes official base stun mult must be 125%");
-  assert.equal(byId.da_v34_next_1.stunMultBase, 1.0, "Adversity Girtablullu official base stun mult must be 100%");
+  assert.equal(byId.da_v34_next_1.stunMultBase, 1.25, "Adversity Girtablullu DB 900031678 base stun mult must be 125%");
   assert.ok(byId.da_v34_next_t2.weaknesses.includes("Ice"), "Ye Shiyuan must include Ice weakness");
 
   // 2) Phase-coupled additive CRIT DMG reduction (Corruptive Barrier -100% / Into Flames -125%) & Armorer immunity
