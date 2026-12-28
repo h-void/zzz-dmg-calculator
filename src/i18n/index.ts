@@ -608,6 +608,7 @@ const EXACT_PHRASES: Record<string, LangPair> = {
   "重算": { en: "Recalc", ja: "再計算" },
   "计金与免算口径": { en: "Gold Cost & Free Rules", ja: "金数・免除ルール" },
   "金数挡位": { en: "Gold Budget", ja: "金数枠" },
+  "金数范围": { en: "Gold Range", ja: "金数範囲" },
   "全金数": { en: "All Gold", ja: "全金数" },
   "同金 =": { en: "Exact =", ja: "同金 =" },
   "预算内 ≤": { en: "Up to ≤", ja: "予算内 ≤" },

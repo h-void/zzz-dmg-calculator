@@ -144,6 +144,8 @@ export interface WorkbenchAppState {
   evalTab: "weapons" | "mindscapes" | "roi" | "discs" | "matrix";
   evalARef: number;
   evalIncludeRef: boolean;
+  rankGoldMin?: number;
+  rankGoldMax?: number;
   rankGoldBucket?: string;
   rankGoldMode?: "exact" | "max";
   rankLimitedS?: "all" | "with" | "without";
@@ -216,6 +218,8 @@ export function makeInitialState(): WorkbenchAppState {
     evalTab: "weapons",
     evalARef: 5,
     evalIncludeRef: false,
+    rankGoldMin: 0,
+    rankGoldMax: 36,
     rankGoldBucket: "all",
     rankGoldMode: "exact",
     rankLimitedS: "all",

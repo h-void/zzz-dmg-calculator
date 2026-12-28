@@ -1,18 +1,18 @@
 // ============================================================================
 // ZZZ v3.4 Gold-Cost & Limited-S DPS Leaderboard Panel (Gensri-Style)
 // ============================================================================
-// Single unified leaderboard with in-place Gold Budget pills, Limited-S
-// filter option (All / With Limited S / Without Limited S), Per-Carry vs
-// All-Teams toggle, live current-squad rank pinning, and 1-click apply.
+// Single unified leaderboard with stepless dual-handle 0~36 Gold Range slider,
+// Limited-S filter option (All / With Limited S / Without Limited S), Per-Carry
+// vs All-Teams toggle, live current-squad rank pinning, and 1-click apply.
 // ============================================================================
 
 import { BANGBOO_MAP, CHAR_MAP, SC_WEPS, STAGE_BUFFS, customDB, deepClone } from "../data/store";
 import { getElemAccentHex, renderAgentAvatar } from "../data/enkaAssets";
 import { ALL_ELEMENTS, escHtml } from "../engine/constants";
 import {
-  GOLD_BUCKETS,
+  LEADERBOARD_GOLD_MAX,
+  LEADERBOARD_GOLD_MIN,
   type GoldBucketId,
-  type GoldMatchMode,
   type LeaderboardComputeResult,
   type LeaderboardEntry,
   type LeaderboardFilter,
@@ -20,11 +20,12 @@ import {
   type LeaderboardViewMode,
   type LimitedSFilterMode,
   type RankedLeaderboardRow,
+  bucketToGoldRange,
   computeDpsLeaderboard,
-  computeGoldBucketCounts,
   filterAndRankLeaderboard,
   getEntrySortMetric,
-  matchesGoldBucket
+  matchesGoldRange,
+  normalizeGoldRange
 } from "../engine/dpsLeaderboard";
 import { resolveMatchedEndgamePreset } from "../engine/endgameBenchmarks";
 import { analyzeTeamGoldCost, formatTeamGoldTooltip } from "../engine/goldCost";
@@ -60,6 +61,19 @@ const CARRY_ROLES: Array<{ id: string; label: string }> = [
   { id: "Armorer", label: "锋御" }
 ];
 
+const GOLD_SCALE_MARKS = [0, 6, 12, 18, 24, 30, 36] as const;
+
+function isFullGoldRange(minGold: number, maxGold: number): boolean {
+  return minGold <= LEADERBOARD_GOLD_MIN && maxGold >= LEADERBOARD_GOLD_MAX;
+}
+
+function formatGoldRangeLabel(minGold: number, maxGold: number): string {
+  const { min, max } = normalizeGoldRange(minGold, maxGold);
+  if (isFullGoldRange(min, max)) return "全金数";
+  if (min === max) return `${min}金`;
+  return `${min} ~ ${max}金`;
+}
+
 let lbSeq = 0;
 let lbLoading = false;
 let lbCacheKey = "";
@@ -76,11 +90,16 @@ export interface LeaderboardPanelCallbacks {
 
 function getFilterFromState(): LeaderboardFilter {
   const st = appStore.state;
-  const rawBucket = (st.rankGoldBucket || "all") as GoldBucketId;
-  const validBucket = GOLD_BUCKETS.some((b) => b.id === rawBucket) ? rawBucket : "all";
+  const range =
+    typeof st.rankGoldMin === "number" || typeof st.rankGoldMax === "number"
+      ? normalizeGoldRange(st.rankGoldMin, st.rankGoldMax)
+      : bucketToGoldRange(
+          (st.rankGoldBucket || "all") as GoldBucketId,
+          st.rankGoldMode === "max" ? "max" : "exact"
+        );
   return {
-    goldBucket: validBucket,
-    goldMode: st.rankGoldMode === "max" ? "max" : "exact",
+    goldMin: range.min,
+    goldMax: range.max,
     limitedS: st.rankLimitedS === "with" || st.rankLimitedS === "without" ? st.rankLimitedS : "all",
     viewMode: st.rankViewMode === "allTeams" ? "allTeams" : "perCarry",
     roleFilter: st.rankRoleFilter || "ALL",
@@ -204,7 +223,9 @@ function renderCurrentSquadPinHtml(
     filter.limitedS === "all" ||
     (filter.limitedS === "with" && bd.hasLimitedS) ||
     (filter.limitedS === "without" && !bd.hasLimitedS);
-  const matchesGold = matchesGoldBucket(bd.totalGold, filter.goldBucket, filter.goldMode);
+  const filterMin = filter.goldMin ?? LEADERBOARD_GOLD_MIN;
+  const filterMax = filter.goldMax ?? LEADERBOARD_GOLD_MAX;
+  const matchesGold = matchesGoldRange(bd.totalGold, filterMin, filterMax);
   const matchesRole = !filter.roleFilter || filter.roleFilter === "ALL" || carryCh?.wt === filter.roleFilter;
   const matchesElem = !filter.elemFilter || filter.elemFilter === "ALL" || carryCh?.eb === filter.elemFilter;
   const inCurrentFilter = matchesLim && matchesGold && matchesRole && matchesElem;
@@ -224,8 +245,7 @@ function renderCurrentSquadPinHtml(
     } else {
       const reasons: string[] = [];
       if (!matchesGold) {
-        const bObj = GOLD_BUCKETS.find((b) => b.id === filter.goldBucket);
-        reasons.push(`金数(${bd.totalGold}金)不在「${filter.goldMode === "max" ? "≤" : ""}${bObj?.label || filter.goldBucket}」`);
+        reasons.push(`金数(${bd.totalGold}金)不在「${formatGoldRangeLabel(filterMin, filterMax)}」`);
       }
       if (!matchesLim) {
         reasons.push(bd.hasLimitedS ? "含限定S" : "不含限定S");
@@ -236,7 +256,8 @@ function renderCurrentSquadPinHtml(
       // Compute rank against unfiltered global pool
       const allRanked = filterAndRankLeaderboard(entries, {
         ...filter,
-        goldBucket: "all",
+        goldMin: LEADERBOARD_GOLD_MIN,
+        goldMax: LEADERBOARD_GOLD_MAX,
         limitedS: "all",
         roleFilter: "ALL",
         elemFilter: "ALL",
@@ -305,7 +326,7 @@ function renderRankedListHtml(
         <div class="lb-spinner" aria-hidden="true"></div>
         <div>
           <div class="lb-loading-title">Worker 后台正在推演全金数配队 DPS 基准…</div>
-          <div class="lb-loading-sub">按当前敌人/首领、场地增益、词条数与合轴模型同步计算 ~400 套全分段配置（完成后切换金数与限定S筛选 0ms 瞬切）</div>
+          <div class="lb-loading-sub">按当前敌人/首领、场地增益、词条数与合轴模型同步计算 ~400 套全分段配置（完成后拖动金数范围与限定S筛选 0ms 瞬切）</div>
         </div>
       </div>
     `;
@@ -314,10 +335,12 @@ function renderRankedListHtml(
     return `<div class="lb-empty-box">排行推演异常：${escHtml(lbErrorMsg)}</div>`;
   }
   if (rankedRows.length === 0) {
+    const curMin = filter.goldMin ?? LEADERBOARD_GOLD_MIN;
+    const curMax = filter.goldMax ?? LEADERBOARD_GOLD_MAX;
     const hint =
-      filter.limitedS === "without" && filter.goldBucket !== "all" && filter.goldBucket !== "0" && filter.goldBucket !== "1" && filter.goldBucket !== "2"
-        ? "提示：「不含限定S（零限平民）」队伍最高仅需 0~2 金（全免费/常驻/3.1自选角色 + 少量限定音擎），可切换到「全金数 / 0金 / 1金 / 2金」或切回「全部队伍」查看高金配队。"
-        : "没有符合当前筛选条件的配队，请放宽金数、限定S、特性或搜索关键词。";
+      filter.limitedS === "without" && curMin > 2
+        ? "提示：「不含限定S（零限平民）」队伍最高仅需 0~2 金（全免费/常驻/3.1自选角色 + 少量限定音擎），可将金数下限拉回 0~2 金或点击「全金数」，或切回「全部队伍」查看高金配队。"
+        : `当前金数范围「${formatGoldRangeLabel(curMin, curMax)}」下暂无匹配配队，可适当拉宽滑条区间、放宽限定S/特性筛选或清空搜索关键词。`;
     return `
       <div class="lb-empty-box">
         <div class="lb-empty-title">当前筛选条件下暂无匹配配队</div>
@@ -441,30 +464,115 @@ function renderRankedListHtml(
   `;
 }
 
+function syncDualGoldSliderVisuals(
+  root: HTMLElement,
+  rawMin: number,
+  rawMax: number
+): void {
+  const minPos = Math.max(LEADERBOARD_GOLD_MIN, Math.min(LEADERBOARD_GOLD_MAX, rawMin));
+  const maxPos = Math.max(minPos, Math.min(LEADERBOARD_GOLD_MAX, rawMax));
+  const rMin = Math.round(minPos);
+  const rMax = Math.round(maxPos);
+  const isFull = isFullGoldRange(rMin, rMax);
+
+  const rangeBox = root.querySelector<HTMLElement>("#lbGoldRangeBox");
+  if (rangeBox) {
+    rangeBox.style.setProperty("--attr-min", String(LEADERBOARD_GOLD_MIN));
+    rangeBox.style.setProperty("--attr-max", String(LEADERBOARD_GOLD_MAX));
+    rangeBox.style.setProperty("--min-value", minPos.toFixed(3));
+    rangeBox.style.setProperty("--max-value", maxPos.toFixed(3));
+    rangeBox.classList.toggle("is-point", rMin === rMax);
+    rangeBox.classList.toggle("is-full", isFull);
+  }
+
+  const fillEl = root.querySelector<HTMLElement>("#lbGoldRangeFill");
+  if (fillEl) {
+    fillEl.classList.toggle("is-pannable", maxPos - minPos >= 1 && !isFull);
+  }
+
+  const bubbleMin = root.querySelector<HTMLElement>("#lbGoldBubbleMin");
+  const bubbleMax = root.querySelector<HTMLElement>("#lbGoldBubbleMax");
+  if (bubbleMin && bubbleMax) {
+    if (maxPos - minPos < 3.8) {
+      const midPos = (minPos + maxPos) / 2;
+      bubbleMin.style.setProperty("--bubble-pos", midPos.toFixed(3));
+      bubbleMin.textContent = rMin === rMax ? `${rMin}金` : `${rMin}~${rMax}金`;
+      bubbleMax.classList.add("is-merged");
+    } else {
+      bubbleMin.style.setProperty("--bubble-pos", minPos.toFixed(3));
+      bubbleMin.textContent = `${rMin}金`;
+      bubbleMax.style.setProperty("--bubble-pos", maxPos.toFixed(3));
+      bubbleMax.textContent = `${rMax}金`;
+      bubbleMax.classList.remove("is-merged");
+    }
+  }
+
+  const minSlider = root.querySelector<HTMLInputElement>("#lbGoldMinSlider");
+  const maxSlider = root.querySelector<HTMLInputElement>("#lbGoldMaxSlider");
+  if (minSlider) {
+    minSlider.setAttribute("aria-valuetext", `${rMin}金`);
+  }
+  if (maxSlider) {
+    maxSlider.setAttribute("aria-valuetext", `${rMax}金`);
+  }
+  if (minSlider && maxSlider) {
+    if (minPos >= LEADERBOARD_GOLD_MAX - 0.5) {
+      minSlider.style.zIndex = "4";
+      maxSlider.style.zIndex = "3";
+    } else if (maxPos <= LEADERBOARD_GOLD_MIN + 0.5) {
+      minSlider.style.zIndex = "3";
+      maxSlider.style.zIndex = "4";
+    }
+  }
+}
+
 function renderDynamicPartsInPlace(
   root: HTMLElement,
   sim: any,
-  callbacks: LeaderboardPanelCallbacks
+  callbacks: LeaderboardPanelCallbacks,
+  opts?: { preserveVisualThumbs?: boolean }
 ): void {
   const filter = getFilterFromState();
   const entries = lbCacheResult?.entries || [];
-  const goldCounts = computeGoldBucketCounts(entries, filter);
   const rankedRows = filterAndRankLeaderboard(entries, filter);
+  const filterMin = filter.goldMin ?? LEADERBOARD_GOLD_MIN;
+  const filterMax = filter.goldMax ?? LEADERBOARD_GOLD_MAX;
+  const isFull = isFullGoldRange(filterMin, filterMax);
+  const activeCnt = rankedRows.length;
+  const readoutLabelText = formatGoldRangeLabel(filterMin, filterMax);
 
-  // 1) Update gold pill counts & active state
-  root.querySelectorAll<HTMLButtonElement>("[data-lb-gold]").forEach((btn) => {
-    const gid = (btn.dataset.lbGold || "all") as GoldBucketId;
-    const cnt = goldCounts[gid] ?? 0;
-    btn.classList.toggle("active", filter.goldBucket === gid);
-    btn.classList.toggle("is-zero", !lbLoading && cnt === 0 && gid !== filter.goldBucket);
-    const cntEl = btn.querySelector<HTMLElement>(".lb-pill-cnt");
-    if (cntEl) cntEl.textContent = lbLoading ? "…" : String(cnt);
-  });
+  // 1) Update dual-handle gold range slider, readout badge, and reset button
+  if (!opts?.preserveVisualThumbs) {
+    const minSlider = root.querySelector<HTMLInputElement>("#lbGoldMinSlider");
+    const maxSlider = root.querySelector<HTMLInputElement>("#lbGoldMaxSlider");
+    if (minSlider && Number(minSlider.value) !== filterMin) {
+      minSlider.value = String(filterMin);
+    }
+    if (maxSlider && Number(maxSlider.value) !== filterMax) {
+      maxSlider.value = String(filterMax);
+    }
+    syncDualGoldSliderVisuals(root, filterMin, filterMax);
+  }
+
+  const readoutEl = root.querySelector<HTMLElement>("#lbGoldReadout");
+  if (readoutEl) {
+    readoutEl.classList.toggle("is-zero", !lbLoading && activeCnt === 0);
+    readoutEl.classList.toggle("is-all", isFull);
+  }
+  const readoutLabelEl = root.querySelector<HTMLElement>("#lbGoldReadoutLabel");
+  if (readoutLabelEl) {
+    readoutLabelEl.textContent = readoutLabelText;
+  }
+  const readoutCntEl = root.querySelector<HTMLElement>("#lbGoldReadoutCnt");
+  if (readoutCntEl) {
+    readoutCntEl.textContent = lbLoading ? "…" : String(activeCnt);
+  }
+  const resetGoldBtn = root.querySelector<HTMLButtonElement>("#lbGoldResetBtn");
+  if (resetGoldBtn) {
+    resetGoldBtn.disabled = isFull;
+  }
 
   // 2) Update segmented toggles active state
-  root.querySelectorAll<HTMLButtonElement>("[data-lb-gold-mode]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.lbGoldMode === filter.goldMode);
-  });
   root.querySelectorAll<HTMLButtonElement>("[data-lb-lims]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.lbLims === filter.limitedS);
   });
@@ -540,6 +648,8 @@ function bindResultsInteractions(
   });
 
   listSlot.querySelector<HTMLButtonElement>("#lbResetFiltersBtn")?.addEventListener("click", () => {
+    appStore.state.rankGoldMin = LEADERBOARD_GOLD_MIN;
+    appStore.state.rankGoldMax = LEADERBOARD_GOLD_MAX;
     appStore.state.rankGoldBucket = "all";
     appStore.state.rankGoldMode = "exact";
     appStore.state.rankLimitedS = "all";
@@ -639,6 +749,11 @@ export function renderDpsLeaderboardSection(
     return;
   }
 
+  const initMin = filter.goldMin ?? LEADERBOARD_GOLD_MIN;
+  const initMax = filter.goldMax ?? LEADERBOARD_GOLD_MAX;
+  const initIsFull = isFullGoldRange(initMin, initMax);
+  const initReadoutLabel = formatGoldRangeLabel(initMin, initMax);
+
   root.innerHTML = `
     <div class="lb-shell">
       <div class="lb-top-strip">
@@ -662,21 +777,57 @@ export function renderDpsLeaderboardSection(
       </div>
 
       <div class="lb-filter-deck">
-        <div class="lb-filter-row lb-filter-gold-row">
-          <span class="lb-filter-lbl">金数挡位</span>
-          <div class="lb-pill-group lb-gold-pills" role="group" aria-label="限定金数筛选">
-            ${GOLD_BUCKETS.map(
-              (b) => `
-              <button type="button" class="lb-pill ${filter.goldBucket === b.id ? "active" : ""}" data-lb-gold="${b.id}">
-                <span>${escHtml(b.label)}</span>
-                <span class="lb-pill-cnt mono" data-no-i18n>…</span>
-              </button>
-            `
-            ).join("")}
-          </div>
-          <div class="lb-seg-group lb-gold-mode" role="group" aria-label="金数匹配方式" title="同金(=)：仅对比该金数档位；预算内(≤)：展示该金数预算内全部更低金强队">
-            <button type="button" class="lb-seg-btn ${filter.goldMode === "exact" ? "active" : ""}" data-lb-gold-mode="exact">同金 =</button>
-            <button type="button" class="lb-seg-btn ${filter.goldMode === "max" ? "active" : ""}" data-lb-gold-mode="max">预算内 ≤</button>
+        <div class="lb-filter-row lb-filter-gold-row" role="group" aria-labelledby="lbGoldRangeLbl">
+          <span class="lb-filter-lbl" id="lbGoldRangeLbl">金数范围</span>
+          <div class="lb-gold-slider-wrap">
+            <div class="lb-gold-readout ${initIsFull ? "is-all" : ""}" id="lbGoldReadout" aria-live="polite">
+              <span class="lb-gold-readout-val" id="lbGoldReadoutLabel">${escHtml(initReadoutLabel)}</span>
+              <span class="lb-gold-readout-cnt mono" id="lbGoldReadoutCnt" data-no-i18n>…</span>
+            </div>
+            <div
+              class="lb-dual-range-box ${initIsFull ? "is-full" : ""}"
+              id="lbGoldRangeBox"
+              style="--attr-min:${LEADERBOARD_GOLD_MIN};--attr-max:${LEADERBOARD_GOLD_MAX};--min-value:${initMin};--max-value:${initMax}"
+            >
+              <div class="lb-dual-range-stage" id="lbGoldRangeStage">
+                <div class="lb-dual-range-rail" id="lbGoldRangeRail" aria-hidden="true"></div>
+                <div class="lb-dual-range-fill" id="lbGoldRangeFill" title="按住黄色区间可左右平移整个金数窗口" aria-hidden="true"></div>
+                <span class="lb-dual-bubble lb-dual-bubble-min mono" id="lbGoldBubbleMin" style="--bubble-pos:${initMin}" aria-hidden="true" data-no-i18n>${initMin}金</span>
+                <span class="lb-dual-bubble lb-dual-bubble-max mono" id="lbGoldBubbleMax" style="--bubble-pos:${initMax}" aria-hidden="true" data-no-i18n>${initMax}金</span>
+                <input
+                  type="range"
+                  id="lbGoldMinSlider"
+                  name="lbGoldMin"
+                  class="lb-dual-range-input lb-dual-range-min"
+                  min="${LEADERBOARD_GOLD_MIN}"
+                  max="${LEADERBOARD_GOLD_MAX}"
+                  step="0.01"
+                  value="${initMin}"
+                  aria-label="最低限定金数"
+                  aria-valuetext="${initMin}金"
+                />
+                <input
+                  type="range"
+                  id="lbGoldMaxSlider"
+                  name="lbGoldMax"
+                  class="lb-dual-range-input lb-dual-range-max"
+                  min="${LEADERBOARD_GOLD_MIN}"
+                  max="${LEADERBOARD_GOLD_MAX}"
+                  step="0.01"
+                  value="${initMax}"
+                  aria-label="最高限定金数"
+                  aria-valuetext="${initMax}金"
+                />
+              </div>
+              <div class="lb-dual-scale" aria-hidden="true">
+                ${GOLD_SCALE_MARKS.map((g) => {
+                  const ratio = g / LEADERBOARD_GOLD_MAX;
+                  const lbl = g === 0 ? "0金" : g === LEADERBOARD_GOLD_MAX ? `${g}金` : String(g);
+                  return `<span class="lb-dual-scale-mark" style="--mark-ratio:${ratio.toFixed(6)}" data-no-i18n><span class="lb-dual-scale-pip"></span><span class="lb-dual-scale-lbl mono">${lbl}</span></span>`;
+                }).join("")}
+              </div>
+            </div>
+            <button type="button" class="btn btn-tonal btn-xs lb-gold-reset-btn" id="lbGoldResetBtn" ${initIsFull ? "disabled" : ""} title="重置为全金数 (0 ~ 36金)">全金数</button>
           </div>
         </div>
 
@@ -739,18 +890,268 @@ export function renderDpsLeaderboardSection(
     triggerLeaderboardCompute(root, sim, callbacks, true);
   });
 
-  root.querySelectorAll<HTMLButtonElement>("[data-lb-gold]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      appStore.state.rankGoldBucket = (btn.dataset.lbGold || "all") as GoldBucketId;
-      renderDynamicPartsInPlace(root, appStore.lastSimResult || sim, callbacks);
-    });
-  });
+  const minSlider = root.querySelector<HTMLInputElement>("#lbGoldMinSlider");
+  const maxSlider = root.querySelector<HTMLInputElement>("#lbGoldMaxSlider");
+  const rangeStage = root.querySelector<HTMLElement>("#lbGoldRangeStage");
+  const rangeFill = root.querySelector<HTMLElement>("#lbGoldRangeFill");
+  const resetGoldBtn = root.querySelector<HTMLButtonElement>("#lbGoldResetBtn");
 
-  root.querySelectorAll<HTMLButtonElement>("[data-lb-gold-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      appStore.state.rankGoldMode = (btn.dataset.lbGoldMode === "max" ? "max" : "exact") as GoldMatchMode;
+  const commitGoldRangeIfChanged = (rawMin: number, rawMax: number, preserveVisualThumbs: boolean) => {
+    const nextMin = Math.max(LEADERBOARD_GOLD_MIN, Math.min(LEADERBOARD_GOLD_MAX, Math.round(rawMin)));
+    const nextMax = Math.max(nextMin, Math.min(LEADERBOARD_GOLD_MAX, Math.round(rawMax)));
+    syncDualGoldSliderVisuals(root, rawMin, rawMax);
+    if (appStore.state.rankGoldMin === nextMin && appStore.state.rankGoldMax === nextMax) {
+      return;
+    }
+    appStore.state.rankGoldMin = nextMin;
+    appStore.state.rankGoldMax = nextMax;
+    renderDynamicPartsInPlace(root, appStore.lastSimResult || sim, callbacks, { preserveVisualThumbs });
+  };
+
+  const settleSliderThumbsToIntegers = () => {
+    if (!minSlider || !maxSlider) return;
+    const settledMin = Math.max(LEADERBOARD_GOLD_MIN, Math.min(LEADERBOARD_GOLD_MAX, Math.round(Number(minSlider.value))));
+    const settledMax = Math.max(settledMin, Math.min(LEADERBOARD_GOLD_MAX, Math.round(Number(maxSlider.value))));
+    minSlider.value = String(settledMin);
+    maxSlider.value = String(settledMax);
+    syncDualGoldSliderVisuals(root, settledMin, settledMax);
+    if (appStore.state.rankGoldMin !== settledMin || appStore.state.rankGoldMax !== settledMax) {
+      appStore.state.rankGoldMin = settledMin;
+      appStore.state.rankGoldMax = settledMax;
       renderDynamicPartsInPlace(root, appStore.lastSimResult || sim, callbacks);
+    }
+  };
+
+  const clientXToGold = (clientX: number): number => {
+    if (!rangeStage) return 0;
+    const rect = rangeStage.getBoundingClientRect();
+    const rawThumb = getComputedStyle(rangeStage).getPropertyValue("--slider-thumb-size").trim();
+    const rootFs = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const thumbPx = rawThumb.endsWith("rem")
+      ? (parseFloat(rawThumb) || 1.25) * rootFs
+      : parseFloat(rawThumb) || 20;
+    const travel = Math.max(1, rect.width - thumbPx);
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left - thumbPx / 2) / travel));
+    return LEADERBOARD_GOLD_MIN + ratio * (LEADERBOARD_GOLD_MAX - LEADERBOARD_GOLD_MIN);
+  };
+
+  if (minSlider && maxSlider && rangeStage) {
+    minSlider.addEventListener("input", () => {
+      const maxPos = Number(maxSlider.value);
+      let nextPos = Number(minSlider.value);
+      if (nextPos > maxPos) {
+        nextPos = maxPos;
+        minSlider.value = String(nextPos);
+      }
+      commitGoldRangeIfChanged(nextPos, maxPos, true);
     });
+
+    maxSlider.addEventListener("input", () => {
+      const minPos = Number(minSlider.value);
+      let nextPos = Number(maxSlider.value);
+      if (nextPos < minPos) {
+        nextPos = minPos;
+        maxSlider.value = String(nextPos);
+      }
+      commitGoldRangeIfChanged(minPos, nextPos, true);
+    });
+
+    minSlider.addEventListener("change", settleSliderThumbsToIntegers);
+    maxSlider.addEventListener("change", settleSliderThumbsToIntegers);
+
+    const bindThumbPointer = (inputEl: HTMLInputElement) => {
+      inputEl.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0) return;
+        const startMin = Number(minSlider.value);
+        const startMax = Number(maxSlider.value);
+        // When both thumbs overlap at the same gold point, allow seamless bidirectional dragging
+        if (Math.abs(startMax - startMin) < 0.05) {
+          ev.preventDefault();
+          const anchor = Math.round(startMin);
+          rangeStage.classList.add("is-dragging");
+          try {
+            rangeStage.setPointerCapture(ev.pointerId);
+          } catch {
+            // Synthetic mouse events may not have an active pointerId
+          }
+          let lastVal = anchor;
+          const onOverlapMove = (moveEv: PointerEvent) => {
+            const val = clientXToGold(moveEv.clientX);
+            lastVal = val;
+            if (val <= anchor) {
+              minSlider.value = String(val);
+              maxSlider.value = String(anchor);
+              commitGoldRangeIfChanged(val, anchor, true);
+            } else {
+              minSlider.value = String(anchor);
+              maxSlider.value = String(val);
+              commitGoldRangeIfChanged(anchor, val, true);
+            }
+          };
+          const onOverlapEnd = () => {
+            rangeStage.classList.remove("is-dragging");
+            window.removeEventListener("pointermove", onOverlapMove);
+            window.removeEventListener("pointerup", onOverlapEnd);
+            window.removeEventListener("pointercancel", onOverlapEnd);
+            settleSliderThumbsToIntegers();
+            (lastVal < anchor ? minSlider : maxSlider).focus();
+          };
+          window.addEventListener("pointermove", onOverlapMove);
+          window.addEventListener("pointerup", onOverlapEnd);
+          window.addEventListener("pointercancel", onOverlapEnd);
+          return;
+        }
+        rangeStage.classList.add("is-dragging");
+      });
+      inputEl.addEventListener("pointerup", () => rangeStage.classList.remove("is-dragging"));
+      inputEl.addEventListener("pointercancel", () => rangeStage.classList.remove("is-dragging"));
+      inputEl.addEventListener("blur", () => rangeStage.classList.remove("is-dragging"));
+    };
+    bindThumbPointer(minSlider);
+    bindThumbPointer(maxSlider);
+
+    const handleThumbKeydown = (which: "min" | "max", ev: KeyboardEvent) => {
+      const stepDelta =
+        ev.key === "ArrowRight" || ev.key === "ArrowUp"
+          ? 1
+          : ev.key === "ArrowLeft" || ev.key === "ArrowDown"
+            ? -1
+            : ev.key === "PageUp"
+              ? 3
+              : ev.key === "PageDown"
+                ? -3
+                : ev.key === "Home"
+                  ? -999
+                  : ev.key === "End"
+                    ? 999
+                    : 0;
+      if (!stepDelta) return;
+      ev.preventDefault();
+      const curMin = Math.round(Number(minSlider.value));
+      const curMax = Math.round(Number(maxSlider.value));
+      if (which === "min") {
+        const nextMin = Math.max(LEADERBOARD_GOLD_MIN, Math.min(curMax, curMin + stepDelta));
+        minSlider.value = String(nextMin);
+        commitGoldRangeIfChanged(nextMin, curMax, false);
+      } else {
+        const nextMax = Math.max(curMin, Math.min(LEADERBOARD_GOLD_MAX, curMax + stepDelta));
+        maxSlider.value = String(nextMax);
+        commitGoldRangeIfChanged(curMin, nextMax, false);
+      }
+    };
+    minSlider.addEventListener("keydown", (ev) => handleThumbKeydown("min", ev));
+    maxSlider.addEventListener("keydown", (ev) => handleThumbKeydown("max", ev));
+
+    // Dynamic thumb z-index on hover so overlapping handles (min === max) can expand in either direction
+    rangeStage.addEventListener("pointermove", (ev) => {
+      if (ev.buttons !== 0) return;
+      const minPos = Number(minSlider.value);
+      const maxPos = Number(maxSlider.value);
+      if (minPos >= LEADERBOARD_GOLD_MAX - 0.5) {
+        minSlider.style.zIndex = "4";
+        maxSlider.style.zIndex = "3";
+        return;
+      }
+      if (maxPos <= LEADERBOARD_GOLD_MIN + 0.5) {
+        minSlider.style.zIndex = "3";
+        maxSlider.style.zIndex = "4";
+        return;
+      }
+      const hoverGold = clientXToGold(ev.clientX);
+      const mid = (minPos + maxPos) / 2;
+      if (hoverGold <= mid) {
+        minSlider.style.zIndex = "4";
+        maxSlider.style.zIndex = "3";
+      } else {
+        minSlider.style.zIndex = "3";
+        maxSlider.style.zIndex = "4";
+      }
+    });
+
+    // Click unfilled rail to jump & drag nearest thumb, or grab yellow fill to pan the whole window
+    rangeStage.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      if (ev.target === minSlider || ev.target === maxSlider) return;
+
+      const startMin = Number(minSlider.value);
+      const startMax = Number(maxSlider.value);
+      const startGold = clientXToGold(ev.clientX);
+      const span = startMax - startMin;
+      const canPan = ev.target === rangeFill && span >= 1 && !isFullGoldRange(Math.round(startMin), Math.round(startMax));
+
+      ev.preventDefault();
+      rangeStage.classList.add("is-dragging");
+      try {
+        rangeStage.setPointerCapture(ev.pointerId);
+      } catch {
+        // Ignore if pointerId is not capturable
+      }
+
+      if (canPan) {
+        rangeStage.classList.add("is-panning");
+        const onPanMove = (moveEv: PointerEvent) => {
+          const delta = clientXToGold(moveEv.clientX) - startGold;
+          const nextMin = Math.max(LEADERBOARD_GOLD_MIN, Math.min(LEADERBOARD_GOLD_MAX - span, startMin + delta));
+          const nextMax = nextMin + span;
+          minSlider.value = String(nextMin);
+          maxSlider.value = String(nextMax);
+          commitGoldRangeIfChanged(nextMin, nextMax, true);
+        };
+        const onPanEnd = () => {
+          rangeStage.classList.remove("is-dragging", "is-panning");
+          window.removeEventListener("pointermove", onPanMove);
+          window.removeEventListener("pointerup", onPanEnd);
+          window.removeEventListener("pointercancel", onPanEnd);
+          settleSliderThumbsToIntegers();
+        };
+        window.addEventListener("pointermove", onPanMove);
+        window.addEventListener("pointerup", onPanEnd);
+        window.addEventListener("pointercancel", onPanEnd);
+        return;
+      }
+
+      const distMin = Math.abs(startGold - startMin);
+      const distMax = Math.abs(startGold - startMax);
+      const targetThumb: "min" | "max" =
+        distMin < distMax || (distMin === distMax && startGold <= startMin) ? "min" : "max";
+
+      const applyRailPos = (goldVal: number) => {
+        if (targetThumb === "min") {
+          const curMax = Number(maxSlider.value);
+          const nextMin = Math.max(LEADERBOARD_GOLD_MIN, Math.min(curMax, goldVal));
+          minSlider.value = String(nextMin);
+          commitGoldRangeIfChanged(nextMin, curMax, true);
+        } else {
+          const curMin = Number(minSlider.value);
+          const nextMax = Math.max(curMin, Math.min(LEADERBOARD_GOLD_MAX, goldVal));
+          maxSlider.value = String(nextMax);
+          commitGoldRangeIfChanged(curMin, nextMax, true);
+        }
+      };
+
+      applyRailPos(startGold);
+      (targetThumb === "min" ? minSlider : maxSlider).focus();
+
+      const onRailMove = (moveEv: PointerEvent) => {
+        applyRailPos(clientXToGold(moveEv.clientX));
+      };
+      const onRailEnd = () => {
+        rangeStage.classList.remove("is-dragging");
+        window.removeEventListener("pointermove", onRailMove);
+        window.removeEventListener("pointerup", onRailEnd);
+        window.removeEventListener("pointercancel", onRailEnd);
+        settleSliderThumbsToIntegers();
+      };
+      window.addEventListener("pointermove", onRailMove);
+      window.addEventListener("pointerup", onRailEnd);
+      window.addEventListener("pointercancel", onRailEnd);
+    });
+  }
+
+  resetGoldBtn?.addEventListener("click", () => {
+    appStore.state.rankGoldMin = LEADERBOARD_GOLD_MIN;
+    appStore.state.rankGoldMax = LEADERBOARD_GOLD_MAX;
+    renderDynamicPartsInPlace(root, appStore.lastSimResult || sim, callbacks);
   });
 
   root.querySelectorAll<HTMLButtonElement>("[data-lb-lims]").forEach((btn) => {

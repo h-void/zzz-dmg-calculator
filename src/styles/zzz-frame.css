@@ -3280,7 +3280,7 @@ html.dark .agent-pick-card.is-current:hover {
 .lb-filter-deck,
 .lb-row-card,
 .lb-current-pin,
-.lb-pill,
+.lb-gold-readout,
 .lb-seg-group,
 .lb-mini-pill,
 .lb-search-input,
@@ -3299,7 +3299,19 @@ html.dark .agent-pick-card.is-current:hover {
   border-color: var(--frame-line);
   border-left-color: var(--carry-elem, var(--frame-line));
 }
-.lb-pill.active {
+.lb-gold-readout {
+  border-color: var(--frame-line);
+  box-shadow: 2px 2px 0 var(--frame-line);
+}
+.lb-gold-readout.is-zero {
+  box-shadow: none;
+}
+.lb-dual-range-box {
+  --slider-track-radius: 0px;
+  --slider-thumb-radius: 0px;
+}
+.lb-dual-bubble {
+  border-radius: 0;
   border-color: var(--frame-line);
   box-shadow: 2px 2px 0 var(--frame-line);
 }

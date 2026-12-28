@@ -918,6 +918,107 @@ test("v3.4.1 boss shields, Notorious +40% RES, additive critDmgSub, Armorer immu
   }
 });
 
+test("DPS Leaderboard continuous 0-36 gold range filtering (normalize, exact point, arbitrary slice, bucket migration)", async () => {
+  const lbMod = await importRepoModule("src/engine/dpsLeaderboard.ts");
+  const {
+    LEADERBOARD_GOLD_MIN,
+    LEADERBOARD_GOLD_MAX,
+    normalizeGoldRange,
+    matchesGoldRange,
+    bucketToGoldRange,
+    filterAndRankLeaderboard
+  } = lbMod;
 
+  assert.equal(LEADERBOARD_GOLD_MIN, 0);
+  assert.equal(LEADERBOARD_GOLD_MAX, 36);
+  assert.deepEqual(normalizeGoldRange(10, 4), { min: 4, max: 10 });
+  assert.deepEqual(normalizeGoldRange(-3, 50), { min: 0, max: 36 });
+  assert.deepEqual(normalizeGoldRange(undefined, undefined), { min: 0, max: 36 });
 
+  // Exact single-gold match (min === max)
+  assert.equal(matchesGoldRange(4, 4, 4), true);
+  assert.equal(matchesGoldRange(3, 4, 4), false);
+  assert.equal(matchesGoldRange(5, 4, 4), false);
 
+  // Arbitrary interval match (e.g. 2..8金)
+  assert.equal(matchesGoldRange(1, 2, 8), false);
+  assert.equal(matchesGoldRange(2, 2, 8), true);
+  assert.equal(matchesGoldRange(7, 2, 8), true);
+  assert.equal(matchesGoldRange(8, 2, 8), true);
+  assert.equal(matchesGoldRange(9, 2, 8), false);
+
+  // Full range & open upper bound at 36
+  assert.equal(matchesGoldRange(0, 0, 36), true);
+  assert.equal(matchesGoldRange(36, 0, 36), true);
+  assert.equal(matchesGoldRange(40, 13, 36), true);
+
+  // Legacy bucket migration
+  assert.deepEqual(bucketToGoldRange("all", "exact"), { min: 0, max: 36 });
+  assert.deepEqual(bucketToGoldRange("4", "exact"), { min: 4, max: 4 });
+  assert.deepEqual(bucketToGoldRange("4", "max"), { min: 0, max: 4 });
+  assert.deepEqual(bucketToGoldRange("7-8", "exact"), { min: 7, max: 8 });
+  assert.deepEqual(bucketToGoldRange("7-8", "max"), { min: 0, max: 8 });
+  assert.deepEqual(bucketToGoldRange("13+", "exact"), { min: 13, max: 36 });
+
+  // End-to-end filtering over mock entries
+  const makeEntry = (id, carryCid, totalGold, dps) => ({
+    id,
+    templateId: id,
+    teamName: id,
+    profileTag: `${totalGold}g`,
+    cat: "test",
+    bangbooId: "b_snap",
+    bangbooName: "Snap",
+    carryCid,
+    carryName: carryCid,
+    carryEb: "Ice",
+    carryWt: "Attack",
+    carryWtZh: "强攻",
+    slots: [],
+    slotBriefs: [],
+    goldBreakdown: null,
+    totalGold,
+    hasLimitedS: totalGold > 0,
+    limitedSAgentCount: totalGold > 0 ? 1 : 0,
+    teamActualDps: dps,
+    teamDpr: dps * 20,
+    cycleSec: 20,
+    aaLitCount: 3,
+    activeCount: 3,
+    goldEfficiency: totalGold > 0 ? dps / totalGold : dps,
+    searchHaystack: id.toLowerCase()
+  });
+
+  const sample = [
+    makeEntry("e0", "c1", 0, 100000),
+    makeEntry("e4", "c1", 4, 220000),
+    makeEntry("e7", "c2", 7, 260000),
+    makeEntry("e10", "c3", 10, 310000),
+    makeEntry("e16", "c1", 16, 480000),
+    makeEntry("e36", "c2", 36, 900000)
+  ];
+
+  const baseFilter = {
+    limitedS: "all",
+    viewMode: "allTeams",
+    roleFilter: "ALL",
+    elemFilter: "ALL",
+    search: "",
+    sortBy: "dps"
+  };
+
+  const sliceRows = filterAndRankLeaderboard(sample, { ...baseFilter, goldMin: 4, goldMax: 10 });
+  assert.deepEqual(
+    sliceRows.map((r) => r.entry.id),
+    ["e10", "e7", "e4"]
+  );
+
+  const exactRows = filterAndRankLeaderboard(sample, { ...baseFilter, goldMin: 7, goldMax: 7 });
+  assert.deepEqual(
+    exactRows.map((r) => r.entry.id),
+    ["e7"]
+  );
+
+  const fullRows = filterAndRankLeaderboard(sample, { ...baseFilter, goldMin: 0, goldMax: 36 });
+  assert.equal(fullRows.length, 6);
+});

@@ -26,6 +26,9 @@ import { deduplicateSquadAuraSets as deduplicateSquadAuraSetsShared } from "./fo
 import { deduplicateSquadUniqueWeapons, getDefaultBangbooStar, simulateTeamV2 } from "./simulator";
 import type { AgentDef, BangbooDef, EnvConfig, SlotConfig, WEngineDef } from "../types";
 
+export const LEADERBOARD_GOLD_MIN = 0;
+export const LEADERBOARD_GOLD_MAX = 36;
+
 export type GoldBucketId = "all" | "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7-8" | "9-12" | "13+";
 export type GoldMatchMode = "exact" | "max";
 export type LimitedSFilterMode = "all" | "with" | "without";
@@ -33,8 +36,10 @@ export type LeaderboardViewMode = "perCarry" | "allTeams";
 export type LeaderboardSortBy = "dps" | "dpr" | "efficiency";
 
 export interface LeaderboardFilter {
-  goldBucket: GoldBucketId;
-  goldMode: GoldMatchMode;
+  goldMin?: number;
+  goldMax?: number;
+  goldBucket?: GoldBucketId;
+  goldMode?: GoldMatchMode;
   limitedS: LimitedSFilterMode;
   viewMode: LeaderboardViewMode;
   roleFilter: string; // "ALL" | "Attack" | "Anomaly" | "Rupture" | "Armorer"
@@ -664,6 +669,38 @@ export function computeDpsLeaderboard(
   };
 }
 
+export function normalizeGoldRange(minRaw?: number, maxRaw?: number): { min: number; max: number } {
+  const rawMin = Number(minRaw);
+  const rawMax = Number(maxRaw);
+  const min = Number.isFinite(rawMin)
+    ? Math.max(LEADERBOARD_GOLD_MIN, Math.min(LEADERBOARD_GOLD_MAX, Math.round(rawMin)))
+    : LEADERBOARD_GOLD_MIN;
+  const max = Number.isFinite(rawMax)
+    ? Math.max(LEADERBOARD_GOLD_MIN, Math.min(LEADERBOARD_GOLD_MAX, Math.round(rawMax)))
+    : LEADERBOARD_GOLD_MAX;
+  return min <= max ? { min, max } : { min: max, max: min };
+}
+
+export function matchesGoldRange(totalGold: number, minGold?: number, maxGold?: number): boolean {
+  const { min, max } = normalizeGoldRange(minGold, maxGold);
+  if (min <= LEADERBOARD_GOLD_MIN && max >= LEADERBOARD_GOLD_MAX) return true;
+  if (max >= LEADERBOARD_GOLD_MAX) return totalGold >= min;
+  return totalGold >= min && totalGold <= max;
+}
+
+export function bucketToGoldRange(bucketId?: GoldBucketId, mode: GoldMatchMode = "exact"): { min: number; max: number } {
+  if (!bucketId || bucketId === "all") {
+    return { min: LEADERBOARD_GOLD_MIN, max: LEADERBOARD_GOLD_MAX };
+  }
+  const b = GOLD_BUCKETS.find((x) => x.id === bucketId);
+  if (!b) return { min: LEADERBOARD_GOLD_MIN, max: LEADERBOARD_GOLD_MAX };
+  const clampedMax = Math.min(LEADERBOARD_GOLD_MAX, b.max);
+  if (mode === "max") {
+    return { min: LEADERBOARD_GOLD_MIN, max: clampedMax };
+  }
+  return { min: Math.max(LEADERBOARD_GOLD_MIN, b.min), max: clampedMax };
+}
+
 export function matchesGoldBucket(totalGold: number, bucketId: GoldBucketId, mode: GoldMatchMode): boolean {
   if (bucketId === "all") return true;
   const b = GOLD_BUCKETS.find((x) => x.id === bucketId);
@@ -672,6 +709,13 @@ export function matchesGoldBucket(totalGold: number, bucketId: GoldBucketId, mod
     return totalGold <= b.max;
   }
   return totalGold >= b.min && totalGold <= b.max;
+}
+
+function matchesFilterGold(totalGold: number, filter: LeaderboardFilter): boolean {
+  if (typeof filter.goldMin === "number" || typeof filter.goldMax === "number") {
+    return matchesGoldRange(totalGold, filter.goldMin, filter.goldMax);
+  }
+  return matchesGoldBucket(totalGold, filter.goldBucket ?? "all", filter.goldMode ?? "exact");
 }
 
 export function getEntrySortMetric(entry: LeaderboardEntry, sortBy: LeaderboardSortBy): number {
@@ -711,7 +755,7 @@ export function filterAndRankLeaderboard(
   filter: LeaderboardFilter
 ): RankedLeaderboardRow[] {
   const matched = entries.filter(
-    (e) => passesNonGoldFilters(e, filter) && matchesGoldBucket(e.totalGold, filter.goldBucket, filter.goldMode)
+    (e) => passesNonGoldFilters(e, filter) && matchesFilterGold(e.totalGold, filter)
   );
   if (matched.length === 0) return [];
 
