@@ -296,3 +296,76 @@ test("DB_SKILL_BY_AVATAR coverage, Lv.12 MV accuracy, 60f switch CD, ceiling mon
   assert.equal(resBlk.theoreticalCeiling.frameSource, "blk_exact");
   asmMod.clearBlkActionFrameDumps();
 });
+
+test("CorruptiveBarrier (Purple Shield) 0-score absorption on Girtablu 3.0 (da_v34_next_t3)", () => {
+  const girtablu = egMod.ENDGAME_BOSS_PRESETS.find((b) => b.id === "da_v34_next_t3");
+  assert.ok(girtablu, "da_v34_next_t3 preset must exist");
+  assert.ok(!girtablu.mechanicsNote.includes("弱电/火抗冰"), "mechanicsNote must not carry outdated beta text");
+
+  const runDa = (spec, stageId, bangbooId) => {
+    const env = makeBaseEnv({
+      ...egMod.buildEnvPatchForEndgamePreset(girtablu, stageId),
+      stageBuffs: deepClone(STAGE_BUFFS[stageId] || STAGE_BUFFS.none),
+      bangbooId,
+      daOpsScore: 5000
+    });
+    const slots = spec.map(([cid, m, wid, ref, fourPc, twoPc]) => {
+      const s = makeDefaultSlot(cid);
+      s.m = m;
+      s.wid = wid;
+      s.ref = ref;
+      if (fourPc) s.fourPc = fourPc;
+      if (twoPc) s.twoPc = twoPc;
+      return s;
+    });
+    const sim = simMod.simulateTeamV2(slots, env, CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
+    return egMod.estimateEndgamePerformance(sim.teamActualDps, sim.da3MinTotal, env, egMod.buildEndgameSquadMeta(sim));
+  };
+
+  const claretEst = runDa(
+    [["1611", 0, "14161", 1, "荆棘", "河豚"], ["1211", 1, "14121", 1, "月光", "河豚"], ["1141", 1, "13005", 5, "摇摆", "山王"]],
+    "da_342_pierce",
+    "b_snap"
+  );
+  const kafkaEst = runDa(
+    [["1651", 0, "14165", 1], ["1221", 0, "14122", 1], ["1411", 0, "14141", 1]],
+    "da_342_surge",
+    "b_plugboo"
+  );
+
+  assert.ok(claretEst.purpleShieldAbsorbedPct > 0.08, `Expected >8% Purple Shield absorption, got ${claretEst.purpleShieldAbsorbedPct}`);
+  assert.ok(claretEst.purpleShieldBrokenCount < 2, `Expected 0-Anomaly Claret team to fail breaking both shields, got ${claretEst.purpleShieldBrokenCount}`);
+  assert.ok(claretEst.daTotalScore < 20000, `Expected off-element 0-Anomaly Claret team < 20,000, got ${claretEst.daTotalScore}`);
+  assert.equal(claretEst.daTierLabel, "2★");
+  assert.equal(claretEst.daTierClass, "info");
+
+  assert.ok(kafkaEst.daTotalScore > 38000, `Expected Kafka+Yanagi+Yuzuha > 38,000 on Girtablu 3.0, got ${kafkaEst.daTotalScore}`);
+  assert.ok(kafkaEst.daTotalScore - claretEst.daTotalScore > 18000, `Expected >18,000 gap over Claret 0-Anomaly team`);
+  assert.equal(kafkaEst.daTierLabel, "3★");
+  assert.equal(kafkaEst.daTierClass, "ok");
+});
+
+test("DA star and Shiyu grade badges contain only bare star/grade labels and color classes", () => {
+  const validDaLabels = new Set(["0★", "1★", "2★", "3★"]);
+  const validShiyuLabels = new Set(["C", "B", "A", "S", "S+"]);
+  const trialPreset = egMod.ENDGAME_BOSS_PRESETS.find((b) => b.id === "da_v34_next_t2");
+  const advPreset = egMod.ENDGAME_BOSS_PRESETS.find((b) => b.id === "da_v34_next_1");
+  const shiyuPreset = egMod.ENDGAME_BOSS_PRESETS.find((b) => b.id === "shiyu_v34_p2_r1");
+
+  for (const preset of [trialPreset, advPreset]) {
+    const env = makeBaseEnv({ ...egMod.buildEnvPatchForEndgamePreset(preset), daOpsScore: 0 });
+    for (const totalDmg of [0, 8_000_000, 30_000_000, 60_000_000, 100_000_000, 160_000_000]) {
+      const est = egMod.estimateEndgamePerformance(totalDmg / 180, totalDmg, env);
+      assert.ok(validDaLabels.has(est.daTierLabel), `Unexpected DA label "${est.daTierLabel}" for score ${est.daTotalScore}`);
+      assert.ok(["ok", "info", "warn"].includes(est.daTierClass));
+    }
+  }
+
+  const sEnv = makeBaseEnv(egMod.buildEnvPatchForEndgamePreset(shiyuPreset));
+  for (const dps of [0, 10_000, 25_000, 50_000, 90_000, 160_000, 300_000]) {
+    const est = egMod.estimateEndgamePerformance(dps, dps * 180, sEnv);
+    assert.ok(validShiyuLabels.has(est.shiyuGradeLabel), `Unexpected Shiyu label "${est.shiyuGradeLabel}" for score ${est.shiyuScore}`);
+    assert.ok(["ok", "info", "warn"].includes(est.shiyuGradeClass));
+  }
+});
+

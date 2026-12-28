@@ -582,7 +582,7 @@ function scorePartnerForAnchorOnBoss(
   if (bp.requiresParry && !anc.defAssist && p.defAssist) sc += 18;
   if (bp.requiresChainParry && p.defAssist) sc += anc.defAssist ? 10 : 22;
   if (bp.controlSkillClash === "clashable" && !anc.counterAssist && p.counterAssist) sc += 12;
-  if ((bp.roomMods?.critDmgResOnlyWithoutAnom || bp.roomMods?.critDmgSubByAnom || bp.roomMods?.opsScoreCapNoAnom) && anc.wt !== "Anomaly" && p.wt === "Anomaly") {
+  if ((bp.roomMods?.critDmgResOnlyWithoutAnom || bp.roomMods?.critDmgSubByAnom || bp.roomMods?.opsScoreCapNoAnom || bp.roomMods?.corruptiveBarrier?.anomShaveByCount) && anc.wt !== "Anomaly" && p.wt === "Anomaly") {
     sc += 20;
   }
   if (bp.weaknesses.includes(p.eb as any)) sc += 6;

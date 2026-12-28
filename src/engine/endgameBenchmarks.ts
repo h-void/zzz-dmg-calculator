@@ -161,6 +161,8 @@ export interface EndgameEstimate {
   daTierLabel: string;
   daTierClass: "ok" | "info" | "warn";
   daKillPct: number;
+  purpleShieldAbsorbedPct: number;
+  purpleShieldBrokenCount: number;
   daRefHp: number;
   isAdversity: boolean;
   opsCappedReason: string | null;
@@ -346,6 +348,16 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       roomStunMult: 0.20,
       critDmgSub: 1.00,
       critDmgSubUptime: 0.28,
+      corruptiveBarrier: {
+        shieldHpPct: 0.05,
+        countIn3Min: 2,
+        breakHpRefundPct: 0.035,
+        extraParryHpBreakPct: 0.005,
+        extraClashHpBreakPct: 0.005,
+        shieldWindowShare: 0.36,
+        parryShaveFrac: 0.30,
+        barrierDmgMultByRole: { armorer: 1.10, anomaly: 0.90, attack: 0.92, rupture: 0.92 }
+      },
       uptimeByArchetype: { armorer: 0.825, anomaly: 0.7944, rupture: 0.8056, attack: 0.8056 },
       mechanicSummary: "基易伤125% · 异常伤-40% · 紫盾(-100%暴伤/锋御免疫) · 裂核(锐化+30%/易伤+20%) · 控制技可角力(-7s) · 需×双招架"
     },
@@ -464,6 +476,15 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       anomDmgTakenMultByAnom: [1.0, 1.10, 1.18],
       critDmgSub: 1.00,
       critDmgSubUptime: 0.48,
+      corruptiveBarrier: {
+        shieldHpPct: 0.07,
+        countIn3Min: 2,
+        breakHpRefundPct: 0.035,
+        shieldWindowShare: 0.36,
+        parryShaveFrac: 0.48,
+        anomShaveByCount: [0, 0.12, 0.22],
+        barrierDmgMultByRole: { anomaly: 1.05, armorer: 1.04, attack: 0.96, rupture: 0.96 }
+      },
       uptimeByArchetype: { anomaly: 0.78, armorer: 0.725, rupture: 0.66, attack: 0.66 },
       mechanicSummary: "积蓄+10% · 蜡翼(异常受创+30%) · 双紫盾(-100%暴伤/锋御免疫)+踩金圈+×双招架(耗40~61s) · 不可角力"
     },
@@ -515,6 +536,15 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       roomLacDmg: 0.15,
       critDmgSub: 1.00,
       critDmgSubUptime: 0.36,
+      corruptiveBarrier: {
+        shieldHpPct: 0.08,
+        countIn3Min: 2,
+        breakHpRefundPct: 0.075,
+        extraClashHpBreakPct: 0.015,
+        shieldWindowShare: 0.36,
+        parryShaveFrac: 0.30,
+        barrierDmgMultByRole: { armorer: 1.25, anomaly: 0.95, attack: 0.80, rupture: 0.80 }
+      },
       uptimeByArchetype: { armorer: 0.825, anomaly: 0.815, rupture: 0.80, attack: 0.80 },
       mechanicSummary: "绝境6.14亿(24管血表: 39.4%=2.5万/3万3★满奖) · 紫盾(-100%暴伤/锋御免疫) · 识破(锐化+50%/锐暴+15%) · 裂界闪袭连弹 · 开场角力(-8s)"
     },
@@ -709,6 +739,16 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       roomStunMult: 0.20,
       critDmgSub: 1.00,
       critDmgSubUptime: 0.28,
+      corruptiveBarrier: {
+        shieldHpPct: 0.05,
+        countIn3Min: 2,
+        breakHpRefundPct: 0.035,
+        extraParryHpBreakPct: 0.005,
+        extraClashHpBreakPct: 0.005,
+        shieldWindowShare: 0.36,
+        parryShaveFrac: 0.30,
+        barrierDmgMultByRole: { armorer: 1.10, anomaly: 0.90, attack: 0.92, rupture: 0.92 }
+      },
       uptimeByArchetype: { armorer: 0.825, anomaly: 0.7944, rupture: 0.8056, attack: 0.8056 },
       mechanicSummary: "12/18 预告 · 基易伤125% · 异常伤-40% · 紫盾(-100%暴伤/锋御免疫) · 裂核(锐化+30%/易伤+20%) · 可角力(-7s) · 需×双招架"
     },
@@ -816,20 +856,35 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
         extraSecNoParry: 7.0
       },
       {
-        name: "紫盾减伤与后撤位移耗轴",
+        name: "侵蚀紫盾锁失衡与破盾耗轴",
         kind: "shield_phase",
-        sec: 9.3,
-        secByArchetype: { anomaly: 6.0, armorer: 7.6 }
+        sec: 24.0,
+        secByAnomCount: [24.0, 13.5, 6.0],
+        secByArchetype: { anomaly: 6.0 }
       }
     ],
     highAggro: true,
     roomMods: {
+      anomDmgTakenMultByAnom: [1.0, 1.15, 1.225],
+      roomStunMultByAnom: [0, 0.20, 0.30],
+      buildupBonusByAnom: [0, 0.08, 0.15],
       critDmgSub: 1.00,
       critDmgSubUptime: 0.35,
-      uptimeByArchetype: { anomaly: 0.85, armorer: 0.83, attack: 0.815, rupture: 0.815 },
-      mechanicSummary: "当期S52 · 2.015亿 · 纯弱风无抗性 · 异常叠[残翳]破紫盾(乱流增伤)/失衡转[裂伤] · ×双招架 · 不可角力"
+      corruptiveBarrier: {
+        shieldHpPct: 0.09,
+        countIn3Min: 2,
+        breakHpRefundPct: 0.045,
+        shieldWindowShare: 0.36,
+        parryShaveFrac: 0.18,
+        anomShaveByCount: [0, 0.26, 0.48],
+        barrierDmgMultByRole: { anomaly: 1.05, armorer: 1.0, attack: 0.65, rupture: 0.65 },
+        lockStunPenaltyByAnom: [0.68, 0.88, 1.0],
+        breakOpsScorePerShield: 750
+      },
+      uptimeByArchetype: { anomaly: 0.85, armorer: 0.7389, attack: 0.7333, rupture: 0.7333 },
+      mechanicSummary: "当期S52 · 2.015亿 · 纯弱风无抗性 · 侵蚀紫盾(打盾0伤害分+锁失衡) · 异常叠[残翳]削盾20%/失衡转[裂伤]+30%易伤 · ×双招架"
     },
-    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局试炼 3 路预告：常规试炼版基塔布鲁无控制技（不可角力，区别于绝境版异构·基塔布鲁），但包含侵蚀紫盾（盾期-100%暴伤、锋御免疫）连续下砸+×连携双招架及召唤眷属三连招架，全程机制耗时约 27–33.3s；弱电/火抗冰+40%，配合电异常紊乱增益强推卡芙卡、柳与菲欧妮体系。"
+    mechanicsNote: "2026/12/18 上线的 v3.4.2 危局 S52 试炼 3 路（2.015亿血，纯弱风/无抗性，无控制技不可角力）：首领开启 2 轮 9% 最大生命值的[侵蚀壁垒]（紫盾为独立生命护盾：打盾期间首领本体不扣血=0伤害得分、锁定失衡值且-100%暴伤；仅破盾触发[活性转化]扣除 4.5% 生命并获破盾操作分）；施加属性异常叠[残翳]（最高 3 层共+22.5%异常易伤/+15%风异常易伤，并直接削减 20% 紫盾与累积 15% 失衡值），进失衡转为[裂伤]（最高+30%失衡易伤/-15%异常积蓄抗性），配合「逆涌」强推多异常体系。"
   },
   {
     id: "da_v34_next_1",
@@ -873,9 +928,20 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     ],
     highAggro: true,
     roomMods: {
+      anomDmgTakenMultByAnom: [1.0, 1.18, 1.30],
       roomSharpDmg: 0.40,
       critDmgSub: 1.00,
       critDmgSubUptime: 0.40,
+      corruptiveBarrier: {
+        shieldHpPct: 0.08,
+        countIn3Min: 2,
+        breakHpRefundPct: 0.0,
+        extraClashHpBreakPct: 0.025,
+        shieldWindowShare: 0.36,
+        parryShaveFrac: 0.25,
+        anomShaveByCount: [0, 0.15, 0.30],
+        barrierDmgMultByRole: { anomaly: 1.75, armorer: 1.50, attack: 0.70, rupture: 0.70 }
+      },
       uptimeByArchetype: { armorer: 0.82, anomaly: 0.82, rupture: 0.80, attack: 0.80 },
       mechanicSummary: "当期S52绝境 · 6.416亿(24管血表/3万3★满奖) · 弱火电 · 凋蚀印记/锋御锐化+40% · 紫盾 · 可角力(-7.5s)"
     },
@@ -1039,8 +1105,18 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     roomMods: {
       anomDmgTakenMult: 0.60,
       roomSharpDmg: 0.45,
+      roomLacDmg: 0.15,
       critDmgSub: 1.00,
       critDmgSubUptime: 0.34,
+      corruptiveBarrier: {
+        shieldHpPct: 0.08,
+        countIn3Min: 2,
+        breakHpRefundPct: 0.04,
+        extraClashHpBreakPct: 0.01,
+        shieldWindowShare: 0.36,
+        parryShaveFrac: 0.32,
+        barrierDmgMultByRole: { armorer: 1.25, anomaly: 0.85, attack: 0.80, rupture: 0.80 }
+      },
       uptimeByArchetype: { armorer: 0.83, anomaly: 0.80, rupture: 0.80, attack: 0.80 },
       mechanicSummary: "S53预告 · 库萨里库(31711) · 弱火电 · 异常伤-40%/紫盾(-100%暴伤/锋御免疫) · 可角力(-8s)"
     },
@@ -1127,6 +1203,15 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
       anomDmgTakenMultByAnom: [1.0, 1.10, 1.18],
       critDmgSub: 1.00,
       critDmgSubUptime: 0.48,
+      corruptiveBarrier: {
+        shieldHpPct: 0.07,
+        countIn3Min: 2,
+        breakHpRefundPct: 0.035,
+        shieldWindowShare: 0.36,
+        parryShaveFrac: 0.48,
+        anomShaveByCount: [0, 0.12, 0.22],
+        barrierDmgMultByRole: { anomaly: 1.05, armorer: 1.04, attack: 0.96, rupture: 0.96 }
+      },
       uptimeByArchetype: { anomaly: 0.78, armorer: 0.725, rupture: 0.66, attack: 0.66 },
       mechanicSummary: "S53预告 · 特里薇亚(31734) · 弱火抗冰 · 蜡翼异常+30%/双紫盾+×双招架 · 不可角力"
     },
@@ -1168,9 +1253,20 @@ export const ENDGAME_BOSS_PRESETS: EndgameBossPreset[] = [
     ],
     highAggro: true,
     roomMods: {
+      anomDmgTakenMultByAnom: [1.0, 1.18, 1.30],
       roomSharpDmg: 0.40,
       critDmgSub: 1.00,
       critDmgSubUptime: 0.40,
+      corruptiveBarrier: {
+        shieldHpPct: 0.08,
+        countIn3Min: 2,
+        breakHpRefundPct: 0.0,
+        extraClashHpBreakPct: 0.025,
+        shieldWindowShare: 0.36,
+        parryShaveFrac: 0.25,
+        anomShaveByCount: [0, 0.15, 0.30],
+        barrierDmgMultByRole: { anomaly: 1.75, armorer: 1.50, attack: 0.70, rupture: 0.70 }
+      },
       uptimeByArchetype: { armorer: 0.82, anomaly: 0.82, rupture: 0.80, attack: 0.80 },
       mechanicSummary: "S53绝境预告 · 6.416亿(24管血表/3万3★满奖) · 弱火电 · 紫盾 · 可角力(-7.5s)"
     },
@@ -1993,57 +2089,83 @@ export function estimateEndgamePerformance(
     squadMeta?.carryStunShare,
     resolvedOutStunFrac
   );
-  const effLive3mDmg = Math.max(0, Number(da3MinTotal) || 0) * LIVE_DMG_SCALE * combatUptimeFactor * daQuantFactor;
-  const daKillPct = daRefHp > 0 ? effLive3mDmg / daRefHp : 0;
+  const rawEffLive3mDmg = Math.max(0, Number(da3MinTotal) || 0) * LIVE_DMG_SCALE * combatUptimeFactor * daQuantFactor;
+  let effLive3mDmg = rawEffLive3mDmg;
+  let netDaHpDmg = effLive3mDmg;
+  let purpleShieldAbsorbedPct = 0;
+  let purpleShieldBrokenCount = 0;
+
+  if (activePreset?.mode === "da" && roomMods?.corruptiveBarrier && daRefHp > 0 && squadMeta !== undefined) {
+    const cb = roomMods.corruptiveBarrier;
+    const anomIdx = Math.min(2, Math.max(0, Math.round(squadMeta.anomCount ?? 0)));
+    if (Array.isArray(cb.lockStunPenaltyByAnom) && typeof cb.lockStunPenaltyByAnom[anomIdx] === "number") {
+      effLive3mDmg *= cb.lockStunPenaltyByAnom[anomIdx];
+    }
+    const nShields = Math.max(1, cb.countIn3Min || 2);
+    const parryScale = resolvedDefAssistCount >= 2 ? 1.0 : resolvedDefAssistCount === 1 ? 0.45 : 0.0;
+    const parryShave = (cb.parryShaveFrac || 0) * parryScale;
+    const anomShave = Array.isArray(cb.anomShaveByCount) ? (cb.anomShaveByCount[anomIdx] || 0) : 0;
+    const totalShave = Math.max(0, Math.min(0.88, parryShave + anomShave));
+    const archKey = toArchetypeKey(squadMeta.carryWt) || "attack";
+    const roleMult = Math.max(0.35, cb.barrierDmgMultByRole?.[archKey] ?? 1.0);
+    const singleShieldHp = cb.shieldHpPct * daRefHp;
+    const costPerShield = (singleShieldHp * (1.0 - totalShave)) / roleMult;
+    const windowShare = Math.max(0.15, Math.min(0.65, cb.shieldWindowShare ?? 0.36));
+    const maxShieldBudget = effLive3mDmg * windowShare;
+    const totalShieldCost = nShields * costPerShield;
+    const rawBroken = costPerShield > 0 ? Math.min(nShields, maxShieldBudget / costPerShield) : nShields;
+    purpleShieldBrokenCount = Math.floor(rawBroken + 1e-6);
+    const absorbedDmg = Math.min(maxShieldBudget, totalShieldCost);
+    const breakRefundDmg = purpleShieldBrokenCount * (cb.breakHpRefundPct * daRefHp);
+    const extraParryDmg = resolvedDefAssistCount >= 1 ? (cb.extraParryHpBreakPct || 0) * daRefHp : 0;
+    const extraClashDmg = counterAssistTriggered ? (cb.extraClashHpBreakPct || 0) * daRefHp : 0;
+    netDaHpDmg = Math.max(0, effLive3mDmg - absorbedDmg + breakRefundDmg + extraParryDmg + extraClashDmg);
+    purpleShieldAbsorbedPct = absorbedDmg / daRefHp;
+
+    if (cb.breakOpsScorePerShield && purpleShieldBrokenCount < nShields) {
+      const lostShields = nShields - purpleShieldBrokenCount;
+      const lostOps = Math.round(lostShields * cb.breakOpsScorePerShield);
+      if (lostOps > 0) {
+        daOpsScore = Math.max(0, daOpsScore - lostOps);
+        opsReasons.push(`未能击破全部侵蚀壁垒(${purpleShieldBrokenCount}/${nShields})，损失破盾操作分 ${lostOps}`);
+      }
+    }
+  }
+  const finalOpsCappedReason = opsReasons.length > 0 ? opsReasons.join("；") : null;
+  const daKillPct = daRefHp > 0 ? netDaHpDmg / daRefHp : 0;
 
   const daDmgScore = computeDaDamageScore(daKillPct, isAdversity);
   const daTotalScore = Math.min(65000, daDmgScore + daOpsScore);
 
   let daStars: 0 | 1 | 2 | 3 = 0;
-  let daTierLabel = "练度不足";
+  let daTierLabel = "0★";
   let daTierClass: "ok" | "info" | "warn" = "warn";
-  if (daDmgScore >= 60000) {
-    daStars = 3;
-    daTierLabel = "3★ 击杀满分";
-    daTierClass = "ok";
-  } else if (isAdversity) {
-    if (daTotalScore >= 45000) {
+  if (isAdversity) {
+    if (daTotalScore >= 30000) {
       daStars = 3;
-      daTierLabel = "3★ 绝境高分";
-      daTierClass = "ok";
-    } else if (daTotalScore >= 30000) {
-      daStars = 3;
-      daTierLabel = "3★ 绝境满奖";
+      daTierLabel = "3★";
       daTierClass = "ok";
     } else if (daTotalScore >= 20000) {
       daStars = 2;
-      daTierLabel = "2★ 绝境未满3★";
+      daTierLabel = "2★";
       daTierClass = "info";
     } else if (daTotalScore >= 10000) {
       daStars = 1;
-      daTierLabel = "1★ 绝境起步";
+      daTierLabel = "1★";
       daTierClass = "warn";
     }
   } else {
-    if (daTotalScore >= 40000) {
+    if (daTotalScore >= 20000) {
       daStars = 3;
-      daTierLabel = "3★ 高分强杀";
+      daTierLabel = "3★";
       daTierClass = "ok";
-    } else if (daTotalScore >= 24000) {
-      daStars = 3;
-      daTierLabel = "3★ 稳过满星";
-      daTierClass = "ok";
-    } else if (daTotalScore >= 20000) {
-      daStars = 3;
-      daTierLabel = "3★ 压线满星";
-      daTierClass = "info";
     } else if (daTotalScore >= 14000) {
       daStars = 2;
-      daTierLabel = "2★ 差临门一脚";
-      daTierClass = "warn";
+      daTierLabel = "2★";
+      daTierClass = "info";
     } else if (daTotalScore >= 6000) {
       daStars = 1;
-      daTierLabel = "1★ 练度/对策不足";
+      daTierLabel = "1★";
       daTierClass = "warn";
     }
   }
@@ -2122,25 +2244,19 @@ export function estimateEndgamePerformance(
     }
   }
 
-  let shiyuGradeLabel = "未达B (<8000)";
+  let shiyuGradeLabel = "C";
   let shiyuGradeClass: "ok" | "info" | "warn" = "warn";
-  if (shiyuScore >= 40000) {
-    shiyuGradeLabel = "S+ 极速冲榜";
-    shiyuGradeClass = "ok";
-  } else if (shiyuScore >= 33334) {
-    shiyuGradeLabel = "S+ 冲10万";
-    shiyuGradeClass = "ok";
-  } else if (shiyuScore >= 28000) {
-    shiyuGradeLabel = "S 级舒适";
+  if (shiyuScore >= 33334) {
+    shiyuGradeLabel = "S+";
     shiyuGradeClass = "ok";
   } else if (shiyuScore >= 25000) {
-    shiyuGradeLabel = "S 级压线";
-    shiyuGradeClass = "info";
+    shiyuGradeLabel = "S";
+    shiyuGradeClass = "ok";
   } else if (shiyuScore >= 16000) {
-    shiyuGradeLabel = "A 级未满S";
-    shiyuGradeClass = "warn";
+    shiyuGradeLabel = "A";
+    shiyuGradeClass = "info";
   } else if (shiyuScore >= 8000) {
-    shiyuGradeLabel = "B 级过线";
+    shiyuGradeLabel = "B";
     shiyuGradeClass = "warn";
   }
 
@@ -2152,9 +2268,11 @@ export function estimateEndgamePerformance(
     daTierLabel,
     daTierClass,
     daKillPct,
+    purpleShieldAbsorbedPct,
+    purpleShieldBrokenCount,
     daRefHp,
     isAdversity,
-    opsCappedReason,
+    opsCappedReason: finalOpsCappedReason,
     shiyuScore,
     shiyuClearSec,
     shiyuTimedOut,

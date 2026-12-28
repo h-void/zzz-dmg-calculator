@@ -81,7 +81,7 @@ const PLANNER_SCENARIOS: ScenarioSpec[] = [
   {
     id: "da_next_3",
     label: "01/01 危局 S53 预告",
-    shortDesc: "v3.4.3 魇缚者·叶释渊 / 3.0基塔布鲁 / 司祭（提前演练）",
+    shortDesc: "v3.4.3 库萨里库 / 提丰·重装破坏者 / 特里薇亚（提前演练）",
     bossIds: ["da_v34_s53_t1", "da_v34_s53_t2", "da_v34_s53_t3"]
   },
   {

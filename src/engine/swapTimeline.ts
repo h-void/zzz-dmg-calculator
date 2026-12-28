@@ -1716,11 +1716,11 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
 
   const resolveStageBuildup = (ch: any): number => {
     let b = 0;
+    const anomCount = activeMembers.filter((x) => x.ch.wt === "Anomaly").length;
     const sb = env?.stageBuffs;
     if (sb && typeof sb === "object") {
       b += Number(sb.buildup) || 0;
       if (Array.isArray(sb.rules)) {
-        const anomCount = activeMembers.filter((x) => x.ch.wt === "Anomaly").length;
         const armorerCount = activeMembers.filter((x) => x.ch.wt === "Armorer").length;
         const teamHasVeil = activeMembers.some((x) =>
           ["1451", "1431", "1501", "1551", "1341", "1491"].includes(x.ch.id)
@@ -1749,6 +1749,11 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     }
     if (env?.bossRoomMods?.buildupBonus) {
       b += Number(env.bossRoomMods.buildupBonus) || 0;
+    }
+    if (Array.isArray(env?.bossRoomMods?.buildupBonusByAnom) && env.bossRoomMods.buildupBonusByAnom.length >= 3) {
+      const idx = Math.min(2, Math.max(0, anomCount));
+      const bv = Number(env.bossRoomMods.buildupBonusByAnom[idx]);
+      if (Number.isFinite(bv) && bv !== 0) b += bv;
     }
     return b;
   };

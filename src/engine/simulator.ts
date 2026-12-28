@@ -1642,7 +1642,17 @@ export function resolveEffectiveStageBuff(rawStage: any, ch: any, ctx: any, room
     if (roomMods.roomSharpDmg && ch.wt === "Armorer") out.sharp_dmg += Number(roomMods.roomSharpDmg) || 0;
     if (roomMods.roomLacDmg && ch.wt === "Armorer") out.lac_dmg += Number(roomMods.roomLacDmg) || 0;
     if (roomMods.roomStunMult) out.stun_mult += Number(roomMods.roomStunMult) || 0;
+    if (Array.isArray(roomMods.roomStunMultByAnom) && roomMods.roomStunMultByAnom.length >= 3) {
+      const idx = Math.min(2, Math.max(0, ctx?.anomCount || 0));
+      const sVal = Number(roomMods.roomStunMultByAnom[idx]);
+      if (Number.isFinite(sVal) && sVal !== 0) out.stun_mult += sVal;
+    }
     if (roomMods.buildupBonus) out.buildup += Number(roomMods.buildupBonus) || 0;
+    if (Array.isArray(roomMods.buildupBonusByAnom) && roomMods.buildupBonusByAnom.length >= 3) {
+      const idx = Math.min(2, Math.max(0, ctx?.anomCount || 0));
+      const bVal = Number(roomMods.buildupBonusByAnom[idx]);
+      if (Number.isFinite(bVal) && bVal !== 0) out.buildup += bVal;
+    }
     if (roomMods.abloomBonusIfAnom && (ctx?.anomCount || 0) >= 1) {
       out.abloom_dmg += Number(roomMods.abloomBonusIfAnom) || 0;
     }

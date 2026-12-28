@@ -169,6 +169,31 @@ export interface StageBuffRule {
   stun_mult?: number;
 }
 
+export interface CorruptiveBarrierSpec {
+  /** Single Purple Shield capacity as fraction of Boss MaxHP (e.g. 0.09 = 9% MaxHP on Girtablu 3.0) */
+  shieldHpPct: number;
+  /** Number of Purple Shield openings across a 3-minute DA fight (typically 2) */
+  countIn3Min: number;
+  /** [活性转化] Boss HP fraction lost per completely broken Purple Shield (e.g. 0.045 = 4.5% MaxHP; 0 on GirReborn) */
+  breakHpRefundPct: number;
+  /** Extra Boss HP fraction dealt via parry mechanics (e.g. Kelim sword break) when defAssistCount >= 1 */
+  extraParryHpBreakPct?: number;
+  /** Extra Boss HP fraction dealt via Counter Assist Perfect Counter when counterAssistTriggered is true */
+  extraClashHpBreakPct?: number;
+  /** Max fraction of total 3m squad output spent during Purple Shield windows (default 0.36) */
+  shieldWindowShare?: number;
+  /** Fraction of shield shaved by parries when defAssistCount >= 2 (scaled by 0.45 at 1, 0 at 0) */
+  parryShaveFrac?: number;
+  /** Fraction of shield shaved by Anomaly mechanics indexed by squad Anomaly count [0, 1, 2+] (e.g. Girtablu [残翳]) */
+  anomShaveByCount?: [number, number, number];
+  /** Effective damage multiplier against the Purple Shield by carry archetype (Attack/Rupture suffer -100% CRIT DMG; GirReborn boosts Anomaly/Armorer barrier dmg) */
+  barrierDmgMultByRole?: Partial<Record<"armorer" | "anomaly" | "rupture" | "attack", number>>;
+  /** Effective 3m output multiplier indexed by Anomaly count [0, 1, 2+] due to LockStunModifier freezing stun loops until shield break */
+  lockStunPenaltyByAnom?: [number, number, number];
+  /** DA Ops Score tied to breaking each Purple Shield (e.g. 750 * 2 = 1500 on Girtablu 69013904) */
+  breakOpsScorePerShield?: number;
+}
+
 export interface BossRoomMods {
   /** Multiplier on all Anomaly/Disorder/Abloom damage taken (e.g. 0.60 for Newborn Chain -40% Anomaly DMG) */
   anomDmgTakenMult?: number;
@@ -178,6 +203,8 @@ export interface BossRoomMods {
   abloomBonusIfAnom?: number;
   /** Bonus anomaly buildup rate granted by room effect (e.g. Truvia +10%) */
   buildupBonus?: number;
+  /** Bonus anomaly buildup rate indexed by squad Anomaly count [0, 1, 2+] (e.g. Girtablu 裂伤) */
+  buildupBonusByAnom?: [number, number, number];
   /** Effective CRIT DMG taken multiplier for regular CRIT teams (Attack/Rupture) under legacy/custom rules */
   critDmgResMult?: number;
   /** Apply critDmgResMult only when squad has 0 Anomaly agents (legacy/custom) */
@@ -199,6 +226,10 @@ export interface BossRoomMods {
   roomLacDmg?: number;
   /** Room Stun DMG Multiplier bonus (e.g. Newborn Chain 裂核 +20%) */
   roomStunMult?: number;
+  /** Room Stun DMG Multiplier bonus indexed by squad Anomaly count [0, 1, 2+] (e.g. Girtablu 裂伤 +30%) */
+  roomStunMultByAnom?: [number, number, number];
+  /** Authentic [侵蚀壁垒] Purple Shield (HpShieldMixin) 0-score absorption & break refund spec */
+  corruptiveBarrier?: CorruptiveBarrierSpec;
   /** Practical combat uptime overrides by primary carry archetype (reflects purple shields / phase invuln / parry stalls) */
   uptimeByArchetype?: {
     armorer?: number;

@@ -6975,11 +6975,25 @@ const STAGE_BUFF_SHORT_LABEL: Record<string, string> = {
   da_34_armorer: "淬火",
   da_34_encircle: "环缭",
   da_34_blazing: "炽灭",
+  da_342_pierce: "攻砭",
+  da_342_ruinveil: "墟湮",
+  da_342_surge: "逆涌",
+  da_343_peak: "尖峰",
+  da_343_ionize: "电离",
+  da_343_blaze: "焰绽",
   da_34_elec_anom: "电异常紊乱",
   shiyu_333_r1: "瞬风裂界",
   shiyu_333_r2: "炎霆焚星",
   shiyu_333_r3: "灵域碎壁",
-  shiyu_341_r1: "锋御火穿"
+  shiyu_341_r1: "锋御火穿",
+  shiyu_341_r2: "异常暴击",
+  shiyu_341_r3: "强攻风伤",
+  shiyu_342_r1: "雷殛崩序",
+  shiyu_342_r2: "极炎烬狱",
+  shiyu_342_r3: "寂灭生息",
+  shiyu_343_r1: "长驱直入",
+  shiyu_343_r2: "幻变光华",
+  shiyu_343_r3: "凌风振槁"
 };
 
 function renderEndgameBossCardsHtml(): string {
@@ -7073,6 +7087,10 @@ function renderEndgameBossCardsHtml(): string {
             ? ` title="${escHtml(est.opsCappedReason)}"`
             : "";
           const opsText = est.opsCappedReason ? `操作上限${est.daOpsScore}` : `含操作${est.daOpsScore}`;
+          const shieldText =
+            est.purpleShieldAbsorbedPct > 0.005
+              ? ` · 紫盾0分吞${(est.purpleShieldAbsorbedPct * 100).toFixed(1)}%`
+              : "";
           const caBadge = est.counterAssistTriggered
             ? `<span class="badge b-ok" title="${escHtml(est.counterAssistNote || "")}">角力省${est.counterAssistTimeSavedSec}s</span>`
             : "";
@@ -7086,7 +7104,7 @@ function renderEndgameBossCardsHtml(): string {
             <span class="badge b-${est.daTierClass}">${escHtml(est.daTierLabel)}</span>
             ${caBadge}
             ${mechBadge}
-            <span class="muted mono" style="font-size:11px;"${opsTip}>(打血 ${(est.daKillPct * 100).toFixed(1)}% · ${opsText})</span>
+            <span class="muted mono" style="font-size:11px;"${opsTip}>(打血 ${(est.daKillPct * 100).toFixed(1)}%${shieldText} · ${opsText})</span>
           `;
         } else {
           const timeTxt = est.shiyuTimedOut ? ">300s 超时" : `~${Math.round(est.shiyuClearSec)}s`;
