@@ -2,8 +2,8 @@
 // Section 07: Mechanics Wiki, 62-Agent Frame/Anomaly Table, Energy Calculator & Gear Codex
 // ============================================================================
 
-import { CHAR_MAP, DISC_SETS, SC_CHARS, SC_WEPS, WEP_LIST } from "../data/store";
-import { renderAgentAvatar, renderDiscVinyl, renderWeaponThumb } from "../data/enkaAssets";
+import { BANGBOOS, CHAR_MAP, DISC_SETS, SC_CHARS, SC_WEPS, WEP_LIST } from "../data/store";
+import { renderAgentAvatar, renderBangbooAvatar, renderDiscVinyl, renderWeaponThumb } from "../data/enkaAssets";
 import { ANOMALY_BAR_SPECS, DISORDER_ICD_SEC, resolveAgentAnomalyBar } from "../engine/anomalyEngine";
 import {
   ALL_ELEMENTS,
@@ -20,6 +20,7 @@ import { localizeDOM } from "../i18n";
 import { openAgentPickerModal } from "./agentPicker";
 import { appStore, assignCharacterToSlot, triggerRefreshUI } from "./appState";
 import { runWithPreservedScroll } from "./scrollGuard";
+import { bindTablistKeyboard } from "./studioDialog";
 
 type WikiTab = "glossary" | "formulas" | "agents" | "energy" | "gear";
 
@@ -45,7 +46,7 @@ const wikiState: {
   agentElem: string;
   agentRole: string;
   agentSearch: string;
-  gearKind: "weps" | "discs";
+  gearKind: "weps" | "discs" | "bangboos";
   gearRole: string;
   gearRank: string;
   gearSearch: string;
@@ -622,12 +623,50 @@ function renderGearCodexTab(): string {
     `;
   }
 
+  const isBangboo = wikiState.gearKind === "bangboos";
+  const realBangboos = BANGBOOS.filter((b) => b.id !== "none");
+  if (isBangboo) {
+    const filteredBb = realBangboos.filter((b) => {
+      if (q && !`${b.n} ${b.camp || ""} ${b.desc || ""} ${b.id}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    tableHtml = `
+      <div class="table-wrap">
+        <table class="wiki-table">
+          <thead>
+            <tr>
+              <th>邦布名称</th>
+              <th>稀有度</th>
+              <th>属性 / 阵营</th>
+              <th>协同增益与效果摘要</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filteredBb
+              .map(
+                (b) => `
+              <tr>
+                <td><div class="row" style="gap:8px;align-items:center;">${renderBangbooAvatar(b.id, b.n, b.r, b.elem, "bb-sm")}<strong>${escHtml(b.n)}</strong></div></td>
+                <td class="mono"><span class="badge ${b.r === "S" ? "b-warn" : ""}" data-no-i18n>${escHtml(b.r)}</span></td>
+                <td>${escHtml(b.camp || "通用")}</td>
+                <td style="font-size:12px;max-width:460px;">${escHtml(b.desc || "-")}</td>
+              </tr>
+            `
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
   return `
     <div class="card">
       <div class="wiki-filter-bar">
         <div class="ws-tabs" style="margin:0;">
           <button type="button" class="tab-btn ${isWep ? "active" : ""}" data-wg-kind="weps">全音擎图鉴 (${WEP_LIST.length})</button>
-          <button type="button" class="tab-btn ${!isWep ? "active" : ""}" data-wg-kind="discs">全驱动盘套装 (${Object.keys(DISC_SETS).length - 1})</button>
+          <button type="button" class="tab-btn ${wikiState.gearKind === "discs" ? "active" : ""}" data-wg-kind="discs">全驱动盘套装 (${Object.keys(DISC_SETS).length - 1})</button>
+          <button type="button" class="tab-btn ${isBangboo ? "active" : ""}" data-wg-kind="bangboos">全邦布图鉴 (${realBangboos.length})</button>
         </div>
         <input type="text" id="wikiGearSearch" placeholder="搜索名称 / 效果关键字..." value="${escHtml(wikiState.gearSearch)}" style="width:210px;">
         ${
@@ -773,9 +812,35 @@ function bindWikiEvents(wrap: HTMLElement): void {
       rerenderWikiBody(wrap, btn);
     });
   });
+  bindTablistKeyboard(wrap.querySelector<HTMLElement>('.wiki-tabs[role="tablist"]'));
 
   const bodyEl = wrap.querySelector<HTMLElement>("#wikiTabBody");
   if (bodyEl) bindWikiBodyEvents(wrap, bodyEl);
+}
+
+function bindInPlaceTableSearch(
+  inputEl: HTMLInputElement | null,
+  bodyEl: HTMLElement,
+  onSyncQuery: (val: string) => void
+): void {
+  if (!inputEl) return;
+  let composing = false;
+  const applyFilter = () => {
+    const q = (inputEl.value || "").trim().toLowerCase();
+    onSyncQuery(inputEl.value);
+    const rows = bodyEl.querySelectorAll<HTMLTableRowElement>("tbody tr");
+    rows.forEach((tr) => {
+      const text = (tr.textContent || "").toLowerCase();
+      tr.hidden = Boolean(q && !text.includes(q));
+    });
+  };
+  inputEl.addEventListener("compositionstart", () => { composing = true; });
+  inputEl.addEventListener("compositionend", () => { composing = false; applyFilter(); });
+  inputEl.addEventListener("input", (e: any) => {
+    onSyncQuery(inputEl.value);
+    if (composing || e.isComposing) return;
+    applyFilter();
+  });
 }
 
 function bindWikiBodyEvents(wrap: HTMLElement, bodyEl: HTMLElement): void {
@@ -784,17 +849,9 @@ function bindWikiBodyEvents(wrap: HTMLElement, bodyEl: HTMLElement): void {
     wikiState.lvTableOpen = !!lvDet.open;
   });
 
-  // Agents filter bindings
+  // Agents filter bindings (IME-safe in-place row filter — never tears down input or breaks composition)
   const aSearch = bodyEl.querySelector<HTMLInputElement>("#wikiAgentSearch");
-  aSearch?.addEventListener("input", () => {
-    wikiState.agentSearch = aSearch.value;
-    rerenderWikiBody(wrap, aSearch, "#wikiAgentSearch");
-    const nextInp = document.getElementById("wikiAgentSearch") as HTMLInputElement | null;
-    if (nextInp) {
-      nextInp.focus({ preventScroll: true });
-      nextInp.setSelectionRange(nextInp.value.length, nextInp.value.length);
-    }
-  });
+  bindInPlaceTableSearch(aSearch, bodyEl, (v) => { wikiState.agentSearch = v; });
   bodyEl.querySelectorAll<HTMLButtonElement>("[data-wa-elem]").forEach((b) => {
     b.addEventListener("click", () => {
       wikiState.agentElem = b.dataset.waElem || "ALL";
@@ -878,7 +935,8 @@ function bindWikiBodyEvents(wrap: HTMLElement, bodyEl: HTMLElement): void {
   // Gear codex bindings
   bodyEl.querySelectorAll<HTMLButtonElement>("[data-wg-kind]").forEach((b) => {
     b.addEventListener("click", () => {
-      wikiState.gearKind = b.dataset.wgKind === "discs" ? "discs" : "weps";
+      const k = b.dataset.wgKind;
+      wikiState.gearKind = k === "discs" ? "discs" : k === "bangboos" ? "bangboos" : "weps";
       rerenderWikiBody(wrap, b, `[data-wg-kind="${wikiState.gearKind}"]`);
     });
   });
@@ -895,15 +953,7 @@ function bindWikiBodyEvents(wrap: HTMLElement, bodyEl: HTMLElement): void {
     });
   });
   const gSearch = bodyEl.querySelector<HTMLInputElement>("#wikiGearSearch");
-  gSearch?.addEventListener("input", () => {
-    wikiState.gearSearch = gSearch.value;
-    rerenderWikiBody(wrap, gSearch, "#wikiGearSearch");
-    const nextInp = document.getElementById("wikiGearSearch") as HTMLInputElement | null;
-    if (nextInp) {
-      nextInp.focus({ preventScroll: true });
-      nextInp.setSelectionRange(nextInp.value.length, nextInp.value.length);
-    }
-  });
+  bindInPlaceTableSearch(gSearch, bodyEl, (v) => { wikiState.gearSearch = v; });
 
   // Suppress unused import warning while allowing future cross-view actions
   void triggerRefreshUI;

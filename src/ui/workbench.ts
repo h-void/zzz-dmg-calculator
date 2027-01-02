@@ -39,6 +39,7 @@ import {
   getAgentFullArtUrl,
   getElemAccentHex,
   renderAgentAvatar,
+  renderBangbooAvatar,
   renderDiscVinyl,
   renderWeaponThumb
 } from "../data/enkaAssets";
@@ -103,11 +104,13 @@ import {
   scoreSixPiecesForAgent
 } from "../enka/mappings";
 import { syncedRecordToSlotConfig } from "../enka/parser";
-import { type LangCode, localizeDOM, translateText } from "../i18n";
+import { type LangCode, localizeDOM, localizeDocumentTitle, translateText } from "../i18n";
 import {
   WorkerCancelledError,
   runDilutionInWorker,
+  runEvalCenterTabInWorker,
   runGoldMatrixInWorker,
+  runSwapPresetComparisonsInWorker,
   runWorkerFindViableTeams,
   runWorkerOptimizeSlotWeapon,
   runWorkerOptimizeTeamDiscsGlobal,
@@ -119,6 +122,7 @@ import {
   appStore,
   assignCharacterToSlot,
   canUndo,
+  countSlotExpertOverrides,
   ensureTimelineInitialized,
   fmtNum,
   fmtWan,
@@ -133,11 +137,18 @@ import {
   pushUndoSnapshot,
   registerRefreshHandler,
   registerStorageWarningHandler,
+  resetSlotExpertOverrides,
   saveWorkspaceToStorage,
+  scheduleSaveWorkspace,
   snapTimelineSequential,
   undoLastAction
 } from "./appState";
-import { buildAgentSearchMeta, openAgentPickerModal } from "./agentPicker";
+import { buildAgentSearchMeta, isAgentPickerOpen, openAgentPickerModal } from "./agentPicker";
+import {
+  isEquipmentPickerOpen,
+  openBangbooPickerModal,
+  openWeaponPickerModal
+} from "./equipmentPicker";
 import { openCustomWorkshop, requestCloseCustomWorkshop } from "./customWorkshop";
 import { applyLeaderboardEntryToWorkbench, renderDpsLeaderboardSection } from "./dpsLeaderboardPanel";
 import { getVaultSyncedSlotsMap, optimizeSlotFromVaultPool, renderEnkaPanel } from "./enkaPanel";
@@ -150,9 +161,16 @@ import {
   previewShareCode,
   showStudioToast
 } from "./shareAndMeta";
-import { cancelPendingScrollGuard, runWithPreservedScroll } from "./scrollGuard";
 import {
+  cancelPendingScrollGuard,
+  morphContainerHtml,
+  runWithPreservedScroll,
+  yieldAfterPaint
+} from "./scrollGuard";
+import {
+  announceStatus,
   attachFocusTrap,
+  bindTablistKeyboard,
   clampNum,
   focusFirstIn,
   isStudioDialogOpen,
@@ -160,6 +178,25 @@ import {
   showStudioConfirm,
   showStudioPrompt
 } from "./studioDialog";
+
+const VIEW_TITLE_ZH: Record<StudioViewTab, string> = {
+  build: "配队配装",
+  timeline: "合轴排轴",
+  diag: "伤害分析",
+  eval: "养成收益",
+  rank: "强度排行",
+  planner: "多队排班",
+  env: "敌人环境",
+  wiki: "机制百科",
+  enka: "UID 展柜",
+  all: "全部展开"
+};
+
+function updateDocumentTitleForView(): void {
+  const view = appStore.state.studioView || "build";
+  const lang = appStore.state.lang || "zh";
+  localizeDocumentTitle(VIEW_TITLE_ZH[view], lang);
+}
 
 function applyThemeToDOM() {
   const html = document.documentElement;
@@ -171,13 +208,19 @@ function applyThemeToDOM() {
     html.classList.remove("light");
   }
   const btn = document.getElementById("themeToggleBtn");
-  if (btn) btn.textContent = appStore.state.theme === "light" ? "切换暗色主题" : "切换亮色主题";
+  if (btn) {
+    const raw = appStore.state.theme === "light" ? "切换暗色主题" : "切换亮色主题";
+    const lang = appStore.state.lang || "zh";
+    btn.textContent = lang === "zh" ? raw : translateText(raw, lang);
+  }
 }
 
 function applyLangBarState() {
   const cur = appStore.state.lang || "zh";
   document.querySelectorAll<HTMLButtonElement>("#langSwitchBar .lang-btn, .dropdown-lang-row .lang-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.lang === cur);
+    const isAct = btn.dataset.lang === cur;
+    btn.classList.toggle("active", isAct);
+    btn.setAttribute("aria-pressed", isAct ? "true" : "false");
   });
 }
 
@@ -198,6 +241,7 @@ function performGlobalUndo(): void {
   }
   refreshAllUI();
   showStudioToast(`✓ 已撤销：${undone.label}`, { tone: "ok" });
+  announceStatus(`✓ 已撤销：${undone.label}`);
 }
 
 function showUndoableToast(msg: string, tone: "info" | "ok" | "warn" = "ok"): void {
@@ -220,10 +264,43 @@ function scheduleRefreshUI(): void {
   });
 }
 
+// ============================================================================
+// Simulation & View Memoization Caches (Zero-Jank Architecture)
+// ============================================================================
 let currentSimSignature = "";
+let currentSimCoreSignature = "";
+let lastSimCoreSignature = "";
+const SIM_RESULT_CACHE_LIMIT = 32;
+const simResultCache = new Map<string, any>();
+
+/** Tracks last rendered signature per section so untouched hidden views skip teardown/rebuild. */
+const sectionRenderedSig: Record<string, string> = {};
+let railRenderDirty = true;
+let allViewHydrationSeq = 0;
+
 const subGainMemo = new Map<string, any[]>();
 let swapPresetMemoKey = "";
 let swapPresetMemoVal: any[] = [];
+let swapPresetLoadingKey = "";
+let swapPresetReqSeq = 0;
+
+const EVAL_TAB_CACHE_LIMIT = 32;
+const evalTabMemo = new Map<string, any>();
+let evalTabLoadingKey = "";
+let evalTabReqSeq = 0;
+
+const BOSS_CARD_CACHE_LIMIT = 128;
+interface CachedBossSim {
+  chosenStageId: string;
+  teamActualDps: number;
+  da3MinTotal: number;
+  teamDpr: number;
+  cycleSec: number;
+  squadMeta: EndgameSquadMeta;
+}
+const bossCardSimMemo = new Map<string, CachedBossSim>();
+let bossHydrationSeq = 0;
+
 let dilutionMemoKey = "";
 let dilutionMemoVal: TeamDilutionAnalysis | null = null;
 let dilutionLoading = false;
@@ -283,13 +360,16 @@ function computeAutoTimelineSignature(slots: Array<SlotConfig | null>, env: any)
   return `${getRegistryVersion()}|${activeParts.join(",")}|H:${carryHormone}|SC:${sc.commitOverlap ?? ""}:${sc.safetyPolicy ?? ""}:${sc.protectChanneled !== false ? 1 : 0}:${sc.buffWeave ?? ""}:${sc.chainTech ?? ""}:${sc.parryCount ?? ""}`;
 }
 
-function computeSimSignature(): string {
+function computeSimSignature(excludeDaOps = false): string {
   const st = appStore.state;
   const envCopy = { ...st.env };
   delete envCopy.timelineAnalysis;
   delete envCopy.timelineBlocks;
   delete envCopy.timelineAutoSig;
   delete envCopy.timelineAutoManaged;
+  if (excludeDaOps) {
+    delete envCopy.daOpsScore;
+  }
   return JSON.stringify({
     rv: getRegistryVersion(),
     s: st.slots,
@@ -298,8 +378,136 @@ function computeSimSignature(): string {
   });
 }
 
+function computeSwapBaseSignature(): string {
+  const st = appStore.state;
+  const envCopy = { ...st.env };
+  delete envCopy.timelineAnalysis;
+  delete envCopy.timelineBlocks;
+  delete envCopy.timelineAutoSig;
+  delete envCopy.timelineAutoManaged;
+  delete envCopy.daOpsScore;
+  delete envCopy.swapConfig;
+  delete envCopy.swapMode;
+  delete envCopy.timelineCoupled;
+  return JSON.stringify({
+    rv: getRegistryVersion(),
+    s: st.slots,
+    e: envCopy
+  });
+}
+
+function computeBossCardsSquadSig(): string {
+  const st = appStore.state;
+  const env = st.env || {};
+  return JSON.stringify({
+    rv: getRegistryVersion(),
+    s: st.slots,
+    bb: env.bangbooId,
+    bbs: env.bangbooStar,
+    ibd: env.includeBangbooDmg,
+    sw: env.swapConfig,
+    mm: env.metricMode,
+    rb: env.rollBudget,
+    spm: env.stunPhysicsMode,
+    pot: env.potAwakening,
+    er2: env.er2pcCountsInit
+  });
+}
+
+function computePickerSignature(): string {
+  const st = appStore.state;
+  return JSON.stringify({
+    rv: getRegistryVersion(),
+    cids: st.slots.map((s) => s?.cid || null),
+    tab: st.pickerTab,
+    cat: st.presetCat,
+    col: Boolean(st.pickerCollapsed),
+    own: (st.ownedChars || []).length,
+    vault: Object.keys(enkaVault.agents || {}).length,
+    lang: st.lang || "zh",
+    stage: st.env?.stageId || "none",
+    eg: st.env?.activeEndgameId || "",
+    def: st.env?.enemyDef || 953
+  });
+}
+
+function refreshThemeOnly(): void {
+  applyThemeToDOM();
+  scheduleSaveWorkspace(150);
+}
+
+function refreshLangOnly(): void {
+  const curLang: LangCode = appStore.state.lang || "zh";
+  applyLangBarState();
+  applyThemeToDOM();
+  updateDocumentTitleForView();
+  if (curLang !== "zh" || lastLocalizedDocLang !== "zh") {
+    localizeDOM(document.body, curLang);
+    lastLocalizedDocLang = curLang;
+  }
+  // Re-render inline SVGs that bake translated labels directly into SVG <text> nodes
+  const curView = appStore.state.studioView || "build";
+  if ((curView === "timeline" || curView === "all") && appStore.lastSimResult) {
+    const svgWrap = document.getElementById("timelineSvgWrap");
+    if (svgWrap) {
+      const active = getActiveMembersForUI();
+      const tl =
+        appStore.lastSimResult.timelineAnalysis ||
+        appStore.state.env.timelineAnalysis ||
+        analyzeTimeline(appStore.state.timelineBlocks, active);
+      const prevLeft = svgWrap.scrollLeft;
+      svgWrap.innerHTML = renderTimelineSVG(
+        appStore.state.timelineBlocks,
+        active,
+        tl,
+        appStore.state.selectedBlockId || appStore.state.timelineBlocks[0]?.id
+      );
+      svgWrap.scrollLeft = prevLeft;
+    }
+  }
+  if ((curView === "diag" || curView === "all") && appStore.lastSimResult) {
+    sectionRenderedSig.sec02 = "";
+    renderSection02KPIsAndDiag(appStore.lastSimResult);
+  }
+  // Mark non-visible cached section signatures stale for language so they localize cleanly when visited
+  syncOutputRailUI(true);
+  syncGlobalOptControls();
+  scheduleSaveWorkspace(150);
+}
+
+function refreshPickerVisibilityOnly(): void {
+  applyStudioVisibility();
+  const lang = appStore.state.lang || "zh";
+  const collapseBtn = document.getElementById("togglePickerCollapseBtn");
+  if (collapseBtn && lang !== "zh") {
+    localizeDOM(collapseBtn, lang);
+  }
+  if (!appStore.state.pickerCollapsed) {
+    const pSig = computePickerSignature();
+    if (sectionRenderedSig.sec01Body !== pSig) {
+      renderSection01Picker();
+      sectionRenderedSig.sec01Body = pSig;
+      const body = document.getElementById("sec01Body");
+      if (body && lang !== "zh") localizeDOM(body, lang);
+    }
+  }
+  scheduleSaveWorkspace(150);
+}
+
+function syncStudioNavActiveOnly(): void {
+  const nav = document.getElementById("studioNavBar");
+  if (!nav) return;
+  const cur = appStore.state.studioView || "build";
+  nav.querySelectorAll<HTMLButtonElement>("[data-studio-tab]").forEach((btn) => {
+    const isAct = btn.dataset.studioTab === cur;
+    btn.classList.toggle("active", isAct);
+    btn.setAttribute("aria-selected", isAct ? "true" : "false");
+  });
+}
+
 function switchStudioView(next: StudioViewTab, pushHistory = true): void {
-  closeOutputDrawer();
+  if (outputDrawerOpen) closeOutputDrawer();
+  const prev = appStore.state.studioView || "build";
   appStore.state.studioView = next;
   if (next === "enka") {
     appStore.state.enkaPanelOpen = true;
@@ -309,6 +517,23 @@ function switchStudioView(next: StudioViewTab, pushHistory = true): void {
     if (location.hash !== targetHash) {
       history.pushState(null, "", targetHash);
     }
+  }
+  if (prev === next && appStore.lastSimResult) {
+    return;
+  }
+  // Fast view switch when simulation result is already fresh (0ms simulation, zero teardown of untouched sections!)
+  if (appStore.lastSimResult && lastSimCoreSignature) {
+    bossHydrationSeq++;
+    allViewHydrationSeq++;
+    lastRenderedStudioView = next;
+    applyStudioVisibility();
+    syncStudioNavActiveOnly();
+    updateDocumentTitleForView();
+    renderOnboardingBanner();
+    renderEnkaPanel();
+    renderVisibleSectionsForView(next, appStore.lastSimResult, true);
+    scheduleSaveWorkspace(250);
+    return;
   }
   refreshAllUI();
 }
@@ -341,6 +566,7 @@ let outputDrawerOpen = false;
 let drawerPrevFocus: HTMLElement | null = null;
 let drawerDetachTrap: (() => void) | null = null;
 let autoDiscRunning = false;
+let autoDiscReqSeq = 0;
 let lastAutoDiscUndoSlots: Array<SlotConfig | null> | null = null;
 const slotWepOptBusy = new Set<number>();
 
@@ -594,11 +820,9 @@ function renderDiscOptResultBanner(result: GlobalDiscOptResult, elapsedMs: numbe
   banner.querySelector("#discOptDismissBtn")?.addEventListener("click", closeDiscOptResultBanner);
   banner.querySelector("#discOptUndoBtn")?.addEventListener("click", () => {
     if (!lastAutoDiscUndoSlots) return;
-    appStore.state.slots = deepClone(lastAutoDiscUndoSlots);
     lastAutoDiscUndoSlots = null;
     closeDiscOptResultBanner();
-    refreshAllUI();
-    showStudioToast(translateText("✓ 已撤销本次一键寻优，还原至优化前配装", appStore.state.lang));
+    performGlobalUndo();
   });
 }
 
@@ -615,6 +839,8 @@ async function handleGlobalAutoDiscOptimize(): Promise<void> {
   const optOptions = { includeWeapons, onlyFourStarWeapons };
 
   autoDiscRunning = true;
+  const myReqSeq = ++autoDiscReqSeq;
+  const startSquadKey = appStore.state.slots.map((s) => s?.cid || "").join(",");
   setAutoDiscButtonsBusy(true);
   const snapshotBefore = deepClone(appStore.state.slots);
   const optEnv = {
@@ -632,10 +858,17 @@ async function handleGlobalAutoDiscOptimize(): Promise<void> {
       result = resp.result;
       elapsedMs = resp.elapsedMs;
     } catch (workerErr: any) {
+      if (workerErr instanceof WorkerCancelledError) return;
       usedFallback = true;
       showStudioToast(`后台线程不可用 (${workerErr?.message || "已切换主线程计算"})，请稍候...`, { tone: "warn", durationMs: 2500 });
       result = optimizeTeamDiscsGlobal(snapshotBefore, optEnv, CHAR_MAP, SC_WEPS, DISC_SETS, optOptions);
       elapsedMs = performance.now() - t0;
+    }
+
+    // Discard stale reply if user switched squad while worker was running
+    const curSquadKey = appStore.state.slots.map((s) => s?.cid || "").join(",");
+    if (myReqSeq !== autoDiscReqSeq || curSquadKey !== startSquadKey) {
+      return;
     }
 
     if (!result.alreadyOptimal) {
@@ -648,14 +881,17 @@ async function handleGlobalAutoDiscOptimize(): Promise<void> {
       lastAutoDiscUndoSlots = snapshotBefore;
       appStore.state.slots = result.optimizedSlots;
       refreshAllUI();
+      announceStatus(`一键全局寻优完成，${result.metricMode === "dpr" ? "DPR" : "DPS"} 提升 ${(result.gainPct * 100).toFixed(2)}%`);
     } else {
       lastAutoDiscUndoSlots = null;
+      announceStatus("当前已是全局最优");
     }
     renderDiscOptResultBanner(result, elapsedMs);
     if (usedFallback) {
       updatePerfBadge(`主线程寻优: ${Math.round(elapsedMs)} ms`);
     }
   } catch (err: any) {
+    if (err instanceof WorkerCancelledError) return;
     showStudioToast(`一键寻优失败：${err?.message || "未知错误"}`, { tone: "error" });
   } finally {
     autoDiscRunning = false;
@@ -684,9 +920,13 @@ async function handleSlotWeaponOptimize(slotIdx: number): Promise<void> {
     try {
       const resp = await runWorkerOptimizeSlotWeapon(snapshotBefore, slotIdx, optEnv, { onlyFourStar });
       result = resp.result;
-    } catch {
+    } catch (workerErr: any) {
+      if (workerErr instanceof WorkerCancelledError) return;
       result = optimizeWeaponForSlot(snapshotBefore, slotIdx, optEnv, CHAR_MAP, SC_WEPS, { onlyFourStar });
     }
+
+    const curTarget = appStore.state.slots[slotIdx];
+    if (!curTarget || curTarget.cid !== ch.id) return;
 
     if (result.noCandidates) {
       showStudioToast(`【${ch.n}】当前职业暂无可选${onlyFourStar ? "四星(A级)" : ""}音擎`, { tone: "warn" });
@@ -700,9 +940,6 @@ async function handleSlotWeaponOptimize(slotIdx: number): Promise<void> {
       );
       return;
     }
-
-    const curTarget = appStore.state.slots[slotIdx];
-    if (!curTarget || curTarget.cid !== ch.id) return;
 
     pushUndoSnapshot(`${slotIdx + 1}号位${onlyFourStar ? "四星" : ""}音擎寻优`);
     curTarget.wid = result.afterWid;
@@ -718,6 +955,7 @@ async function handleSlotWeaponOptimize(slotIdx: number): Promise<void> {
       "ok"
     );
   } catch (err: any) {
+    if (err instanceof WorkerCancelledError) return;
     showStudioToast(`音擎寻优失败：${err?.message || "未知错误"}`, { tone: "error" });
   } finally {
     slotWepOptBusy.delete(slotIdx);
@@ -731,9 +969,21 @@ function isDesktopWideForPin(): boolean {
     : false;
 }
 
+function isOutputRailVisible(): boolean {
+  const activePinned = Boolean(appStore.state.outputRailPinned) && isDesktopWideForPin();
+  return activePinned || outputDrawerOpen;
+}
+
+function flushOutputRailIfDirty(): void {
+  if (!railRenderDirty || !appStore.lastSimResult || !isOutputRailVisible()) return;
+  railRenderDirty = false;
+  renderLiveTelemetryBar(appStore.lastSimResult);
+  renderSnapshotBar(appStore.lastSimResult);
+}
+
 function syncOutputRailUI(localizePin = true): void {
   const frame = document.getElementById("appFrame");
-  const rail = document.getElementById("outputRail");
+  const rail = document.getElementById("outputRail") as (HTMLElement & { inert?: boolean }) | null;
   const backdrop = document.getElementById("railBackdrop");
   const pinBtn = document.getElementById("railPinBtn");
   const pinText = document.getElementById("railPinBtnText");
@@ -746,12 +996,19 @@ function syncOutputRailUI(localizePin = true): void {
   const activeDrawer = outputDrawerOpen && !activePinned;
   const isRailVisible = activePinned || activeDrawer;
 
+  if (isRailVisible && railRenderDirty && appStore.lastSimResult) {
+    flushOutputRailIfDirty();
+  }
+
   if (frame) {
     frame.classList.toggle("rail-pinned", pinned);
     frame.classList.toggle("rail-open", activeDrawer);
   }
   if (rail) {
     rail.setAttribute("aria-hidden", isRailVisible ? "false" : "true");
+    if ("inert" in rail) {
+      rail.inert = !isRailVisible;
+    }
   }
   if (backdrop) {
     backdrop.setAttribute("aria-hidden", activeDrawer ? "false" : "true");
@@ -763,15 +1020,15 @@ function syncOutputRailUI(localizePin = true): void {
     mobilePill.setAttribute("aria-expanded", activeDrawer ? "true" : "false");
   }
   if (pinBtn && pinText) {
+    const lang = appStore.state.lang || "zh";
     pinBtn.classList.toggle("active", activePinned);
     pinBtn.setAttribute("aria-pressed", activePinned ? "true" : "false");
-    pinText.textContent = activePinned ? "取消固定" : "固定";
-    pinBtn.setAttribute(
-      "title",
-      activePinned ? "取消右侧固定，收起为顶部精简栏" : "固定到右侧常驻显示"
-    );
-    if (localizePin && appStore.state.lang !== "zh") {
-      localizeDOM(pinBtn, appStore.state.lang || "zh");
+    const pinLbl = activePinned ? "取消固定" : "固定";
+    const pinTip = activePinned ? "取消右侧固定，收起为顶部精简栏" : "固定到右侧常驻显示";
+    pinText.textContent = lang === "zh" ? pinLbl : translateText(pinLbl, lang);
+    pinBtn.setAttribute("title", lang === "zh" ? pinTip : translateText(pinTip, lang));
+    if (localizePin && lang !== "zh") {
+      localizeDOM(pinBtn, lang);
     }
   }
 }
@@ -811,8 +1068,8 @@ function toggleOutputPin(): void {
     drawerDetachTrap();
     drawerDetachTrap = null;
   }
-  saveWorkspaceToStorage();
   syncOutputRailUI();
+  scheduleSaveWorkspace(150);
 }
 
 function renderOnboardingBanner(): void {
@@ -822,9 +1079,14 @@ function renderOnboardingBanner(): void {
   const show = !appStore.state.onboardingDismissed && (curView === "build" || curView === "all");
   host.hidden = !show;
   if (!show) {
-    host.innerHTML = "";
+    if (host.firstChild) host.replaceChildren();
+    sectionRenderedSig.onboard = "hidden";
     return;
   }
+  const lang = appStore.state.lang || "zh";
+  const obSig = `shown:${lang}`;
+  if (sectionRenderedSig.onboard === obSig && host.firstChild) return;
+  sectionRenderedSig.onboard = obSig;
 
   host.innerHTML = `
     <div class="onboard-card" role="region" aria-label="新手 3 步快速上手指南">
@@ -864,11 +1126,14 @@ function renderOnboardingBanner(): void {
     </div>
   `;
 
+  if (lang !== "zh") localizeDOM(host, lang);
+
   host.querySelector("#onboardDismissBtn")?.addEventListener("click", () => {
     appStore.state.onboardingDismissed = true;
-    saveWorkspaceToStorage();
+    scheduleSaveWorkspace(100);
     host.hidden = true;
-    host.innerHTML = "";
+    host.replaceChildren();
+    sectionRenderedSig.onboard = "hidden";
   });
   host.querySelector("#onboardGlossaryBtn")?.addEventListener("click", () => {
     setWikiTab("glossary");
@@ -898,20 +1163,241 @@ function renderActiveEnvQuickChip(): void {
     ? `标准木桩(${Math.round(env.enemyDef || 953)}防)`
     : `自定义环境(${Math.round(env.enemyDef || 953)}防)`;
   const stageShort = stage && stage.id !== "none" ? stage.name.split(/[（(]/)[0].trim() : "无场地Buff";
-  host.innerHTML = `
-    <button type="button" class="env-quick-chip" id="jumpToEnvChipBtn" title="当前伤害计算所用的敌人防御/抗性与场地天气，点击切换到「07 敌人与环境」修改">
+  const lang = appStore.state.lang || "zh";
+  const chipSig = `${bossShort}|${stageShort}|${lang}`;
+  if (sectionRenderedSig.envChip === chipSig && host.firstChild) return;
+  sectionRenderedSig.envChip = chipSig;
+
+  morphContainerHtml(
+    host,
+    `<button type="button" class="env-quick-chip" id="jumpToEnvChipBtn" title="当前伤害计算所用的敌人防御/抗性与场地天气，点击切换到「07 敌人与环境」修改">
       <span class="env-quick-k">当前敌人</span>
       <span class="env-quick-v">${escHtml(bossShort)} · ${escHtml(stageShort)}</span>
       <span class="env-quick-arrow" aria-hidden="true">▸</span>
-    </button>
-  `;
-  host.querySelector("#jumpToEnvChipBtn")?.addEventListener("click", () => {
-    switchStudioView("env");
-  });
+    </button>`,
+    { lang }
+  );
+  if (host.dataset.delegatedBound !== "1") {
+    host.dataset.delegatedBound = "1";
+    host.addEventListener("click", (ev) => {
+      if ((ev.target as HTMLElement | null)?.closest("#jumpToEnvChipBtn")) {
+        switchStudioView("env");
+      }
+    });
+  }
 }
 
 function getSquadEndgameMeta(sim: any): EndgameSquadMeta {
   return buildEndgameSquadMeta(sim);
+}
+
+function loadPlannerSectionChunk(forceReset = false): void {
+  const plannerBody = document.getElementById("secPlannerBody");
+  if (plannerBody && (forceReset || !plannerBody.childElementCount || plannerBody.dataset.lazyState === "error")) {
+    plannerBody.dataset.lazyState = "loading";
+    plannerBody.innerHTML = `<div class="lb-loading-box"><div class="lb-spinner" aria-hidden="true"></div><div class="lb-loading-title">正在按需加载多队排班模块…</div></div>`;
+    const curLangNow: LangCode = appStore.state.lang || "zh";
+    if (curLangNow !== "zh") localizeDOM(plannerBody, curLangNow);
+  }
+  void import("./endgamePlannerPanel")
+    .then(({ renderEndgamePlannerSection }) => {
+      const body = document.getElementById("secPlannerBody");
+      if (body) delete body.dataset.lazyState;
+      const curV = appStore.state.studioView || "build";
+      if (curV === "planner" || curV === "all") {
+        renderEndgamePlannerSection({
+          onJumpView: (nextView) => switchStudioView(nextView, true),
+          onRefreshUI: () => refreshAllUI()
+        });
+      }
+    })
+    .catch((err: unknown) => {
+      console.error("[Workbench] Failed to load endgamePlannerPanel:", err);
+      const curV = appStore.state.studioView || "build";
+      const body = document.getElementById("secPlannerBody");
+      if (!body || (curV !== "planner" && curV !== "all")) return;
+      body.dataset.lazyState = "error";
+      const detail = err instanceof Error ? err.message : String(err || "Unknown error");
+      body.innerHTML = `
+        <div class="lb-empty-box" role="alert">
+          <div class="lb-empty-title">多队排班模块加载失败</div>
+          <div class="lb-loading-sub">可能因网络波动、静态资源被拦截或页面缓存过期所致（${escHtml(detail)}）</div>
+          <div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap;justify-content:center;">
+            <button type="button" class="btn btn-primary btn-sm" id="retryPlannerChunkBtn">重新加载模块</button>
+            <button type="button" class="btn btn-sm" id="reloadPlannerPageBtn">刷新页面</button>
+          </div>
+        </div>
+      `;
+      body.querySelector("#retryPlannerChunkBtn")?.addEventListener("click", () => {
+        loadPlannerSectionChunk(true);
+      });
+      body.querySelector("#reloadPlannerPageBtn")?.addEventListener("click", () => {
+        window.location.reload();
+      });
+      const curLangNow: LangCode = appStore.state.lang || "zh";
+      if (curLangNow !== "zh") localizeDOM(body, curLangNow);
+    });
+}
+
+function renderSingleViewSection(section: "build_picker" | "slots" | "diag" | "timeline" | "eval" | "rank" | "planner" | "env" | "wiki", sim: any): void {
+  const curLang: LangCode = appStore.state.lang || "zh";
+  const viewKey = `${currentSimSignature}|${curLang}`;
+  if (section === "build_picker") {
+    renderActiveEnvQuickChip();
+    const pSig = computePickerSignature();
+    if (sectionRenderedSig.quickRibbon !== pSig) {
+      renderQuickPresetRibbon();
+      sectionRenderedSig.quickRibbon = pSig;
+      const rib = document.getElementById("quickPresetRibbon");
+      if (rib && curLang !== "zh") localizeDOM(rib, curLang);
+    }
+    if (!appStore.state.pickerCollapsed && sectionRenderedSig.sec01Body !== pSig) {
+      renderSection01Picker();
+      sectionRenderedSig.sec01Body = pSig;
+      const body = document.getElementById("sec01Body");
+      if (body && curLang !== "zh") localizeDOM(body, curLang);
+    }
+    return;
+  }
+  if (section === "slots") {
+    const slotUiState = `${JSON.stringify(appStore.state.slotSheetOpen)}|${JSON.stringify(appStore.state.slotTuneOpen)}|${JSON.stringify(appStore.state.slotAdvOpen)}|${Object.keys(enkaVault.agents || {}).length}|${enkaVault.discPool.length}`;
+    const sKey = `${viewKey}|${slotUiState}`;
+    if (sectionRenderedSig.sec03 !== sKey) {
+      renderSection03SlotCards(sim);
+      sectionRenderedSig.sec03 = sKey;
+    }
+    return;
+  }
+  if (section === "diag") {
+    if (sectionRenderedSig.sec02 !== viewKey) {
+      renderSection02KPIsAndDiag(sim);
+      sectionRenderedSig.sec02 = viewKey;
+      if (curLang !== "zh") {
+        const kpiEl = document.getElementById("sec02KPIs");
+        const diagEl = document.getElementById("sec02Diag");
+        if (kpiEl) localizeDOM(kpiEl, curLang);
+        if (diagEl) localizeDOM(diagEl, curLang);
+      }
+    }
+    return;
+  }
+  if (section === "timeline") {
+    const tlKey = `${viewKey}|${appStore.state.timelineDirty ? 1 : 0}|${appStore.state.timelineStale ? 1 : 0}|${appStore.state.selectedBlockId || ""}|${appStore.state.timelineBlocks.length}`;
+    if (sectionRenderedSig.sec04 !== tlKey) {
+      renderSection04SwapAndTimeline(sim);
+      sectionRenderedSig.sec04 = tlKey;
+      const wrap = document.getElementById("sec04Body");
+      if (wrap && curLang !== "zh") localizeDOM(wrap, curLang);
+    }
+    return;
+  }
+  if (section === "eval") {
+    const evKey = `${viewKey}|${appStore.state.evalSlotIdx}|${appStore.state.evalTab}|${appStore.state.evalARef}|${appStore.state.evalIncludeRef ? 1 : 0}|${evalWepFourStarOnly ? 1 : 0}`;
+    if (sectionRenderedSig.sec05 !== evKey) {
+      renderSection05EvalCenter(sim);
+      sectionRenderedSig.sec05 = evKey;
+      const wrap = document.getElementById("sec05Body");
+      if (wrap && curLang !== "zh") localizeDOM(wrap, curLang);
+    }
+    return;
+  }
+  if (section === "rank") {
+    renderDpsLeaderboardSection(sim, {
+      onApplySquad: (entry) => {
+        applyLeaderboardEntryToWorkbench(entry);
+        switchStudioView("build", true);
+        showUndoableToast(`✓ 已套用「${entry.teamName}」(${entry.totalGold}金 · ${entry.profileTag})`, "ok");
+      },
+      onJumpView: (nextView) => switchStudioView(nextView, true),
+      onRefreshUI: () => refreshAllUI()
+    });
+    return;
+  }
+  if (section === "planner") {
+    loadPlannerSectionChunk(false);
+    return;
+  }
+  if (section === "env") {
+    const envKey = `${viewKey}|${endgameFilterTab}`;
+    if (sectionRenderedSig.sec06 !== envKey) {
+      renderSection06Environment();
+      sectionRenderedSig.sec06 = envKey;
+      const wrap = document.getElementById("sec06Body");
+      if (wrap && curLang !== "zh") localizeDOM(wrap, curLang);
+    }
+    return;
+  }
+  if (section === "wiki") {
+    const wikiKey = `${getRegistryVersion()}|${curLang}|${appStore.state.slots.map((s) => s?.cid || "").join(",")}`;
+    if (sectionRenderedSig.sec07Wiki !== wikiKey) {
+      renderMechanicsWikiSection();
+      sectionRenderedSig.sec07Wiki = wikiKey;
+    }
+  }
+}
+
+function renderVisibleSectionsForView(curView: StudioViewTab, sim: any, progressiveAll = false): void {
+  if (curView === "build") {
+    renderSingleViewSection("build_picker", sim);
+    renderSingleViewSection("slots", sim);
+    return;
+  }
+  if (curView === "enka") {
+    renderSingleViewSection("slots", sim);
+    return;
+  }
+  if (curView === "diag") {
+    renderSingleViewSection("diag", sim);
+    return;
+  }
+  if (curView === "timeline") {
+    renderSingleViewSection("timeline", sim);
+    return;
+  }
+  if (curView === "eval") {
+    renderSingleViewSection("eval", sim);
+    return;
+  }
+  if (curView === "rank") {
+    renderSingleViewSection("rank", sim);
+    return;
+  }
+  if (curView === "planner") {
+    renderSingleViewSection("planner", sim);
+    return;
+  }
+  if (curView === "env") {
+    renderSingleViewSection("env", sim);
+    return;
+  }
+  if (curView === "wiki") {
+    renderSingleViewSection("wiki", sim);
+    return;
+  }
+  // curView === "all": paint above-the-fold sections immediately, then slice trailing sections via yieldToMain()
+  renderSingleViewSection("build_picker", sim);
+  renderSingleViewSection("slots", sim);
+  const trailing: Array<"timeline" | "diag" | "eval" | "rank" | "planner" | "env" | "wiki"> = [
+    "timeline",
+    "diag",
+    "eval",
+    "rank",
+    "planner",
+    "env",
+    "wiki"
+  ];
+  if (!progressiveAll) {
+    for (const sec of trailing) renderSingleViewSection(sec, sim);
+    return;
+  }
+  const mySeq = ++allViewHydrationSeq;
+  void (async () => {
+    for (const sec of trailing) {
+      await yieldAfterPaint();
+      if (mySeq !== allViewHydrationSeq || appStore.state.studioView !== "all") return;
+      renderSingleViewSection(sec, appStore.lastSimResult || sim);
+    }
+  })();
 }
 
 export function refreshAllUI() {
@@ -931,130 +1417,94 @@ export function refreshAllUI() {
   if (!appStore.state.timelineDirty) {
     appStore.state.env.timelineAutoSig = autoTlSig;
   }
-  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
-  appStore.lastSimResult = simulateTeamV2(appStore.state.slots, appStore.state.env, CHAR_MAP, SC_WEPS);
-  const simMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
 
-  const nextSig = computeSimSignature();
+  const nextCoreSig = computeSimSignature(true);
+  const nextSig = computeSimSignature(false);
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  let simMs = 0;
+  let simChanged = false;
+
+  if (nextCoreSig === lastSimCoreSignature && appStore.lastSimResult) {
+    simMs = 0;
+  } else {
+    const cachedSim = simResultCache.get(nextCoreSig);
+    if (cachedSim) {
+      appStore.lastSimResult = cachedSim;
+      simMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+    } else {
+      const freshSim = simulateTeamV2(appStore.state.slots, appStore.state.env, CHAR_MAP, SC_WEPS);
+      if (simResultCache.size >= SIM_RESULT_CACHE_LIMIT) {
+        const oldestKey = simResultCache.keys().next().value;
+        if (oldestKey !== undefined) simResultCache.delete(oldestKey);
+      }
+      simResultCache.set(nextCoreSig, freshSim);
+      appStore.lastSimResult = freshSim;
+      simMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+    }
+    lastSimCoreSignature = nextCoreSig;
+    currentSimCoreSignature = nextCoreSig;
+    simChanged = true;
+  }
+
   if (nextSig !== currentSimSignature) {
     currentSimSignature = nextSig;
     if (subGainMemo.size > 24) subGainMemo.clear();
     closeDiscOptResultBanner();
   }
-  saveWorkspaceToStorage();
+  scheduleSaveWorkspace(180);
 
   const curView: StudioViewTab = appStore.state.studioView || "build";
   const sameView = lastRenderedStudioView === curView;
   lastRenderedStudioView = curView;
+  bossHydrationSeq++;
+  allViewHydrationSeq++;
 
   const renderDom = () => {
     const r0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const curLang: LangCode = appStore.state.lang || "zh";
     applyStudioVisibility();
+    updateDocumentTitleForView();
     renderTopBarState();
     renderCompactTelemetryBar(appStore.lastSimResult);
-    renderLiveTelemetryBar(appStore.lastSimResult);
-    renderSnapshotBar(appStore.lastSimResult);
+
+    if (isOutputRailVisible()) {
+      railRenderDirty = false;
+      renderLiveTelemetryBar(appStore.lastSimResult);
+      renderSnapshotBar(appStore.lastSimResult);
+    } else {
+      railRenderDirty = true;
+    }
+
     renderStudioNavBar(appStore.lastSimResult);
     renderOnboardingBanner();
     renderEnkaPanel();
 
-    if (curView === "build" || curView === "all") {
-      renderActiveEnvQuickChip();
-      renderQuickPresetRibbon();
-      if (!appStore.state.pickerCollapsed) {
-        renderSection01Picker();
-      }
-    }
-    if (curView === "build" || curView === "enka" || curView === "all") {
-      renderSection03SlotCards(appStore.lastSimResult);
-    }
-    if (curView === "diag" || curView === "all") {
-      renderSection02KPIsAndDiag(appStore.lastSimResult);
-    }
-    if (curView === "timeline" || curView === "all") {
-      renderSection04SwapAndTimeline(appStore.lastSimResult);
-    }
-    if (curView === "eval" || curView === "all") {
-      renderSection05EvalCenter(appStore.lastSimResult);
-    }
-    if (curView === "rank" || curView === "all") {
-      renderDpsLeaderboardSection(appStore.lastSimResult, {
-        onApplySquad: (entry) => {
-          applyLeaderboardEntryToWorkbench(entry);
-          switchStudioView("build", true);
-          showUndoableToast(`✓ 已套用「${entry.teamName}」(${entry.totalGold}金 · ${entry.profileTag})`, "ok");
-        },
-        onJumpView: (nextView) => switchStudioView(nextView, true),
-        onRefreshUI: () => refreshAllUI()
-      });
-    }
-    if (curView === "planner" || curView === "all") {
-      const loadPlannerChunk = (forceReset = false) => {
-        const plannerBody = document.getElementById("secPlannerBody");
-        if (plannerBody && (forceReset || !plannerBody.childElementCount || plannerBody.dataset.lazyState === "error")) {
-          plannerBody.dataset.lazyState = "loading";
-          plannerBody.innerHTML = `<div class="lb-loading-box"><div class="lb-spinner" aria-hidden="true"></div><div class="lb-loading-title">正在按需加载多队排班模块…</div></div>`;
-          const curLangNow: LangCode = appStore.state.lang || "zh";
-          if (curLangNow !== "zh") localizeDOM(plannerBody, curLangNow);
-        }
-        void import("./endgamePlannerPanel")
-          .then(({ renderEndgamePlannerSection }) => {
-            const body = document.getElementById("secPlannerBody");
-            if (body) delete body.dataset.lazyState;
-            const curV = appStore.state.studioView || "build";
-            if (curV === "planner" || curV === "all") {
-              renderEndgamePlannerSection({
-                onJumpView: (nextView) => switchStudioView(nextView, true),
-                onRefreshUI: () => refreshAllUI()
-              });
-            }
-          })
-          .catch((err: unknown) => {
-            console.error("[Workbench] Failed to load endgamePlannerPanel:", err);
-            const curV = appStore.state.studioView || "build";
-            const body = document.getElementById("secPlannerBody");
-            if (!body || (curV !== "planner" && curV !== "all")) return;
-            body.dataset.lazyState = "error";
-            const detail = err instanceof Error ? err.message : String(err || "Unknown error");
-            body.innerHTML = `
-              <div class="lb-empty-box" role="alert">
-                <div class="lb-empty-title">多队排班模块加载失败</div>
-                <div class="lb-loading-sub">可能因网络波动、静态资源被拦截或页面缓存过期所致（${escHtml(detail)}）</div>
-                <div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap;justify-content:center;">
-                  <button type="button" class="btn btn-primary btn-sm" id="retryPlannerChunkBtn">重新加载模块</button>
-                  <button type="button" class="btn btn-sm" id="reloadPlannerPageBtn">刷新页面</button>
-                </div>
-              </div>
-            `;
-            body.querySelector("#retryPlannerChunkBtn")?.addEventListener("click", () => {
-              loadPlannerChunk(true);
-            });
-            body.querySelector("#reloadPlannerPageBtn")?.addEventListener("click", () => {
-              window.location.reload();
-            });
-            const curLangNow: LangCode = appStore.state.lang || "zh";
-            if (curLangNow !== "zh") localizeDOM(body, curLangNow);
-          });
-      };
-      loadPlannerChunk(false);
-    }
-    if (curView === "env" || curView === "all") {
-      renderSection06Environment();
-    }
-    if (curView === "wiki" || curView === "all") {
-      renderMechanicsWikiSection();
-    }
+    renderVisibleSectionsForView(curView, appStore.lastSimResult, !sameView && curView === "all");
 
     syncOutputRailUI(false);
-    const curLang: LangCode = appStore.state.lang || "zh";
-    if (curLang !== "zh" || lastLocalizedDocLang !== "zh") {
+    // Only walk full document.body on language change or initial non-zh boot; individual containers localize scoped subtrees
+    if (curLang !== lastLocalizedDocLang) {
       localizeDOM(document.body, curLang);
       lastLocalizedDocLang = curLang;
+    } else if (curLang !== "zh") {
+      // Top bar & collapse button live in static index.html
+      const topTools = document.querySelector(".side-tools");
+      if (topTools) localizeDOM(topTools, curLang);
+      const collapseBtn = document.getElementById("togglePickerCollapseBtn");
+      if (collapseBtn) localizeDOM(collapseBtn, curLang);
     }
     syncGlobalOptControls();
     const renderMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - r0;
     const totalMs = simMs + renderMs;
     updatePerfBadge(`TS精算: ${totalMs.toFixed(1)} ms`);
+
+    if (simChanged && appStore.lastSimResult?.activeCount > 0) {
+      const isDps = appStore.state.env.metricMode !== "dpr";
+      const valStr = isDps
+        ? `真实DPS ${fmtNum(appStore.lastSimResult.teamActualDps)} / 秒`
+        : `单轮DPR ${fmtWan(appStore.lastSimResult.teamDpr)}`;
+      announceStatus(`队伍总输出已更新：${valStr}`);
+    }
   };
 
   if (sameView) {
@@ -1080,7 +1530,7 @@ function applyStudioVisibility() {
   };
   Object.entries(showMap).forEach(([id, visible]) => {
     const el = document.getElementById(id);
-    if (el) el.hidden = !visible;
+    if (el && el.hidden !== !visible) el.hidden = !visible;
   });
 
   const sec01Body = document.getElementById("sec01Body");
@@ -1089,10 +1539,13 @@ function applyStudioVisibility() {
   }
   const collapseBtn = document.getElementById("togglePickerCollapseBtn");
   if (collapseBtn) {
-    collapseBtn.textContent = appStore.state.pickerCollapsed
+    const collapsed = Boolean(appStore.state.pickerCollapsed);
+    collapseBtn.textContent = collapsed
       ? `展开全部配队与选人 (${PRESET_TEAMS.length}队 / ${SC_CHARS.length}人) ▼`
       : "收起选人台 ▲";
-    collapseBtn.className = appStore.state.pickerCollapsed ? "btn btn-tonal" : "btn";
+    collapseBtn.className = collapsed ? "btn btn-tonal" : "btn";
+    collapseBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    collapseBtn.setAttribute("aria-controls", "sec01Body");
   }
 }
 
@@ -1163,12 +1616,16 @@ function renderCompactTelemetryBar(sim: any) {
     snapBadgeHtml = `<span class="compact-snap-badge compact-snap-empty" title="点击展开并保存方案 A/B/C/D 对比">+ 存方案</span>`;
   }
 
+  const curLang: LangCode = appStore.state.lang || "zh";
+
   if (mobilePill) {
-    mobilePill.innerHTML = `
-      <span class="mobile-dps-val mono" data-no-i18n>${heroVal}</span>
-      <span class="mobile-dps-unit">${isDps ? "/秒" : "/轮"}</span>
-      <span class="mobile-dps-caret" aria-hidden="true">▾</span>
-    `;
+    morphContainerHtml(
+      mobilePill,
+      `<span class="mobile-dps-val mono" data-no-i18n>${heroVal}</span>
+       <span class="mobile-dps-unit">${isDps ? "/秒" : "/轮"}</span>
+       <span class="mobile-dps-caret" aria-hidden="true">▾</span>`,
+      { lang: curLang }
+    );
   }
 
   if (!bar) return;
@@ -1177,8 +1634,17 @@ function renderCompactTelemetryBar(sim: any) {
     .map((m) => renderAgentAvatar(m.ch.id, m.ch.n, m.ch.eb, "av-2xs"))
     .join("");
 
-  bar.innerHTML = `
-    <div class="compact-bar-inner">
+  const tlStale = Boolean(appStore.state.timelineStale);
+  const tlCoupled = Boolean(appStore.state.env.timelineCoupled);
+  const tlPillHtml = tlStale
+    ? `<button type="button" class="compact-tl-pill is-stale" data-jump-timeline title="阵容或合轴参数已变更，手工排轴尚未重新同步（点击前往「02 合轴排轴」）">排轴待同步</button>`
+    : tlCoupled
+    ? `<button type="button" class="compact-tl-pill is-coupled" data-toggle-tl-couple aria-pressed="true" title="当前由「02 合轴排轴」自定义实轴驱动，点击一键切回稳态合轴">实轴驱动</button>`
+    : `<button type="button" class="compact-tl-pill is-steady" data-toggle-tl-couple aria-pressed="false" title="当前为稳态合轴模式（与排行/多队/稀释一致），点击一键切换为实轴驱动">稳态合轴</button>`;
+
+  morphContainerHtml(
+    bar,
+    `<div class="compact-bar-inner">
       <button type="button" class="compact-hero-trigger" data-open-drawer title="展开完整队伍总输出与方案对比面板">
         <span class="compact-stamp" data-no-i18n>TEAM OUTPUT</span>
         <span class="compact-hero-num">
@@ -1188,9 +1654,11 @@ function renderCompactTelemetryBar(sim: any) {
       </button>
 
       <div class="compact-metric-switch" role="group" aria-label="主口径切换">
-        <button type="button" class="compact-ms-btn ${isDps ? "active" : ""}" data-compact-metric="dps" title="DPS：每秒平均伤害（单轮总伤 ÷ 合轴循环秒数），反映实战通关速度" data-no-i18n>DPS</button>
-        <button type="button" class="compact-ms-btn ${!isDps ? "active" : ""}" data-compact-metric="dpr" title="DPR：单轮完整爆发总伤害（不除以循环时间）" data-no-i18n>DPR</button>
+        <button type="button" class="compact-ms-btn ${isDps ? "active" : ""}" aria-pressed="${isDps}" data-compact-metric="dps" title="DPS：每秒平均伤害（单轮总伤 ÷ 合轴循环秒数），反映实战通关速度" data-no-i18n>DPS</button>
+        <button type="button" class="compact-ms-btn ${!isDps ? "active" : ""}" aria-pressed="${!isDps}" data-compact-metric="dpr" title="DPR：单轮完整爆发总伤害（不除以循环时间）" data-no-i18n>DPR</button>
       </div>
+
+      ${tlPillHtml}
 
       <button type="button" class="compact-stats-strip" data-open-drawer title="展开完整队伍总输出与方案对比面板">
         <span class="compact-stat-chip compact-stat-sec">
@@ -1243,49 +1711,74 @@ function renderCompactTelemetryBar(sim: any) {
         </button>
         <button type="button" class="compact-act-btn compact-pin-btn has-icon ico-pin" id="compactPinBtn" title="固定到右侧常驻显示" aria-label="固定到右侧常驻显示"></button>
       </div>
-    </div>
-  `;
+    </div>`,
+    { lang: curLang }
+  );
 
-  bar.querySelectorAll<HTMLButtonElement>("[data-open-drawer]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      openOutputDrawer();
-    });
-  });
-
-  bar.querySelectorAll<HTMLButtonElement>("[data-compact-metric]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const next = btn.dataset.compactMetric === "dpr" ? "dpr" : "dps";
-      if (appStore.state.env.metricMode !== next) {
-        appStore.state.env.metricMode = next;
+  if (bar.dataset.delegatedBound !== "1") {
+    bar.dataset.delegatedBound = "1";
+    bar.addEventListener("click", (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest("[data-jump-timeline]")) {
+        switchStudioView("timeline");
+        return;
+      }
+      if (target.closest("[data-toggle-tl-couple]")) {
+        const next = !appStore.state.env.timelineCoupled;
+        pushUndoSnapshot(next ? "开启实轴驱动" : "切回稳态合轴");
+        appStore.state.env.timelineCoupled = next;
+        ensureTimelineInitialized(false);
         refreshAllUI();
+        showUndoableToast(
+          next
+            ? "✓ 已切换为「实轴驱动」：主 DPS 由 02 合轴排轴实时驱动"
+            : "✓ 已切回「稳态合轴」：与强度排行 / 多队排班口径一致",
+          "info"
+        );
+        return;
+      }
+      const metricBtn = target.closest<HTMLButtonElement>("[data-compact-metric]");
+      if (metricBtn) {
+        const next = metricBtn.dataset.compactMetric === "dpr" ? "dpr" : "dps";
+        if (appStore.state.env.metricMode !== next) {
+          appStore.state.env.metricMode = next;
+          refreshAllUI();
+        }
+        return;
+      }
+      if (target.closest("#compactAutoDiscBtn")) {
+        void handleGlobalAutoDiscOptimize();
+        return;
+      }
+      if (target.closest("#compactPinBtn")) {
+        toggleOutputPin();
+        return;
+      }
+      if (target.closest("[data-open-drawer]")) {
+        openOutputDrawer();
       }
     });
-  });
-
-  bar.querySelector<HTMLInputElement>("#compactOptWepChk")?.addEventListener("change", (e) => {
-    appStore.state.optIncludeWeapon = (e.currentTarget as HTMLInputElement).checked;
-    saveWorkspaceToStorage();
-    syncGlobalOptControls();
-  });
-
-  bar.querySelector<HTMLInputElement>("#compactOptFourStarChk")?.addEventListener("change", (e) => {
-    appStore.state.optWeaponFourStarOnly = (e.currentTarget as HTMLInputElement).checked;
-    saveWorkspaceToStorage();
-    syncGlobalOptControls();
-  });
-
-  bar.querySelector("#compactAutoDiscBtn")?.addEventListener("click", () => {
-    void handleGlobalAutoDiscOptimize();
-  });
-
-  bar.querySelector("#compactPinBtn")?.addEventListener("click", () => {
-    toggleOutputPin();
-  });
+    bar.addEventListener("change", (ev) => {
+      const target = ev.target as HTMLInputElement | null;
+      if (!target) return;
+      if (target.id === "compactOptWepChk") {
+        appStore.state.optIncludeWeapon = target.checked;
+        scheduleSaveWorkspace(150);
+        syncGlobalOptControls();
+      } else if (target.id === "compactOptFourStarChk") {
+        appStore.state.optWeaponFourStarOnly = target.checked;
+        scheduleSaveWorkspace(150);
+        syncGlobalOptControls();
+      }
+    });
+  }
 }
 
 function renderLiveTelemetryBar(sim: any) {
   const el = document.getElementById("liveTelemetryBar");
   if (!el) return;
+  const curLang: LangCode = appStore.state.lang || "zh";
   const isDps = appStore.state.env.metricMode !== "dpr";
   const aaAllOk = sim.activeCount > 0 && sim.aaLitCount === sim.activeCount;
   const goldBd = analyzeTeamGoldCost(appStore.state.slots, CHAR_MAP, SC_WEPS);
@@ -1322,20 +1815,28 @@ function renderLiveTelemetryBar(sim: any) {
   }));
 
   const maxPct = Math.max(1, ...shareRows.map((r: any) => r.pct), bbShare * 100);
+  const tlStale = Boolean(appStore.state.timelineStale);
+  const tlCoupled = Boolean(appStore.state.env.timelineCoupled);
+  const railTlPillHtml = tlStale
+    ? `<button type="button" class="rail-tl-pill is-stale" data-rail-jump="timeline" title="手工排轴尚未按最新阵容重新同步，点击前往「02 合轴排轴」">排轴待同步</button>`
+    : tlCoupled
+    ? `<button type="button" class="rail-tl-pill is-coupled" data-rail-toggle-tl aria-pressed="true" title="当前由自定义实轴驱动，点击一键切回稳态合轴">实轴驱动</button>`
+    : `<button type="button" class="rail-tl-pill is-steady" data-rail-toggle-tl aria-pressed="false" title="当前为稳态合轴（与排行/多队一致），点击一键切换实轴驱动">稳态合轴</button>`;
 
-  el.innerHTML = `
-    <div class="tele-top-row">
+  morphContainerHtml(
+    el,
+    `<div class="tele-top-row">
       <span class="tele-title">队伍总输出</span>
       <div class="metric-switch" role="group" aria-label="主口径切换">
-        <button type="button" class="metric-switch-btn ${isDps ? "active" : ""}" data-set-metric="dps" title="每秒平均伤害（含合轴省帧压缩）">每秒 DPS</button>
-        <button type="button" class="metric-switch-btn ${!isDps ? "active" : ""}" data-set-metric="dpr" title="单轮完整爆发总伤害">单轮 DPR</button>
+        <button type="button" class="metric-switch-btn ${isDps ? "active" : ""}" aria-pressed="${isDps}" data-set-metric="dps" title="每秒平均伤害（含合轴省帧压缩）">每秒 DPS</button>
+        <button type="button" class="metric-switch-btn ${!isDps ? "active" : ""}" aria-pressed="${!isDps}" data-set-metric="dpr" title="单轮完整爆发总伤害">单轮 DPR</button>
       </div>
     </div>
 
     <div class="tele-hero-metric">
       <span class="tele-hero-caption">${heroCaption}</span>
       <div class="tele-hero-number">
-        <span class="tele-hero-val">${heroVal}</span>
+        <span class="tele-hero-val" data-no-i18n>${heroVal}</span>
         <span class="tele-hero-unit">${heroUnit}</span>
       </div>
     </div>
@@ -1347,6 +1848,7 @@ function renderLiveTelemetryBar(sim: any) {
           ? `<span class="badge ${aaAllOk ? "b-ok" : "b-warn"}">${aaAllOk ? `额外能力 ${sim.aaLitCount}/${sim.activeCount} 激活` : `额外能力 ${sim.aaLitCount}/${sim.activeCount} 未满`}</span>`
           : ""
       }
+      ${railTlPillHtml}
       <button type="button" class="tele-share-mini-btn" id="railShareBtn" title="复制分享链接">复制分享链接</button>
     </div>
 
@@ -1358,7 +1860,7 @@ function renderLiveTelemetryBar(sim: any) {
       </div>
       <div class="tele-stat-cell">
         <dt class="tele-stat-label">一轮循环耗时</dt>
-        <dd class="tele-stat-val">${(sim.cycleSec || 0).toFixed(2)}s</dd>
+        <dd class="tele-stat-val" data-no-i18n>${(sim.cycleSec || 0).toFixed(2)}s</dd>
         <dd class="tele-stat-note" title="利用角色脱手帧同屏并行省下的循环时间">合轴省 ${(qa?.savedOverlapSec || 0).toFixed(1)}s</dd>
       </div>
       <div class="tele-stat-cell">
@@ -1426,7 +1928,7 @@ function renderLiveTelemetryBar(sim: any) {
               <div class="tele-share-row" style="--lg-c:${r.color};" title="${escHtml(r.name)}: ${r.pct.toFixed(1)}%">
                 ${r.avatar}
                 <span class="tele-share-track"><span class="tele-share-fill" style="width:${((r.pct / maxPct) * 100).toFixed(1)}%"></span><span class="tele-legend-name">${escHtml(r.name)}</span></span>
-                <span class="tele-legend-pct mono">${r.pct.toFixed(1)}%</span>
+                <span class="tele-legend-pct mono" data-no-i18n>${r.pct.toFixed(1)}%</span>
               </div>`
                 )
                 .join("")
@@ -1435,36 +1937,56 @@ function renderLiveTelemetryBar(sim: any) {
         ${
           bbShare > 0.002
             ? `<div class="tele-share-row bb" style="--lg-c:var(--chart-5);" title="邦布: ${(bbShare * 100).toFixed(1)}%">
-                <span class="tele-bb-tag">BB</span>
+                <span class="tele-bb-tag" data-no-i18n>BB</span>
                 <span class="tele-share-track"><span class="tele-share-fill" style="width:${((bbShare * 100 / maxPct) * 100).toFixed(1)}%"></span><span class="tele-legend-name">邦布</span></span>
-                <span class="tele-legend-pct mono">${(bbShare * 100).toFixed(1)}%</span>
+                <span class="tele-legend-pct mono" data-no-i18n>${(bbShare * 100).toFixed(1)}%</span>
               </div>`
             : ""
         }
       </div>
-    </div>
-  `;
+    </div>`,
+    { lang: curLang }
+  );
 
-  el.querySelectorAll<HTMLButtonElement>("[data-set-metric]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const next = btn.dataset.setMetric === "dpr" ? "dpr" : "dps";
-      if (appStore.state.env.metricMode !== next) {
-        appStore.state.env.metricMode = next;
+  if (el.dataset.delegatedBound !== "1") {
+    el.dataset.delegatedBound = "1";
+    el.addEventListener("click", (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+      const metricBtn = target.closest<HTMLButtonElement>("[data-set-metric]");
+      if (metricBtn) {
+        const next = metricBtn.dataset.setMetric === "dpr" ? "dpr" : "dps";
+        if (appStore.state.env.metricMode !== next) {
+          appStore.state.env.metricMode = next;
+          refreshAllUI();
+        }
+        return;
+      }
+      if (target.closest("#railShareBtn")) {
+        void copyCurrentShareUrl();
+        return;
+      }
+      if (target.closest("[data-rail-toggle-tl]")) {
+        const next = !appStore.state.env.timelineCoupled;
+        pushUndoSnapshot(next ? "开启实轴驱动" : "切回稳态合轴");
+        appStore.state.env.timelineCoupled = next;
+        ensureTimelineInitialized(false);
         refreshAllUI();
+        showUndoableToast(
+          next
+            ? "✓ 已切换为「实轴驱动」：主 DPS 由 02 合轴排轴实时驱动"
+            : "✓ 已切回「稳态合轴」：与强度排行 / 多队排班口径一致",
+          "info"
+        );
+        return;
+      }
+      const jumpBtn = target.closest<HTMLButtonElement>("[data-rail-jump]");
+      if (jumpBtn) {
+        const next = (jumpBtn.dataset.railJump as StudioViewTab) || "env";
+        switchStudioView(next);
       }
     });
-  });
-
-  el.querySelector("#railShareBtn")?.addEventListener("click", () => {
-    void copyCurrentShareUrl();
-  });
-
-  el.querySelectorAll<HTMLButtonElement>("[data-rail-jump]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const next = (btn.dataset.railJump as StudioViewTab) || "env";
-      switchStudioView(next);
-    });
-  });
+  }
 }
 
 function renderStudioNavBar(sim: any) {
@@ -1472,12 +1994,14 @@ function renderStudioNavBar(sim: any) {
   if (!nav) return;
   nav.setAttribute("role", "tablist");
   const cur = appStore.state.studioView || "build";
+  const curLang: LangCode = appStore.state.lang || "zh";
   const vaultCount = Object.keys(enkaVault.agents || {}).length;
   const aaWarn = sim.activeCount > 0 && sim.aaLitCount < sim.activeCount ? 1 : 0;
+  const tlStale = Boolean(appStore.state.timelineStale);
 
   const tabs: Array<{ id: StudioViewTab; step: number; label: string; ico: string; count?: string; warn?: boolean }> = [
     { id: "build", step: 1, label: "配队配装", ico: "ico-squad", count: `${sim.activeCount || 0}/3` },
-    { id: "timeline", step: 2, label: "合轴排轴", ico: "ico-timeline", count: `${(sim.cycleSec || 0).toFixed(1)}s` },
+    { id: "timeline", step: 2, label: "合轴排轴", ico: "ico-timeline", count: tlStale ? "!" : `${(sim.cycleSec || 0).toFixed(1)}s`, warn: tlStale },
     { id: "diag", step: 3, label: "伤害分析", ico: "ico-chart", count: aaWarn ? "!" : undefined, warn: Boolean(aaWarn) },
     { id: "eval", step: 4, label: "养成收益", ico: "ico-growth" },
     { id: "rank", step: 5, label: "强度排行", ico: "ico-trophy" },
@@ -1486,34 +2010,40 @@ function renderStudioNavBar(sim: any) {
     { id: "wiki", step: 8, label: "机制百科", ico: "ico-book" }
   ];
 
-  nav.innerHTML = `
-    ${tabs
+  morphContainerHtml(
+    nav,
+    `${tabs
       .map(
         (t) => `
-      <button type="button" role="tab" aria-selected="${cur === t.id}" class="studio-tab has-icon ${t.ico} ${cur === t.id ? "active" : ""}" data-studio-tab="${t.id}" title="${t.label}">
+      <button type="button" role="tab" aria-selected="${cur === t.id}" class="studio-tab has-icon ${t.ico} ${cur === t.id ? "active" : ""}" data-studio-tab="${t.id}" data-morph-key="tab-${t.id}" title="${t.label}">
         <span class="tab-step" data-no-i18n>${String(t.step).padStart(2, "0")}</span>
         <span class="tab-label">${t.label}</span>
-        ${t.count ? `<span class="tab-count ${t.warn ? "warn" : ""}">${t.count}</span>` : ""}
+        ${t.count ? `<span class="tab-count ${t.warn ? "warn" : ""}" data-no-i18n>${t.count}</span>` : ""}
       </button>
     `
       )
       .join("")}
-    <span class="studio-nav-spacer" aria-hidden="true"></span>
-    <button type="button" role="tab" aria-selected="${cur === "enka"}" class="studio-tab util has-icon ico-sync ${cur === "enka" ? "active" : ""}" data-studio-tab="enka" title="UID 展柜同步">
+    <span class="studio-nav-spacer" aria-hidden="true" data-morph-key="nav-spacer"></span>
+    <button type="button" role="tab" aria-selected="${cur === "enka"}" class="studio-tab util has-icon ico-sync ${cur === "enka" ? "active" : ""}" data-studio-tab="enka" data-morph-key="tab-enka" title="UID 展柜同步">
       <span class="tab-label">UID 展柜</span>
-      <span class="tab-count">${vaultCount > 0 ? `${vaultCount}` : "Sync"}</span>
+      <span class="tab-count" data-no-i18n>${vaultCount > 0 ? `${vaultCount}` : "Sync"}</span>
     </button>
-    <button type="button" role="tab" aria-selected="${cur === "all"}" class="studio-tab util has-icon ico-expand ${cur === "all" ? "active" : ""}" data-studio-tab="all" title="全部展开">
+    <button type="button" role="tab" aria-selected="${cur === "all"}" class="studio-tab util has-icon ico-expand ${cur === "all" ? "active" : ""}" data-studio-tab="all" data-morph-key="tab-all" title="全部展开">
       <span class="tab-label">全部展开</span>
-    </button>
-  `;
+    </button>`,
+    { lang: curLang }
+  );
 
-  nav.querySelectorAll<HTMLButtonElement>("[data-studio-tab]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+  if (nav.dataset.delegatedBound !== "1") {
+    nav.dataset.delegatedBound = "1";
+    nav.addEventListener("click", (ev) => {
+      const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-studio-tab]");
+      if (!btn) return;
       const next = (btn.dataset.studioTab as StudioViewTab) || "build";
       switchStudioView(next, true);
     });
-  });
+    bindTablistKeyboard(nav);
+  }
 }
 
 // ============================================================================
@@ -1549,13 +2079,15 @@ function buildSnapshotObject(sim: any, customTitle?: string) {
 function renderSnapshotBar(sim: any) {
   const el = document.getElementById("snapshotBar");
   if (!el) return;
+  const curLang: LangCode = appStore.state.lang || "zh";
   const active = getActiveMembersForUI();
   const bb = BANGBOO_MAP[appStore.state.env.bangbooId];
   const labels = ["A", "B", "C", "D"];
   const curVal = sim.teamDps || 0;
 
-  el.innerHTML = `
-    <div class="memory-head">
+  morphContainerHtml(
+    el,
+    `<div class="memory-head">
       <span class="tele-eyebrow"><span class="tele-title">当前编队</span></span>
       <button type="button" class="btn btn-xs btn-ghost" id="hudOpenRosterBtn">切换编队 / 搜队 ▾</button>
     </div>
@@ -1572,7 +2104,7 @@ function renderSnapshotBar(sim: any) {
                 const fullUrl = getAgentFullArtUrl(m.ch.id);
                 const artUrl = bustUrl || fullUrl;
                 return `
-                  <button type="button" class="squad-pill ${artUrl ? "has-art" : ""}" style="--slot-elem:${elemHex};" data-hud-jump="build" title="点击定位配装台 · ${escHtml(m.ch.n)}">
+                  <button type="button" class="squad-pill ${artUrl ? "has-art" : ""}" style="--slot-elem:${elemHex};" data-hud-jump="build" data-morph-key="sq-${m.slotIdx}-${m.ch.id}" title="点击定位配装台 · ${escHtml(m.ch.n)}">
                     ${
                       artUrl
                         ? `<span class="squad-pill-bg" data-no-i18n="1"><img class="squad-pill-art" style="${getAgentPortraitStyleAttr(m.ch.id)}" src="${escHtml(artUrl)}" alt="" loading="eager" decoding="async" referrerpolicy="no-referrer" ${bustUrl && fullUrl && bustUrl !== fullUrl ? `data-alt-src="${escHtml(fullUrl)}"` : ""} onerror="if(this.dataset.altSrc){this.src=this.dataset.altSrc;this.removeAttribute('data-alt-src');this.classList.add('is-full');}else{this.parentElement.style.display='none';this.closest('.squad-pill').classList.remove('has-art');}"></span>`
@@ -1592,7 +2124,7 @@ function renderSnapshotBar(sim: any) {
       }
       ${
         bb && bb.id !== "none"
-          ? `<button type="button" class="squad-pill squad-pill-bb" data-hud-jump="build" title="点击定位 4号位邦布星级配置"><span class="squad-meta">邦布</span><span>${escHtml(bb.n)}</span><span class="squad-meta mono" data-no-i18n>${appStore.state.env.bangbooStar ?? getDefaultBangbooStar(bb)}★</span></button>`
+          ? `<button type="button" class="squad-pill squad-pill-bb" data-hud-jump="build" data-morph-key="sq-bb" title="点击定位 4号位邦布星级配置">${renderBangbooAvatar(bb.id, bb.n, bb.r, bb.elem, "bb-xs")}<span class="squad-meta">邦布</span><span>${escHtml(bb.n)}</span><span class="squad-meta mono" data-no-i18n>${appStore.state.env.bangbooStar ?? getDefaultBangbooStar(bb)}★</span></button>`
           : ""
       }
     </div>
@@ -1617,7 +2149,7 @@ function renderSnapshotBar(sim: any) {
             const sn = appStore.state.snapshots[idx];
             if (!sn) {
               return `
-                <button type="button" class="snap-card empty" data-snap-save="${idx}" title="点击存入当前配装">
+                <button type="button" class="snap-card empty" data-snap-save="${idx}" data-morph-key="snap-${idx}" title="点击存入当前配装">
                   <span class="snap-slot-key" data-no-i18n>${lb}</span>
                   <span class="snap-empty-txt">+ 存档</span>
                 </button>
@@ -1627,8 +2159,6 @@ function renderSnapshotBar(sim: any) {
               appStore.state.env.metricMode === "dpr"
                 ? sn.baseWeightedSum || sn.teamDps
                 : sn.teamActualDps || sn.teamDps;
-            // Intuitive direction: compares THIS saved card against Current build ((saved - cur) / cur)
-            // Higher-DPS card => green "+XX.X%"; lower-DPS card => red "-XX.X%"; identical => "与当前一致"
             const diff = curVal > 0 ? refVal / curVal - 1 : 0;
             const isSame = Math.abs(diff) < 0.0005;
             const isTop = maxSnapVal > 0 && Math.abs(refVal - maxSnapVal) < 0.5;
@@ -1649,16 +2179,16 @@ function renderSnapshotBar(sim: any) {
               })
               .join("");
             return `
-              <div class="snap-card filled ${isSame ? "is-current" : ""} ${isTop ? "is-best" : ""}">
+              <div class="snap-card filled ${isSame ? "is-current" : ""} ${isTop ? "is-best" : ""}" data-morph-key="snap-${idx}">
                 <div class="snap-main" role="button" tabindex="0" data-snap-load="${idx}" title="点击回档方案 ${lb}（回档前自动备份当前状态至撤销栈）">
                   <div class="snap-title-row">
-                    <span class="snap-slot-key">${lb}</span>
-                    ${snapAvs ? `<span class="qp-avatar-stack">${snapAvs}</span>` : ""}
+                    <span class="snap-slot-key" data-no-i18n>${lb}</span>
+                    ${snapAvs ? `<span class="qp-avatar-stack" data-no-i18n>${snapAvs}</span>` : ""}
                     <span class="snap-title-txt">${escHtml(sn.title)}</span>
                     ${isTop ? `<span class="snap-best-tag">最高</span>` : ""}
                   </div>
                   <div class="snap-metrics-row mono">
-                    <span>${fmtNum(sn.teamActualDps)}/s</span>
+                    <span data-no-i18n>${fmtNum(sn.teamActualDps)}/s</span>
                     <span class="snap-sep">·</span>
                     <span>${fmtWan(sn.teamDpr)}</span>
                   </div>
@@ -1676,85 +2206,25 @@ function renderSnapshotBar(sim: any) {
           })
           .join("");
       })()}
-    </div>
-  `;
+    </div>`,
+    { lang: curLang }
+  );
 
-  el.querySelector("#hudOpenRosterBtn")?.addEventListener("click", () => {
-    appStore.state.pickerCollapsed = false;
-    switchStudioView("build");
-    cancelPendingScrollGuard();
-    document.getElementById("sec01")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  });
-
-  el.querySelectorAll<HTMLElement>("[data-hud-jump]").forEach((pill) => {
-    pill.addEventListener("click", () => {
-      switchStudioView("build");
-      cancelPendingScrollGuard();
-      document.getElementById("sec03")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  });
-
-  const refreshSnapPanels = (anchorBtn: HTMLElement | null) => {
-    saveWorkspaceToStorage();
-    runWithPreservedScroll(
-      () => {
-        renderSnapshotBar(sim);
-        renderCompactTelemetryBar(sim);
-        if (appStore.state.lang !== "zh") {
-          localizeDOM(el, appStore.state.lang || "zh");
-          const bar = document.getElementById("outputCompactBar");
-          if (bar) localizeDOM(bar, appStore.state.lang || "zh");
-        }
-      },
-      { anchorEl: anchorBtn, lockEls: [el] }
-    );
-  };
-
-  el.querySelectorAll<HTMLButtonElement>("[data-snap-save]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const idx = Number(btn.dataset.snapSave);
-      appStore.state.snapshots[idx] = buildSnapshotObject(sim);
-      refreshSnapPanels(btn);
-      showStudioToast(`✓ 已存档当前配置至方案 ${labels[idx]}`, { tone: "ok" });
-    });
-  });
-
-  el.querySelectorAll<HTMLButtonElement>("[data-snap-overwrite]").forEach((btn) => {
-    btn.addEventListener("click", (e: Event) => {
-      e.stopPropagation();
-      const idx = Number(btn.dataset.snapOverwrite);
-      pushUndoSnapshot(`覆盖方案 ${labels[idx]}`);
-      appStore.state.snapshots[idx] = buildSnapshotObject(sim);
-      refreshSnapPanels(btn);
-      showUndoableToast(`✓ 已用当前配置覆盖方案 ${labels[idx]}`);
-    });
-  });
-
-  el.querySelectorAll<HTMLButtonElement>("[data-snap-rename]").forEach((btn) => {
-    btn.addEventListener("click", async (e: Event) => {
-      e.stopPropagation();
-      const idx = Number(btn.dataset.snapRename);
-      const sn = appStore.state.snapshots[idx];
-      if (!sn) return;
-      const nextName = await showStudioPrompt({
-        title: `重命名方案 ${labels[idx]}`,
-        defaultValue: sn.title || "",
-        placeholder: "输入方案备注名（如：M2专武 / 穿透5号盘）",
-        confirmLabel: "保存名称",
-        cancelLabel: "取消"
-      });
-      if (nextName === null) return;
-      const trimmed = nextName.trim();
-      if (trimmed) {
-        sn.title = trimmed;
-        refreshSnapPanels(btn);
-      }
-    });
-  });
-
-  el.querySelectorAll<HTMLElement>("[data-snap-load]").forEach((btn) => {
-    const doLoad = () => {
-      const idx = Number(btn.dataset.snapLoad);
+  if (el.dataset.delegatedBound !== "1") {
+    el.dataset.delegatedBound = "1";
+    const refreshSnapPanels = (anchorBtn: HTMLElement | null) => {
+      scheduleSaveWorkspace(100);
+      const curSim = appStore.lastSimResult;
+      if (!curSim) return;
+      runWithPreservedScroll(
+        () => {
+          renderSnapshotBar(curSim);
+          renderCompactTelemetryBar(curSim);
+        },
+        { anchorEl: anchorBtn, lockEls: [el] }
+      );
+    };
+    const loadSnap = (idx: number) => {
       const sn = appStore.state.snapshots[idx];
       if (!sn) return;
       pushUndoSnapshot(`回档方案 ${labels[idx]}`);
@@ -1777,20 +2247,88 @@ function renderSnapshotBar(sim: any) {
       refreshAllUI();
       showUndoableToast(`✓ 已回档方案 ${labels[idx]}（${sn.title}）`);
     };
-    btn.addEventListener("click", doLoad);
-    bindCardKeyboardActivation(btn, doLoad);
-  });
 
-  el.querySelectorAll<HTMLButtonElement>("[data-snap-clear]").forEach((btn) => {
-    btn.addEventListener("click", (e: Event) => {
-      e.stopPropagation();
-      const idx = Number(btn.dataset.snapClear);
-      pushUndoSnapshot(`清除方案 ${labels[idx]}`);
-      appStore.state.snapshots[idx] = null;
-      refreshSnapPanels(btn);
-      showUndoableToast(`已清除方案 ${labels[idx]}`, "info");
+    el.addEventListener("click", async (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+      const curSim = appStore.lastSimResult;
+      if (target.closest("#hudOpenRosterBtn")) {
+        appStore.state.pickerCollapsed = false;
+        switchStudioView("build");
+        refreshPickerVisibilityOnly();
+        cancelPendingScrollGuard();
+        document.getElementById("sec01")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      if (target.closest("[data-hud-jump]")) {
+        switchStudioView("build");
+        cancelPendingScrollGuard();
+        document.getElementById("sec03")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      const saveBtn = target.closest<HTMLButtonElement>("[data-snap-save]");
+      if (saveBtn && curSim) {
+        const idx = Number(saveBtn.dataset.snapSave);
+        appStore.state.snapshots[idx] = buildSnapshotObject(curSim);
+        refreshSnapPanels(saveBtn);
+        showStudioToast(`✓ 已存档当前配置至方案 ${labels[idx]}`, { tone: "ok" });
+        return;
+      }
+      const ovBtn = target.closest<HTMLButtonElement>("[data-snap-overwrite]");
+      if (ovBtn && curSim) {
+        ev.stopPropagation();
+        const idx = Number(ovBtn.dataset.snapOverwrite);
+        pushUndoSnapshot(`覆盖方案 ${labels[idx]}`);
+        appStore.state.snapshots[idx] = buildSnapshotObject(curSim);
+        refreshSnapPanels(ovBtn);
+        showUndoableToast(`✓ 已用当前配置覆盖方案 ${labels[idx]}`);
+        return;
+      }
+      const renBtn = target.closest<HTMLButtonElement>("[data-snap-rename]");
+      if (renBtn) {
+        ev.stopPropagation();
+        const idx = Number(renBtn.dataset.snapRename);
+        const sn = appStore.state.snapshots[idx];
+        if (!sn) return;
+        const nextName = await showStudioPrompt({
+          title: `重命名方案 ${labels[idx]}`,
+          defaultValue: sn.title || "",
+          placeholder: "输入方案备注名（如：M2专武 / 穿透5号盘）",
+          confirmLabel: "保存名称",
+          cancelLabel: "取消"
+        });
+        if (nextName === null) return;
+        const trimmed = nextName.trim();
+        if (trimmed) {
+          sn.title = trimmed;
+          refreshSnapPanels(renBtn);
+        }
+        return;
+      }
+      const clrBtn = target.closest<HTMLButtonElement>("[data-snap-clear]");
+      if (clrBtn) {
+        ev.stopPropagation();
+        const idx = Number(clrBtn.dataset.snapClear);
+        pushUndoSnapshot(`清除方案 ${labels[idx]}`);
+        appStore.state.snapshots[idx] = null;
+        refreshSnapPanels(clrBtn);
+        showUndoableToast(`已清除方案 ${labels[idx]}`, "info");
+        return;
+      }
+      const loadBtn = target.closest<HTMLElement>("[data-snap-load]");
+      if (loadBtn) {
+        loadSnap(Number(loadBtn.dataset.snapLoad));
+      }
     });
-  });
+
+    el.addEventListener("keydown", (ev: KeyboardEvent) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      const loadBtn = (ev.target as HTMLElement | null)?.closest<HTMLElement>("[data-snap-load]");
+      if (!loadBtn) return;
+      ev.preventDefault();
+      loadSnap(Number(loadBtn.dataset.snapLoad));
+    });
+  }
 }
 
 // ============================================================================
@@ -1850,7 +2388,10 @@ function renderQuickPresetRibbon() {
   ribbon.querySelector("#ribbonOpenManualBtn")?.addEventListener("click", () => {
     appStore.state.pickerCollapsed = false;
     appStore.state.pickerTab = "manual";
-    refreshAllUI();
+    ribbon.hidden = true;
+    ribbon.replaceChildren();
+    sectionRenderedSig.quickRibbon = "";
+    refreshPickerVisibilityOnly();
   });
 }
 
@@ -2151,7 +2692,7 @@ function renderSection01Picker() {
           refreshFinderDone();
         })
         .catch((err: any) => {
-          if (mySeq !== finderSeq) return;
+          if (mySeq !== finderSeq || err instanceof WorkerCancelledError) return;
           showStudioToast(`搜队后台线程已切换主线程 (${err?.message || "fallback"})`, { tone: "warn", durationMs: 2400 });
           const t0 = performance.now();
           finderCachedTeams = findViableTeams(
@@ -2584,15 +3125,18 @@ function renderSection01Picker() {
   document.getElementById("boxVaultOnlyBtn")?.addEventListener("click", (e: any) => {
     const cids = Object.keys(enkaVault.agents);
     if (cids.length > 0) {
+      pushUndoSnapshot("我的Box：仅选练度柜角色");
       appStore.state.ownedChars = cids;
       rerunFinder(e.currentTarget);
     }
   });
   document.getElementById("boxAllBtn")?.addEventListener("click", (e: any) => {
+    pushUndoSnapshot("我的Box：全选所有代理人");
     appStore.state.ownedChars = SC_CHARS.map(c => c.id);
     rerunFinder(e.currentTarget);
   });
   document.getElementById("boxF2PBtn")?.addEventListener("click", (e: any) => {
+    pushUndoSnapshot("我的Box：仅选免费/常驻角色");
     appStore.state.ownedChars = SC_CHARS.filter(c => c.r === "A" || c.isFreeS).map(c => c.id);
     rerunFinder(e.currentTarget);
   });
@@ -3552,10 +4096,12 @@ function bindDilutionTableButtons(container: HTMLElement, sim: any) {
   container.querySelectorAll<HTMLButtonElement>("[data-apply-stage]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const stageId = btn.dataset.applyStage || "none";
+      pushUndoSnapshot(`套用场地天气：${STAGE_BUFFS[stageId]?.name || stageId}`);
       appStore.state.env.stageId = stageId;
       appStore.state.env.stageBuffs = deepClone(STAGE_BUFFS[stageId] || STAGE_BUFFS.none);
       appStore.state.env.highAggro = Boolean(appStore.state.env.stageBuffs?.highAggro);
       refreshAllUI();
+      showUndoableToast(`✓ 已套用场地天气：${STAGE_BUFFS[stageId]?.name || stageId}`);
     });
   });
 
@@ -3565,9 +4111,11 @@ function bindDilutionTableButtons(container: HTMLElement, sim: any) {
       const boss = BOSS_ARCHETYPES.find((x) => x.id === bossId);
       const carryElem = sim?.slotResults?.[0]?.ch?.eb || "Physical";
       if (!boss) return;
+      pushUndoSnapshot(`套用抗性环境：${boss.label}`);
       const ov = boss.buildOverrides(carryElem);
       Object.assign(appStore.state.env, deepClone(ov));
       refreshAllUI();
+      showUndoableToast(`✓ 已套用环境模板：${boss.label}`);
     });
   });
 }
@@ -3939,21 +4487,54 @@ function formatBangbooStarSummary(scaledBb: ReturnType<typeof resolveScaledBangb
   return parts.slice(0, 3).join(" · ");
 }
 
+const slotMobileKpiOpen: [boolean, boolean, boolean] = [false, false, false];
+
+function refreshSingleSlotCardOnly(slotIdx: number): void {
+  const grid = document.getElementById("sec03SlotGrid");
+  const sim = appStore.lastSimResult;
+  if (!grid || !sim) return;
+  const curLang: LangCode = appStore.state.lang || "zh";
+  const card = grid.querySelector<HTMLElement>(`.slot-card[data-morph-key="slot-${slotIdx}"]`);
+  if (!card) {
+    renderSection03SlotCards(sim);
+    return;
+  }
+  const tpl = document.createElement("template");
+  tpl.innerHTML = renderSingleSlotCard(slotIdx, sim);
+  if (curLang !== "zh") localizeDOM(tpl.content, curLang);
+  const nextCard = tpl.content.firstElementChild as HTMLElement | null;
+  if (!nextCard) return;
+  // Morph only this card's inner HTML & class/style so the other 2 cards and simulation stay untouched
+  if (card.className !== nextCard.className) card.className = nextCard.className;
+  const nextStyle = nextCard.getAttribute("style") || "";
+  if ((card.getAttribute("style") || "") !== nextStyle) card.setAttribute("style", nextStyle);
+  morphContainerHtml(card, nextCard.innerHTML, { lang: "zh" });
+  const slotUiState = `${JSON.stringify(appStore.state.slotSheetOpen)}|${JSON.stringify(appStore.state.slotTuneOpen)}|${JSON.stringify(appStore.state.slotAdvOpen)}|${Object.keys(enkaVault.agents || {}).length}|${enkaVault.discPool.length}`;
+  sectionRenderedSig.sec03 = `${currentSimSignature}|${curLang}|${slotUiState}`;
+}
+
 function renderSection03SlotCards(sim: any) {
   const bbBar = document.getElementById("sec03BangbooBar");
   const grid = document.getElementById("sec03SlotGrid");
   if (!bbBar || !grid) return;
 
+  const curLang: LangCode = appStore.state.lang || "zh";
   const curBb = BANGBOO_MAP[appStore.state.env.bangbooId] || BANGBOOS[0];
   const curBbStar = curBb.id === "none" ? 0 : (appStore.state.env.bangbooStar ?? getDefaultBangbooStar(curBb));
   const scaledBb = resolveScaledBangboo(curBb, curBbStar);
   const bbSummary = formatBangbooStarSummary(scaledBb);
 
-  bbBar.innerHTML = `
-    <span class="badge b-info">4号位邦布</span>
-    <select id="bangbooSelect" style="width:210px;" title="${escHtml(curBb.desc)}">
-      ${BANGBOOS.map(b => `<option value="${escHtml(b.id)}" ${b.id === curBb.id ? "selected" : ""}>[${b.r}] ${escHtml(b.n)} (${escHtml(b.camp)})</option>`).join("")}
-    </select>
+  morphContainerHtml(
+    bbBar,
+    `<span class="badge b-info">4号位邦布</span>
+    <button type="button" class="bb-picker-trigger" id="bangbooPickerBtn" title="${escHtml(curBb.desc || "点击搜索并更换4号位邦布")}" aria-label="更换4号位邦布">
+      ${renderBangbooAvatar(curBb.id, curBb.n, curBb.r, curBb.elem, "bb-sm")}
+      <span class="bb-picker-copy">
+        <span class="bb-picker-name">${curBb.id === "none" ? escHtml(curBb.n) : `[${escHtml(curBb.r)}] ${escHtml(curBb.n)}`}</span>
+        ${curBb.id !== "none" && curBb.camp ? `<span class="bb-picker-camp">${escHtml(curBb.camp)}</span>` : ""}
+      </span>
+      <span class="socket-caret" data-no-i18n>▾</span>
+    </button>
     ${
       curBb.id !== "none"
         ? `<div class="bb-star-group" role="group" aria-label="邦布星级" title="切换邦布星级（1★~5★实时缩放增益、削韧、异常积蓄与连携直伤）">
@@ -3963,40 +4544,74 @@ function renderSection03SlotCards(sim: any) {
     }
     ${bbSummary ? `<span class="bb-star-effect" title="${escHtml(curBb.desc)}">${escHtml(bbSummary)}</span>` : ""}
     <label class="chk-pill"><input type="checkbox" id="includeBbDmgChk" ${appStore.state.env.includeBangbooDmg !== false ? "checked" : ""}> 计入直伤 (+${fmtNum(sim.bangbooDmg)})</label>
-    <button type="button" class="btn btn-xs btn-ghost" id="editBangbooBtn">精改邦布</button>
-  `;
+    <button type="button" class="btn btn-xs btn-ghost" id="editBangbooBtn">精改邦布</button>`,
+    { lang: curLang }
+  );
 
-  document.getElementById("bangbooSelect")?.addEventListener("change", (e: any) => {
-    const prevBb = BANGBOO_MAP[appStore.state.env.bangbooId];
-    const nextId = e.target.value;
-    const nextBb = BANGBOO_MAP[nextId];
-    appStore.state.env.bangbooId = nextId;
-    if (nextBb && nextBb.id !== "none" && (!prevBb || prevBb.id === "none" || prevBb.r !== nextBb.r)) {
-      appStore.state.env.bangbooStar = getDefaultBangbooStar(nextBb);
-    }
-    ensureTimelineInitialized(false);
-    refreshAllUI();
-  });
-  bbBar.querySelectorAll<HTMLButtonElement>("[data-bb-star]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const nextStar = Math.max(1, Math.min(5, Number(btn.dataset.bbStar) || 1));
-      if (nextStar === appStore.state.env.bangbooStar) return;
-      pushUndoSnapshot(`调整邦布星级 → ${nextStar}★`);
-      appStore.state.env.bangbooStar = nextStar;
-      ensureTimelineInitialized(false);
-      refreshAllUI();
+  if (bbBar.dataset.delegatedBound !== "1") {
+    bbBar.dataset.delegatedBound = "1";
+    bbBar.addEventListener("change", (ev) => {
+      const target = ev.target as HTMLInputElement | null;
+      if (!target) return;
+      if (target.id === "includeBbDmgChk") {
+        appStore.state.env.includeBangbooDmg = target.checked;
+        refreshAllUI();
+      }
     });
-  });
-  document.getElementById("includeBbDmgChk")?.addEventListener("change", (e: any) => {
-    appStore.state.env.includeBangbooDmg = e.target.checked;
-    refreshAllUI();
-  });
-  document.getElementById("editBangbooBtn")?.addEventListener("click", () => {
-    openCustomWorkshop("bangboos", appStore.state.env.bangbooId);
-  });
+    bbBar.addEventListener("click", (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+      const bbPickBtn = target.closest<HTMLButtonElement>("#bangbooPickerBtn");
+      if (bbPickBtn) {
+        const activeM = getActiveMembersForUI();
+        const curId = appStore.state.env.bangbooId || "none";
+        const curDef = BANGBOO_MAP[curId];
+        const curSt = curDef && curDef.id !== "none" ? (appStore.state.env.bangbooStar ?? getDefaultBangbooStar(curDef)) : 3;
+        openBangbooPickerModal({
+          title: "选择 4号位协同邦布",
+          subtitle: "支持按名称 / 阵营 / 属性筛选并实时预览星级效果",
+          currentBid: curId,
+          currentStar: curSt,
+          allowNone: true,
+          squadElems: activeM.map((m) => m.ch.eb).filter(Boolean),
+          squadCamps: activeM.map((m) => m.ch.camp).filter(Boolean),
+          returnFocusEl: bbPickBtn,
+          onSelect: (nextId) => {
+            const prevBb = BANGBOO_MAP[appStore.state.env.bangbooId];
+            const nextBb = BANGBOO_MAP[nextId];
+            pushUndoSnapshot(`更换邦布 → ${nextBb?.n || nextId}`);
+            appStore.state.env.bangbooId = nextId;
+            if (nextBb && nextBb.id !== "none" && (!prevBb || prevBb.id === "none" || prevBb.r !== nextBb.r)) {
+              appStore.state.env.bangbooStar = getDefaultBangbooStar(nextBb);
+            }
+            ensureTimelineInitialized(false);
+            refreshAllUI();
+          }
+        });
+        return;
+      }
+      const starBtn = target.closest<HTMLButtonElement>("[data-bb-star]");
+      if (starBtn) {
+        const nextStar = Math.max(1, Math.min(5, Number(starBtn.dataset.bbStar) || 1));
+        if (nextStar === appStore.state.env.bangbooStar) return;
+        pushUndoSnapshot(`调整邦布星级 → ${nextStar}★`);
+        appStore.state.env.bangbooStar = nextStar;
+        ensureTimelineInitialized(false);
+        refreshAllUI();
+        return;
+      }
+      if (target.closest("#editBangbooBtn")) {
+        openCustomWorkshop("bangboos", appStore.state.env.bangbooId);
+      }
+    });
+  }
 
-  grid.innerHTML = [0, 1, 2].map(slotIdx => renderSingleSlotCard(slotIdx, sim)).join("");
-  bindSlotCardEvents(grid, sim);
+  morphContainerHtml(
+    grid,
+    [0, 1, 2].map((slotIdx) => renderSingleSlotCard(slotIdx, sim)).join(""),
+    { lang: curLang }
+  );
+  bindSlotCardEvents(grid);
 }
 
 function renderSingleSlotCard(slotIdx: number, sim: any) {
@@ -4005,7 +4620,7 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
 
   if (!sl || !sl.cid || !CHAR_MAP[sl.cid]) {
     return `
-      <div class="slot-card empty-slot">
+      <div class="slot-card empty-slot" data-morph-key="slot-${slotIdx}">
         <div class="slot-watermark" data-no-i18n>0${slotIdx + 1}</div>
         <div class="slot-dossier-head">
           <span class="badge">${roleHint}</span>
@@ -4053,13 +4668,11 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
   const advOpen = Boolean(appStore.state.slotAdvOpen?.[slotIdx]);
   const subGains = tuneOpen ? computeSlotSubstatGains(slotIdx, sim) : [];
 
-  // Compute the 6 active disc main labels & suit icons for the visual vinyl platter strip
+  // Compute active [4][5][6] disc main stat keys for inline selectors
   const bestParts = typeof sr?.bestDisc === "string" ? sr.bestDisc.split("/") : [];
   const d4Main = bm === "pieces" && sl.pieces?.[3] ? sl.pieces[3].main : (sl.discAuto === false && sl.d4 ? sl.d4 : (st?.d4 || bestParts[0] || "CR"));
   const d5Main = bm === "pieces" && sl.pieces?.[4] ? sl.pieces[4].main : (sl.discAuto === false && sl.d5 ? sl.d5 : (st?.d5 || bestParts[1] || "ELEM"));
   const d6Main = bm === "pieces" && sl.pieces?.[5] ? sl.pieces[5].main : (sl.discAuto === false && sl.d6 ? sl.d6 : (st?.d6 || bestParts[2] || "ATK%"));
-  const platterMains = ["HP_FLAT", "ATK_FLAT", "DEF_FLAT", d4Main, d5Main, d6Main];
-  const platterShortLabels = ["生命", "攻击", "防御", DISC_MAIN_ZH[d4Main] || d4Main, DISC_MAIN_ZH[d5Main] || d5Main, DISC_MAIN_ZH[d6Main] || d6Main];
 
   let buildModePanelHtml = "";
   if (bm === "auto") {
@@ -4323,9 +4936,21 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
     { id: "elem", k: `${ch.e}伤加成`, v: `${(os.elemBonus * 100).toFixed(1)}%` }
   );
 
+  const modePillMeta =
+    bm === "pieces"
+      ? { cls: "is-pieces", label: sl.enkaSourceUid ? "UID实盘" : "逐盘精调" }
+      : bm === "panel"
+      ? { cls: "is-panel", label: "面板直填" }
+      : { cls: "is-auto", label: "自动最优" };
+  const expertOv = countSlotExpertOverrides(sl);
+  const mobileKpiOpen = Boolean(slotMobileKpiOpen[slotIdx]);
+  const inlineMainDisabled = bm === "panel";
+  const inlineMainsPinned = bm === "auto" && sl.discAuto === false;
+  const mobileChipSummary = `${DISC_MAIN_ZH[d4Main] || d4Main}/${DISC_MAIN_ZH[d5Main] || d5Main}/${DISC_MAIN_ZH[d6Main] || d6Main} · ${stat1Val} · ${((sr?.dpsShare || 0) * 100).toFixed(0)}%${critReqDisp ? ` · ${critReqDisp.status}` : ""}`;
+
   return `
-    <div class="slot-card" style="--slot-elem:${elemHex};">
-      <div class="slot-hero-banner ${fullArtUrl ? "has-art" : ""}">
+    <div class="slot-card" style="--slot-elem:${elemHex};" data-morph-key="slot-${slotIdx}">
+      <div class="slot-hero-banner ${fullArtUrl ? "has-art" : ""}" data-morph-key="hero">
         ${
           fullArtUrl
             ? `<div class="slot-portrait-wrap" data-no-i18n="1"><img class="slot-portrait-img" style="${getAgentPortraitStyleAttr(ch.id)}" src="${escHtml(fullArtUrl)}" alt="${escHtml(ch.n)}" loading="eager" decoding="async" referrerpolicy="no-referrer" ${splashUrl && splashUrl !== fullArtUrl ? `data-alt-src="${escHtml(splashUrl)}"` : ""} onerror="if(this.dataset.altSrc){this.src=this.dataset.altSrc;this.removeAttribute('data-alt-src');this.classList.add('is-bust');}else{this.parentElement.style.display='none';this.closest('.slot-hero-banner').classList.remove('has-art');}"></div>`
@@ -4336,18 +4961,19 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
             <span class="slot-pos-tag" data-no-i18n>0${slotIdx + 1}</span>
             <span class="slot-rank-pill rank-${ch.r}" data-no-i18n>${ch.r}</span>
             <span class="slot-role-meta"><span class="elem-dot elem-${ch.eb}"></span>${escHtml(ch.e)} · ${escHtml(ch.p)}</span>
+            <span class="slot-mode-pill ${modePillMeta.cls}">${modePillMeta.label}</span>
             <span class="aa-dot-tag ${sr?.aa?.active ? "on" : "off"}">${sr?.aa?.active ? "● 额外能力激活" : "○ 额外能力未满"}</span>
           </div>
-          <button type="button" class="slot-close-btn" data-slot-remove="${slotIdx}" title="卸下此槽位">×</button>
+          <button type="button" class="slot-close-btn" data-slot-remove="${slotIdx}" aria-label="卸下 ${slotIdx + 1}号位" title="卸下此槽位">×</button>
         </div>
 
         <div class="slot-banner-mid">
           <button type="button" class="slot-agent-switch" data-slot-char-open="${slotIdx}" title="点击搜索并更换本槽位代理人" aria-label="更换角色">
             ${renderAgentAvatar(ch.id, ch.n, ch.eb, "av-sm")}
             <span class="slot-agent-title">${escHtml(ch.n)}</span>
-            ${sl.enkaSourceUid && bm === "pieces" ? `<span class="badge b-info">UID实盘</span>` : ""}
             <span class="slot-switch-caret">更换 ▾</span>
           </button>
+          <button type="button" class="slot-inline-btn ${sheetOpen ? "primary" : ""}" data-slot-sheet-toggle="${slotIdx}" aria-expanded="${sheetOpen ? "true" : "false"}" title="展开/收起游戏内角色详情页「局外面板」全12项属性 (${escHtml(sheetSummaryText)})">${sheetOpen ? "收起详表" : "展开面板"}</button>
           <button type="button" class="slot-inline-btn" data-ws-edit-char="${escHtml(ch.id)}" title="在工坊修改此角色底层公式">工坊</button>
           ${hasVaultRec ? `<button type="button" class="slot-inline-btn primary" data-slot-load-vault="${slotIdx}" title="套用练度柜已同步的真实影画/音擎/6张驱动盘">展柜实盘</button>` : ""}
           ${enkaVault.discPool.length > 0 && bm !== "pieces" ? `<button type="button" class="slot-inline-btn" data-slot-pool-opt="${slotIdx}" title="从本地驱动盘池用 Web Worker 后台配出最强6盘">盘库寻优</button>` : ""}
@@ -4355,12 +4981,12 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
 
         <div class="slot-banner-bot">
           <div class="mindscape-strip" role="group" aria-label="影画阶数 M0-M6">
-            <button type="button" class="m-zero-tag ${sl.m === 0 ? "active" : ""}" data-slot-mpip="${slotIdx}:0" title="切换至影画 M0 (本体)" data-no-i18n>M0</button>
+            <button type="button" class="m-zero-tag ${sl.m === 0 ? "active" : ""}" aria-pressed="${sl.m === 0}" data-slot-mpip="${slotIdx}:0" title="切换至影画 M0 (本体)" data-no-i18n>M0</button>
             <div class="m-pips">
               ${[1, 2, 3, 4, 5, 6]
                 .map(
                   (lv) =>
-                    `<button type="button" class="m-pip ${sl.m >= lv ? "lit" : ""} ${sl.m === lv ? "cur" : ""}" data-slot-mpip="${slotIdx}:${lv}" title="影画 M${lv} (再次点击归零)" data-no-i18n>${lv}</button>`
+                    `<button type="button" class="m-pip ${sl.m >= lv ? "lit" : ""} ${sl.m === lv ? "cur" : ""}" aria-pressed="${sl.m === lv}" data-slot-mpip="${slotIdx}:${lv}" title="影画 M${lv} (再次点击归零)" data-no-i18n>${lv}</button>`
                 )
                 .join("")}
             </div>
@@ -4373,45 +4999,10 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
         </div>
       </div>
 
-      <div class="slot-stat-strip">
-        <div class="slot-stat-cell" title="${escHtml(stat1Title)}">
-          <span class="slot-stat-k">${stat1Label}</span>
-          <span class="slot-stat-v">${stat1Val}</span>
-        </div>
-        <div class="slot-stat-cell" title="${escHtml(stat2Title)}">
-          <span class="slot-stat-k">${stat2Label}</span>
-          <span class="slot-stat-v">${stat2Val}</span>
-        </div>
-        <div class="slot-stat-cell">
-          <span class="slot-stat-k">期望贡献</span>
-          <span class="slot-stat-v">${fmtNum(sr?.weightedDmg)}</span>
-        </div>
-        <div class="slot-stat-cell">
-          <span class="slot-stat-k">全队占比</span>
-          <span class="slot-stat-v accent">${((sr?.dpsShare || 0) * 100).toFixed(1)}%</span>
-        </div>
-      </div>
-
-      <div class="slot-sheet-bar ${sheetOpen ? "open" : ""}">
-        <button type="button" class="slot-sheet-toggle" data-slot-sheet-toggle="${slotIdx}" aria-expanded="${sheetOpen ? "true" : "false"}" title="展开/收起游戏内角色详情页「局外面板」全12项属性">
-          <span class="slot-sheet-tag">局外面板</span>
-          <span class="slot-sheet-summary mono">${escHtml(sheetSummaryText)}</span>
-          <span class="slot-sheet-caret" data-no-i18n>${sheetOpen ? "▴" : "▾"}</span>
-        </button>
-        ${
-          critReqDisp
-            ? `
-          <div class="slot-crit-strip ${critReqDisp.cls}" title="${escHtml(critReqDisp.tooltip)}">
-            <span class="slot-crit-tag">满暴词条</span>
-            <span class="slot-crit-text mono">${escHtml(critReqDisp.text)}</span>
-            <span class="slot-crit-status mono">${escHtml(critReqDisp.status)}</span>
-          </div>
-        `
-            : ""
-        }
-        ${
-          sheetOpen
-            ? `
+      ${
+        sheetOpen
+          ? `
+        <div class="slot-sheet-bar open" data-morph-key="sheet">
           <div class="slot-sheet-drawer">
             <div class="slot-sheet-grid">
               ${sheetRows
@@ -4429,28 +5020,86 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
               <span class="slot-sheet-note">${ch.wt === "Armorer" ? "口径：Lv.+核心(含暴伤×0.35转暴击)+音擎副词条+2件套+1~6号盘（不含音擎被动/进战特效与队友拐）" : "口径：Lv.+核心+音擎副词条+2件套+1~6号盘（不含进战转模/被动与队友拐）"}</span>
             </div>
           </div>
+        </div>
+      `
+          : ""
+      }
+
+      <button type="button" class="slot-mobile-kpi-chip" data-morph-key="mob-kpi" data-slot-mobile-kpi="${slotIdx}" aria-expanded="${mobileKpiOpen ? "true" : "false"}">
+        <span class="slot-mobile-kpi-txt mono">${escHtml(mobileChipSummary)}</span>
+        <span class="slot-mobile-kpi-caret" aria-hidden="true">${mobileKpiOpen ? "▴" : "▾"}</span>
+      </button>
+
+      <div class="slot-kpi-disc-block ${mobileKpiOpen ? "is-mobile-open" : ""}" data-morph-key="kpi-disc">
+        <div class="slot-stat-strip">
+          <div class="slot-stat-cell" title="${escHtml(stat1Title)}">
+            <span class="slot-stat-k">${stat1Label}</span>
+            <span class="slot-stat-v">${stat1Val}</span>
+          </div>
+          <div class="slot-stat-cell" title="${escHtml(stat2Title)}">
+            <span class="slot-stat-k">${stat2Label}</span>
+            <span class="slot-stat-v">${stat2Val}</span>
+          </div>
+          <div class="slot-stat-cell">
+            <span class="slot-stat-k">期望贡献</span>
+            <span class="slot-stat-v">${fmtNum(sr?.weightedDmg)}</span>
+          </div>
+          <div class="slot-stat-cell">
+            <span class="slot-stat-k">全队占比</span>
+            <span class="slot-stat-v accent" data-no-i18n>${((sr?.dpsShare || 0) * 100).toFixed(1)}%</span>
+          </div>
+        </div>
+
+        <div class="slot-inline-mains" role="group" aria-label="4/5/6号驱动盘主词条速切">
+          <label class="slot-inline-main-cell" title="${inlineMainDisabled ? "面板直填模式下主词条由自定义面板决定" : "1键切换 [4] 号盘主词条（自动固定主词条用于即刻对比）"}">
+            <span class="slot-inline-main-idx mono" data-no-i18n>04</span>
+            <select data-slot-inline-main="${slotIdx}:d4" aria-label="4号盘主词条" ${inlineMainDisabled ? "disabled" : ""}>
+              ${DISC_SLOT4_MAINS.map((m) => `<option value="${m}" ${d4Main === m ? "selected" : ""}>${DISC_MAIN_ZH[m] || m}</option>`).join("")}
+            </select>
+          </label>
+          <label class="slot-inline-main-cell" title="${inlineMainDisabled ? "面板直填模式下主词条由自定义面板决定" : "1键切换 [5] 号盘主词条（属伤 / 穿透 / 攻击% / 生命% 即刻对比）"}">
+            <span class="slot-inline-main-idx mono" data-no-i18n>05</span>
+            <select data-slot-inline-main="${slotIdx}:d5" aria-label="5号盘主词条" ${inlineMainDisabled ? "disabled" : ""}>
+              ${DISC_SLOT5_MAINS.map((m) => `<option value="${m}" ${d5Main === m ? "selected" : ""}>${DISC_MAIN_ZH[m] || m}</option>`).join("")}
+            </select>
+          </label>
+          <label class="slot-inline-main-cell" title="${inlineMainDisabled ? "面板直填模式下主词条由自定义面板决定" : "1键切换 [6] 号盘主词条"}">
+            <span class="slot-inline-main-idx mono" data-no-i18n>06</span>
+            <select data-slot-inline-main="${slotIdx}:d6" aria-label="6号盘主词条" ${inlineMainDisabled ? "disabled" : ""}>
+              ${DISC_SLOT6_MAINS.map((m) => `<option value="${m}" ${d6Main === m ? "selected" : ""}>${DISC_MAIN_ZH[m] || m}</option>`).join("")}
+            </select>
+          </label>
+          ${
+            inlineMainsPinned
+              ? `<button type="button" class="slot-mains-auto-btn" data-slot-mains-auto="${slotIdx}" title="当前已手动固定[4][5][6]主词条，点击恢复自动寻优">恢复自动主词条</button>`
+              : ""
+          }
+        </div>
+
+        ${
+          critReqDisp
+            ? `
+          <div class="slot-crit-strip ${critReqDisp.cls}" title="${escHtml(critReqDisp.tooltip)}">
+            <span class="slot-crit-tag">满暴词条</span>
+            <span class="slot-crit-text mono">${escHtml(critReqDisp.text)}</span>
+            <span class="slot-crit-status mono">${escHtml(critReqDisp.status)}</span>
+          </div>
         `
             : ""
         }
       </div>
 
-      <div class="slot-equip-deck">
+      <div class="slot-equip-deck" data-morph-key="equip">
         <div class="equip-wep-socket">
-          ${renderWeaponThumb(curWep?.id, curWep?.n || "音擎", curWep?.r || "S", "wep-lg")}
+          <button type="button" class="wep-picker-thumb-btn" data-slot-wep-open="${slotIdx}" title="点击搜索并更换装备音擎（支持头像/专武/稀有度/职业筛选）" aria-label="更换 ${slotIdx + 1}号位音擎">
+            ${renderWeaponThumb(curWep?.id, curWep?.n || "音擎", curWep?.r || "S", "wep-lg")}
+          </button>
           <div class="equip-wep-main">
             <div class="equip-wep-head">
-              <label class="socket-picker" title="点击更换装备音擎">
+              <button type="button" class="wep-picker-trigger socket-picker" data-slot-wep-open="${slotIdx}" title="点击打开音擎图鉴搜索并更换音擎" aria-label="装备音擎">
                 <span class="socket-wep-title">[${curWep?.r || "S"}${curWep?.id === ch.sig ? "·专" : ""}] ${escHtml(curWep?.n || sl.wid)}</span>
                 <span class="socket-caret" data-no-i18n>▾</span>
-                <select class="overlay-native-select" data-slot-wep="${slotIdx}" aria-label="装备音擎">
-                  <optgroup label="本职业适配 (${ch.p})">
-                    ${sameWeps.map(w => `<option value="${escHtml(w.id)}" ${w.id === sl.wid ? "selected" : ""}>[${w.r}${w.id === ch.sig ? "·专" : ""}] ${escHtml(w.n)}</option>`).join("")}
-                  </optgroup>
-                  <optgroup label="跨职业音擎 (默认仅白值生效)">
-                    ${otherWeps.map(w => `<option value="${escHtml(w.id)}" ${w.id === sl.wid ? "selected" : ""}>[${w.r}·${w.p}] ${escHtml(w.n)}</option>`).join("")}
-                  </optgroup>
-                </select>
-              </label>
+              </button>
               <button type="button" class="socket-mini-btn" data-ws-edit-wep="${escHtml(sl.wid)}" title="在工坊精改音擎词条">精改</button>
             </div>
             <div class="equip-wep-sub">
@@ -4458,7 +5107,7 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
                 ${[1, 2, 3, 4, 5]
                   .map(
                     (r) =>
-                      `<button type="button" class="oc-star ${(sl.ref || 1) >= r ? "lit" : ""}" data-slot-refpip="${slotIdx}:${r}" title="音擎精炼 R${r} 星" data-no-i18n>★</button>`
+                      `<button type="button" class="oc-star ${(sl.ref || 1) >= r ? "lit" : ""}" aria-pressed="${(sl.ref || 1) === r}" data-slot-refpip="${slotIdx}:${r}" title="音擎精炼 R${r} 星" data-no-i18n>★</button>`
                   )
                   .join("")}
                 <span class="oc-label mono" data-no-i18n>R${sl.ref || 1}</span>
@@ -4568,34 +5217,6 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
       </div>
 
       <div class="slot-divider-sec">
-        <div class="disc-platter-strip" role="group" aria-label="1-6号驱动盘主词条速览">
-          ${[0, 1, 2, 3, 4, 5]
-            .map((i) => {
-              const isAct = bm === "pieces" && (sl.activePieceIdx ?? 0) === i;
-              const slotSetId =
-                bm === "pieces" && sl.pieces?.[i]
-                  ? sl.pieces[i].set
-                  : i < 4
-                  ? curFourId !== "无"
-                    ? curFourId
-                    : curTwoId
-                  : curTwoId;
-              const slotSetName = DISC_SETS[slotSetId]?.name || slotSetId;
-              const ps = rating.pieceSummaries?.[i];
-              return `
-                <button type="button" class="disc-platter ${isAct ? "active" : ""}" data-piece-tab="${slotIdx}:${i}" title="点击切至 [${i + 1}]号驱动盘精调 (${escHtml(slotSetName)} · ${DISC_MAIN_LONG_ZH[platterMains[i]] || platterMains[i]})">
-                  <div class="disc-platter-top">
-                    <span class="disc-platter-idx" data-no-i18n>0${i + 1}</span>
-                    ${ps ? `<span class="disc-platter-grade grade-${ps.grade}" data-no-i18n>${ps.grade}</span>` : ""}
-                  </div>
-                  ${renderDiscVinyl(slotSetId, slotSetName, "disc-xs")}
-                  <span class="disc-platter-main">${escHtml(platterShortLabels[i])}</span>
-                </button>
-              `;
-            })
-            .join("")}
-        </div>
-
         <details class="slot-tune-drawer" data-slot-tune="${slotIdx}" ${tuneOpen ? "open" : ""}>
           <summary class="slot-tune-summary">
             <span class="slot-tune-title">${bm === "pieces" ? "逐盘精调" : bm === "panel" ? "局外面板直填" : "词条寻优与边际收益"}</span>
@@ -4619,7 +5240,7 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
                     <div class="sub-gain-item ${gi === 0 ? "top" : ""}">
                       <div class="sub-gain-row">
                         <span class="sub-gain-lbl">${escHtml(g.label)}</span>
-                        <span class="sub-gain-val mono">+${g.pct.toFixed(2)}%</span>
+                        <span class="sub-gain-val mono" data-no-i18n>+${g.pct.toFixed(2)}%</span>
                       </div>
                       <div class="sub-gain-track"><div class="sub-gain-fill" style="width:${g.barPct.toFixed(1)}%;"></div></div>
                     </div>
@@ -4643,10 +5264,21 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
         </details>
       </div>
 
-      <details class="slot-adv" data-slot-adv-drawer="${slotIdx}" ${advOpen ? "open" : ""}>
-        <summary>展开高阶调参 (等级/核心技/动作占比/覆盖率/额外Buff注入)</summary>
+      <details class="slot-adv" data-morph-key="adv" data-slot-adv-drawer="${slotIdx}" ${advOpen ? "open" : ""}>
+        <summary class="slot-adv-summary">
+          <span>展开高阶调参 (等级/核心技/动作占比/覆盖率/额外Buff注入)</span>
+          ${expertOv.count > 0 ? `<span class="slot-adv-count" title="${escHtml(expertOv.tags.join(" · "))}">已覆写 ${expertOv.count} 项</span>` : ""}
+        </summary>
         <div class="slot-adv-body">
-          <div class="ws-grid-4">
+          ${
+            expertOv.count > 0
+              ? `<div class="slot-adv-reset-bar" data-morph-key="adv-reset">
+                  <span class="muted mono" style="font-size:11px;">已覆写：${escHtml(expertOv.tags.join(" · "))}</span>
+                  <button type="button" class="btn btn-xs btn-tonal" data-slot-adv-reset="${slotIdx}">恢复高阶默认</button>
+                </div>`
+              : ""
+          }
+          <div class="ws-grid-4" data-morph-key="adv-grid">
             <label class="ws-field"><span>角色等级(1~60)</span><input type="number" min="1" max="60" value="${sl.agentLv ?? 60}" data-slot-adv="${slotIdx}:agentLv"></label>
             <label class="ws-field"><span>技能基础Lv(1~12)</span><input type="number" min="1" max="12" value="${sl.skillLv ?? 12}" data-slot-adv="${slotIdx}:skillLv"></label>
             <label class="ws-field"><span>核心技(0~F)</span>
@@ -4673,7 +5305,7 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
             </label>
           </div>
 
-          <div style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--border);">
+          <div data-morph-key="adv-shares" style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--border);">
             <div class="row" style="justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap;">
               <label class="chk-pill"><input type="checkbox" data-slot-csh-on="${slotIdx}" ${sl.customSharesEnabled ? "checked" : ""}> 手动覆写本槽位招式倍率占比% (普攻/闪反/强化E/连携/终结技)</label>
               ${(() => {
@@ -4702,7 +5334,7 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
             ` : ""}
           </div>
 
-          <div style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--border);">
+          <div data-morph-key="adv-extra" style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--border);">
             <div style="font-size:11px;font-weight:700;margin-bottom:4px;">本槽位额外局内属性补正注入 (测试鸣徽/未实装拐/临时Buff，填0不生效)：</div>
             <div class="ws-grid-5">
               <label class="ws-field"><span>攻击%</span><input type="number" step="5" min="-100" max="500" value="${se.atk_pct || 0}" data-slot-extra="${slotIdx}:atk_pct"></label>
@@ -4723,315 +5355,10 @@ function renderSingleSlotCard(slotIdx: number, sim: any) {
   `;
 }
 
-function bindSlotCardEvents(grid: HTMLElement, sim: any) {
-  grid.querySelectorAll<HTMLButtonElement>("[data-slot-sheet-toggle]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const idx = Number(btn.dataset.slotSheetToggle);
-      const cur = Array.isArray(appStore.state.slotSheetOpen)
-        ? [...appStore.state.slotSheetOpen]
-        : [false, false, false];
-      cur[idx] = !cur[idx];
-      appStore.state.slotSheetOpen = [Boolean(cur[0]), Boolean(cur[1]), Boolean(cur[2])];
-      runWithPreservedScroll(
-        () => refreshAllUI(),
-        { anchorEl: btn.closest(".slot-card"), anchorSelector: `#sec03SlotGrid > .slot-card:nth-child(${idx + 1})`, lockEls: [grid] }
-      );
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-pool-opt]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      void optimizeSlotFromVaultPool(Number(btn.dataset.slotPoolOpt));
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-load-vault]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const idx = Number(btn.dataset.slotLoadVault);
-      const curCid = appStore.state.slots[idx]?.cid;
-      const rec = curCid ? enkaVault.agents[curCid] : null;
-      if (!rec) return;
-      const slotCfg = syncedRecordToSlotConfig(rec, makeDefaultSlot);
-      if (slotCfg) {
-        appStore.state.slots[idx] = slotCfg;
-        ensureTimelineInitialized(true);
-        refreshAllUI();
-      }
-    });
-  });
-  grid.querySelectorAll<HTMLButtonElement>("[data-slot-char-open]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const idx = Number(btn.dataset.slotCharOpen);
-      const curCid = appStore.state.slots[idx]?.cid || null;
-      const roleHint = idx === 0 ? "1号位 · 主力核心输出" : `${idx + 1}号位 · 副C / 击破 / 支援拐`;
-      openAgentPickerModal({
-        title: curCid ? `更换 ${idx + 1}号位代理人` : `选择 ${idx + 1}号位上阵代理人`,
-        subtitle: roleHint,
-        currentCid: curCid,
-        slotIndex: idx,
-        allowClear: Boolean(curCid),
-        clearLabel: "清空此槽位",
-        returnFocusEl: btn,
-        onSelect: (cid) => {
-          runWithPreservedScroll(
-            () => assignCharacterToSlot(idx, cid),
-            { anchorEl: btn.closest(".slot-card"), anchorSelector: `#sec03SlotGrid > .slot-card:nth-child(${idx + 1})`, lockEls: [grid] }
-          );
-        }
-      });
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-remove]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const idx = Number(btn.dataset.slotRemove);
-      runWithPreservedScroll(
-        () => assignCharacterToSlot(idx, null),
-        { anchorEl: btn.closest(".slot-card"), anchorSelector: `#sec03SlotGrid > .slot-card:nth-child(${idx + 1})`, lockEls: [grid] }
-      );
-    });
-  });
-  grid.querySelectorAll<any>("[data-ws-edit-char]").forEach(btn => {
-    btn.addEventListener("click", () => openCustomWorkshop("chars", btn.dataset.wsEditChar));
-  });
-  grid.querySelectorAll<any>("[data-ws-edit-wep]").forEach(btn => {
-    btn.addEventListener("click", () => openCustomWorkshop("weps", btn.dataset.wsEditWep));
-  });
-  grid.querySelectorAll<HTMLInputElement>("[data-slot-wep-4star]").forEach(chk => {
-    chk.addEventListener("change", () => {
-      appStore.state.optWeaponFourStarOnly = chk.checked;
-      saveWorkspaceToStorage();
-      syncGlobalOptControls();
-    });
-  });
-  grid.querySelectorAll<HTMLButtonElement>("[data-slot-opt-wep]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      void handleSlotWeaponOptimize(Number(btn.dataset.slotOptWep));
-    });
-  });
-  grid.querySelectorAll<HTMLButtonElement>("[data-slot-mpip]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const [idxStr, lvStr] = (btn.dataset.slotMpip || "0:0").split(":");
-      const idx = Number(idxStr);
-      const lv = Number(lvStr);
-      const target = appStore.state.slots[idx];
-      if (!target) return;
-      target.m = lv > 0 && target.m === lv ? 0 : lv;
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<HTMLButtonElement>("[data-slot-refpip]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const [idxStr, refStr] = (btn.dataset.slotRefpip || "0:1").split(":");
-      const target = appStore.state.slots[Number(idxStr)];
-      if (!target) return;
-      target.ref = Number(refStr);
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-m]").forEach(sel => {
-    sel.addEventListener("change", (e: any) => { appStore.state.slots[Number(sel.dataset.slotM)]!.m = Number(e.target.value); refreshAllUI(); });
-  });
-  grid.querySelectorAll<any>("[data-slot-wep]").forEach(sel => {
-    sel.addEventListener("change", (e: any) => {
-      const idx = Number(sel.dataset.slotWep);
-      const wid = e.target.value;
-      appStore.state.slots[idx]!.wid = wid;
-      appStore.state.slots[idx]!.ref = SC_WEPS[wid]?.r === "S" ? 1 : 5;
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-ref]").forEach(sel => {
-    sel.addEventListener("change", (e: any) => { appStore.state.slots[Number(sel.dataset.slotRef)]!.ref = Number(e.target.value); refreshAllUI(); });
-  });
-  grid.querySelectorAll<HTMLSelectElement>("[data-slot-fourpc]").forEach(sel => {
-    sel.addEventListener("change", (e: any) => { appStore.state.slots[Number(sel.dataset.slotFourpc)]!.fourPc = e.target.value; refreshAllUI(); });
-  });
-  grid.querySelectorAll<HTMLSelectElement>("[data-slot-twopc]").forEach(sel => {
-    sel.addEventListener("change", (e: any) => { appStore.state.slots[Number(sel.dataset.slotTwopc)]!.twoPc = e.target.value; refreshAllUI(); });
-  });
-  grid.querySelectorAll<any>("[data-slot-bm]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const [idxStr, mode] = btn.dataset.slotBm.split(":");
-      const idx = Number(idxStr);
-      const sl = appStore.state.slots[idx]!;
-      const sr = sim.slotResults.find((r: any) => r.slotIdx === idx);
-      if (mode === "pieces" && (!sl.pieces || sl.pieces.length !== 6)) {
-        sl.pieces = buildDefaultSixPieces(CHAR_MAP[sl.cid], sl.fourPc, sl.twoPc, sr?.st?.d4 || "CR", sr?.st?.d5 || "ELEM", sr?.st?.d6 || "ATK%", sr?.bestSub || { CR: 10, CD: 10, "ATK%": 8 });
-      }
-      if (mode === "panel" && !sl.panel && sr?.st) {
-        sl.panel = buildPanelFromSheet(sr.st, CHAR_MAP[sl.cid]);
-      }
-      sl.buildMode = mode;
-      refreshAllUI();
-    });
-  });
+function bindSlotCardEvents(grid: HTMLElement) {
+  if (grid.dataset.delegatedBound === "1") return;
+  grid.dataset.delegatedBound = "1";
 
-  // Persist tuning drawer & advanced drawer open state across re-renders
-  grid.querySelectorAll<HTMLDetailsElement>("[data-slot-tune]").forEach((det) => {
-    det.addEventListener("toggle", () => {
-      const idx = Number(det.dataset.slotTune);
-      const cur = Array.isArray(appStore.state.slotTuneOpen)
-        ? [...appStore.state.slotTuneOpen]
-        : [false, false, false];
-      const wasOpen = Boolean(cur[idx]);
-      cur[idx] = det.open;
-      appStore.state.slotTuneOpen = [Boolean(cur[0]), Boolean(cur[1]), Boolean(cur[2])];
-      saveWorkspaceToStorage();
-      // Compute lazy +1 substat gains the first time user opens the tuning drawer
-      if (det.open && !wasOpen) {
-        refreshAllUI();
-      }
-    });
-  });
-
-  grid.querySelectorAll<HTMLDetailsElement>("[data-slot-adv-drawer]").forEach((det) => {
-    det.addEventListener("toggle", () => {
-      const idx = Number(det.dataset.slotAdvDrawer);
-      const cur = Array.isArray(appStore.state.slotAdvOpen)
-        ? [...appStore.state.slotAdvOpen]
-        : [false, false, false];
-      cur[idx] = det.open;
-      appStore.state.slotAdvOpen = [Boolean(cur[0]), Boolean(cur[1]), Boolean(cur[2])];
-      saveWorkspaceToStorage();
-    });
-  });
-
-  // Auto mode controls
-  grid.querySelectorAll<any>("[data-slot-discauto]").forEach(chk => {
-    chk.addEventListener("change", (e: any) => {
-      const idx = Number(chk.dataset.slotDiscauto);
-      const sr = sim.slotResults.find(r => r.slotIdx === idx);
-      appStore.state.slots[idx].discAuto = e.target.checked;
-      if (!e.target.checked && sr?.st) {
-        appStore.state.slots[idx].d4 = sr.st.d4; appStore.state.slots[idx].d5 = sr.st.d5; appStore.state.slots[idx].d6 = sr.st.d6;
-      }
-      refreshAllUI();
-    });
-  });
-  ["d4", "d5", "d6"].forEach(dk => {
-    grid.querySelectorAll<any>(`[data-slot-${dk}]`).forEach(sel => {
-      sel.addEventListener("change", (e: any) => { appStore.state.slots[Number(sel.dataset[`slot${dk.toUpperCase()}`])][dk] = e.target.value; refreshAllUI(); });
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-rolls]").forEach(rng => {
-    const applyRolls = (e: any) => {
-      const r = clampNum(e.target.value, 0, 45, 28, true);
-      appStore.state.slots[Number(rng.dataset.slotRolls)].rolls = r.value;
-      scheduleRefreshUI();
-    };
-    rng.addEventListener("change", applyRolls);
-  });
-  grid.querySelectorAll<HTMLButtonElement>("[data-slot-submode]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const [idxStr, mode] = (btn.dataset.slotSubmode || "0:optimal").split(":");
-      const idx = Number(idxStr);
-      const sl = appStore.state.slots[idx];
-      if (!sl) return;
-      const sr = sim.slotResults.find((r: any) => r.slotIdx === idx);
-      const nextMode = mode === "fast" || mode === "custom" ? mode : "optimal";
-      sl.subAllocMode = nextMode;
-      sl.subAuto = nextMode !== "custom";
-      if (nextMode === "custom" && sr?.bestSub) {
-        sl.sub = { ...sr.bestSub };
-      }
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-subk]").forEach(inp => {
-    inp.addEventListener("change", (e: any) => {
-      const [idxStr, sk] = inp.dataset.slotSubk.split(":");
-      const sl = appStore.state.slots[Number(idxStr)];
-      const r = clampNum(e.target.value, 0, 36, 0, true);
-      sl.sub = { ...(sl.sub || {}), [sk]: r.value };
-      if (r.clamped) {
-        e.target.value = String(r.value);
-        showStudioToast("单属性词条数有效范围为 0 ~ 36，已自动修正", { tone: "warn", durationMs: 2200 });
-      }
-      refreshAllUI();
-    });
-  });
-
-  // 6-Piece Builder & Platter controls
-  grid.querySelectorAll<any>("[data-piece-tab]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const [idxStr, pStr] = btn.dataset.pieceTab.split(":");
-      const idx = Number(idxStr);
-      const sl = appStore.state.slots[idx];
-      if (!sl) return;
-      const sr = sim.slotResults.find((r: any) => r.slotIdx === idx);
-      if (!Array.isArray(sl.pieces) || sl.pieces.length !== 6) {
-        sl.pieces = buildDefaultSixPieces(
-          CHAR_MAP[sl.cid],
-          sl.fourPc,
-          sl.twoPc,
-          sr?.st?.d4 || "CR",
-          sr?.st?.d5 || "ELEM",
-          sr?.st?.d6 || "ATK%",
-          sr?.bestSub || { CR: 10, CD: 10, "ATK%": 8 }
-        );
-      }
-      sl.buildMode = "pieces";
-      sl.activePieceIdx = Number(pStr);
-      const curTune = Array.isArray(appStore.state.slotTuneOpen)
-        ? [...appStore.state.slotTuneOpen]
-        : [false, false, false];
-      curTune[idx] = true;
-      appStore.state.slotTuneOpen = [Boolean(curTune[0]), Boolean(curTune[1]), Boolean(curTune[2])];
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<any>("[data-piece-autofill]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const idx = Number(btn.dataset.pieceAutofill);
-      const sl = appStore.state.slots[idx];
-      const ch = CHAR_MAP[sl.cid];
-      pushUndoSnapshot(`一键填充 ${ch.n} 6盘`);
-      sl.pieces = buildDefaultSixPieces(ch, sl.fourPc, sl.twoPc, sl.d4 || "CR", sl.d5 || "ELEM", sl.d6 || "ATK%", { CR: 10, CD: 10, "ATK%": 8 });
-      refreshAllUI();
-      showUndoableToast(`✓ 已为 ${ch.n} 生成 6 张默认驱动盘`);
-    });
-  });
-  grid.querySelectorAll<any>("[data-piece-set]").forEach(sel => {
-    sel.addEventListener("change", (e: any) => {
-      const sl = appStore.state.slots[Number(sel.dataset.pieceSet)];
-      sl.pieces[sl.activePieceIdx || 0].set = e.target.value;
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<any>("[data-piece-main]").forEach(sel => {
-    sel.addEventListener("change", (e: any) => {
-      const sl = appStore.state.slots[Number(sel.dataset.pieceMain)];
-      sl.pieces[sl.activePieceIdx || 0].main = e.target.value;
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<any>("[data-piece-sub]").forEach(inp => {
-    inp.addEventListener("change", (e: any) => {
-      const [idxStr, sk] = inp.dataset.pieceSub.split(":");
-      const sl = appStore.state.slots[Number(idxStr)];
-      const p = sl.pieces[sl.activePieceIdx || 0];
-      const r = clampNum(e.target.value, 0, 6, 0, true);
-      p.subs[sk] = r.value;
-      if (r.clamped) {
-        e.target.value = String(r.value);
-        showStudioToast("单盘单项副词条强化次数为 0 ~ 6，已自动修正", { tone: "warn", durationMs: 2200 });
-      }
-      refreshAllUI();
-    });
-  });
-
-  // Direct Panel controls
-  grid.querySelectorAll<any>("[data-panel-sync]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const idx = Number(btn.dataset.panelSync);
-      const sl = appStore.state.slots[idx];
-      const tempSlots = appStore.state.slots.map((s, j) => j === idx ? { ...s, buildMode: "auto" } : s);
-      const tempSim = simulateTeamV2(tempSlots, appStore.state.env, CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
-      const sr = tempSim.slotResults.find(r => r.slotIdx === idx);
-      if (sr?.st) {
-        sl.panel = buildPanelFromSheet(sr.st, CHAR_MAP[sl.cid]);
-        refreshAllUI();
-      }
-    });
-  });
   const PANEL_BOUNDS: Record<string, [number, number, number]> = {
     hp: [100, 100000, 10000],
     atk: [100, 30000, 2500],
@@ -5046,25 +5373,6 @@ function bindSlotCardEvents(grid: HTMLElement, sim: any) {
     imp: [0, 1000, 100],
     er: [0, 20, 1.2]
   };
-  grid.querySelectorAll<any>("[data-panel-f]").forEach(inp => {
-    inp.addEventListener("change", (e: any) => {
-      const [idxStr, fk] = inp.dataset.panelF.split(":");
-      const sl = appStore.state.slots[Number(idxStr)];
-      const ch = CHAR_MAP[sl.cid];
-      const [min, rawMax, fb] = PANEL_BOUNDS[fk] || [0, 99999, 0];
-      // Non-Armorer agents cap sheet crit rate at 100%; Armorer (锋御) supports up to 200%
-      const max = fk === "cr" && ch?.wt !== "Armorer" ? 100 : rawMax;
-      const r = clampNum(e.target.value, min, max, fb);
-      sl.panel[fk] = r.value;
-      if (r.clamped) {
-        e.target.value = String(r.value);
-        showStudioToast(`局外面板数值超出合理区间 (${min} ~ ${max})，已自动修正为 ${r.value}`, { tone: "warn", durationMs: 2400 });
-      }
-      refreshAllUI();
-    });
-  });
-
-  // Expert drawer controls (strictly validated; never writes NaN)
   const ADV_BOUNDS: Record<string, [number, number, number, boolean]> = {
     agentLv: [1, 60, 60, true],
     skillLv: [1, 12, 12, true],
@@ -5073,113 +5381,6 @@ function bindSlotCardEvents(grid: HTMLElement, sim: any) {
     mvMult: [0.2, 3.0, 1.0, false],
     subRollCap: [4, 36, 18, true]
   };
-  grid.querySelectorAll<any>("[data-slot-adv]").forEach(el => {
-    el.addEventListener("change", (e: any) => {
-      const [idxStr, fk] = el.dataset.slotAdv.split(":");
-      const [min, max, fb, isInt] = ADV_BOUNDS[fk] || [0, 1000, 0, false];
-      const r = clampNum(e.target.value, min, max, fb, isInt);
-      appStore.state.slots[Number(idxStr)][fk] = r.value;
-      if (r.clamped || r.invalid) {
-        e.target.value = String(r.value);
-        showStudioToast(`输入无效或超界，已修正至允许范围 (${min} ~ ${max})`, { tone: "warn", durationMs: 2400 });
-      }
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-pct]").forEach(el => {
-    el.addEventListener("change", (e: any) => {
-      const [idxStr, fk] = el.dataset.slotPct.split(":");
-      const minPct = fk === "uptime" ? 20 : 0;
-      const r = clampNum(e.target.value, minPct, 100, 100);
-      appStore.state.slots[Number(idxStr)][fk] = r.value / 100.0;
-      if (r.clamped || r.invalid) {
-        e.target.value = String(r.value);
-        showStudioToast(`覆盖率有效范围为 ${minPct}% ~ 100%，已自动修正`, { tone: "warn", durationMs: 2200 });
-      }
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-str]").forEach(el => {
-    el.addEventListener("change", (e: any) => {
-      const [idxStr, fk] = el.dataset.slotStr.split(":");
-      appStore.state.slots[Number(idxStr)][fk] = e.target.value;
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-bool]").forEach(el => {
-    el.addEventListener("change", (e: any) => {
-      const [idxStr, fk] = el.dataset.slotBool.split(":");
-      appStore.state.slots[Number(idxStr)][fk] = e.target.value === "1";
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-weight]").forEach(el => {
-    el.addEventListener("change", (e: any) => {
-      const sl = appStore.state.slots[Number(el.dataset.slotWeight)];
-      const r = clampNum(e.target.value, 0, 2.5, 1.0);
-      sl.weightMode = "manual";
-      sl.weight = r.value;
-      if (r.clamped || r.invalid) {
-        e.target.value = String(r.value);
-        showStudioToast("轮换动作权重有效范围为 0 ~ 2.5，已自动修正", { tone: "warn", durationMs: 2200 });
-      }
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-csh-on]").forEach(chk => {
-    chk.addEventListener("change", (e: any) => {
-      const idx = Number(chk.dataset.slotCshOn);
-      const sl = appStore.state.slots[idx];
-      sl.customSharesEnabled = e.target.checked;
-      if (e.target.checked && !sl.customShares) {
-        const sh = CHAR_MAP[sl.cid]?.prof?.shares || { basic: 0.3, dash: 0.1, ex: 0.25, chain: 0.12, ult: 0.23, aftershock: 0 };
-        sl.customShares = {
-          basic: Math.round((sh.basic || 0) * 100), dash: Math.round((sh.dash || 0) * 100),
-          ex: Math.round((sh.ex || 0) * 100), chain: Math.round((sh.chain || 0) * 100),
-          ult: Math.round((sh.ult || 0) * 100), aftershock: Math.round((sh.aftershock || 0) * 100)
-        };
-      }
-      refreshAllUI();
-    });
-  });
-  grid.querySelectorAll<HTMLButtonElement>("[data-slot-csh-norm]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const idx = Number(btn.dataset.slotCshNorm);
-      const sl = appStore.state.slots[idx];
-      if (!sl?.customShares) return;
-      const keys = ["basic", "dash", "ex", "chain", "ult", "aftershock"] as const;
-      const total = keys.reduce((acc, k) => acc + Math.max(0, Number(sl.customShares[k]) || 0), 0);
-      if (total <= 0) {
-        sl.customShares = { basic: 30, dash: 10, ex: 25, chain: 12, ult: 23, aftershock: 0 };
-      } else {
-        let remain = 100;
-        let maxK: typeof keys[number] = "basic";
-        let maxV = -1;
-        keys.forEach((k) => {
-          const val = Math.round((Math.max(0, Number(sl.customShares[k]) || 0) / total) * 100);
-          sl.customShares[k] = val;
-          remain -= val;
-          if (val > maxV) {
-            maxV = val;
-            maxK = k;
-          }
-        });
-        sl.customShares[maxK] = Math.max(0, (sl.customShares[maxK] || 0) + remain);
-      }
-      refreshAllUI();
-      showStudioToast("✓ 已将招式占比归一化为 100%", { tone: "ok" });
-    });
-  });
-  grid.querySelectorAll<any>("[data-slot-csh]").forEach(inp => {
-    inp.addEventListener("change", (e: any) => {
-      const [idxStr, k] = inp.dataset.slotCsh.split(":");
-      const sl = appStore.state.slots[Number(idxStr)];
-      const r = clampNum(e.target.value, 0, 100, 0);
-      sl.customShares[k] = r.value;
-      if (r.clamped || r.invalid) e.target.value = String(r.value);
-      refreshAllUI();
-    });
-  });
   const EXTRA_BOUNDS: Record<string, [number, number]> = {
     atk_pct: [-100, 500],
     atk_flat: [-2000, 10000],
@@ -5192,19 +5393,641 @@ function bindSlotCardEvents(grid: HTMLElement, sim: any) {
     ap: [-500, 2000],
     final_mult: [-80, 300]
   };
-  grid.querySelectorAll<any>("[data-slot-extra]").forEach(inp => {
-    inp.addEventListener("change", (e: any) => {
-      const [idxStr, k] = inp.dataset.slotExtra.split(":");
+
+  grid.addEventListener("click", (ev) => {
+    const target = ev.target as HTMLElement | null;
+    if (!target) return;
+    const sim = appStore.lastSimResult;
+
+    const sheetBtn = target.closest<HTMLButtonElement>("[data-slot-sheet-toggle]");
+    if (sheetBtn) {
+      const idx = Number(sheetBtn.dataset.slotSheetToggle);
+      const cur = Array.isArray(appStore.state.slotSheetOpen) ? [...appStore.state.slotSheetOpen] : [false, false, false];
+      cur[idx] = !cur[idx];
+      appStore.state.slotSheetOpen = [Boolean(cur[0]), Boolean(cur[1]), Boolean(cur[2])];
+      scheduleSaveWorkspace(150);
+      refreshSingleSlotCardOnly(idx);
+      return;
+    }
+
+    const mobKpiBtn = target.closest<HTMLButtonElement>("[data-slot-mobile-kpi]");
+    if (mobKpiBtn) {
+      const idx = Number(mobKpiBtn.dataset.slotMobileKpi);
+      if (idx >= 0 && idx < 3) {
+        slotMobileKpiOpen[idx] = !slotMobileKpiOpen[idx];
+        refreshSingleSlotCardOnly(idx);
+      }
+      return;
+    }
+
+    const mainsAutoBtn = target.closest<HTMLButtonElement>("[data-slot-mains-auto]");
+    if (mainsAutoBtn) {
+      const idx = Number(mainsAutoBtn.dataset.slotMainsAuto);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      pushUndoSnapshot(`恢复 ${idx + 1}号位 自动主词条`);
+      sl.discAuto = true;
+      refreshAllUI();
+      return;
+    }
+
+    const advResetBtn = target.closest<HTMLButtonElement>("[data-slot-adv-reset]");
+    if (advResetBtn) {
+      const idx = Number(advResetBtn.dataset.slotAdvReset);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      pushUndoSnapshot(`恢复 ${idx + 1}号位 高阶默认参数`);
+      resetSlotExpertOverrides(sl);
+      refreshAllUI();
+      showUndoableToast(`✓ 已恢复 ${idx + 1}号位高阶调参至默认值`);
+      return;
+    }
+
+    const poolOptBtn = target.closest<HTMLElement>("[data-slot-pool-opt]");
+    if (poolOptBtn) {
+      void optimizeSlotFromVaultPool(Number(poolOptBtn.dataset.slotPoolOpt));
+      return;
+    }
+
+    const loadVaultBtn = target.closest<HTMLElement>("[data-slot-load-vault]");
+    if (loadVaultBtn) {
+      const idx = Number(loadVaultBtn.dataset.slotLoadVault);
+      const curCid = appStore.state.slots[idx]?.cid;
+      const rec = curCid ? enkaVault.agents[curCid] : null;
+      if (!rec) return;
+      const slotCfg = syncedRecordToSlotConfig(rec, makeDefaultSlot);
+      if (slotCfg) {
+        pushUndoSnapshot(`套用展柜实盘：${CHAR_MAP[curCid!]?.n || curCid}`);
+        appStore.state.slots[idx] = slotCfg;
+        if (appStore.state.timelineDirty) {
+          appStore.state.timelineStale = true;
+          ensureTimelineInitialized(false);
+        } else {
+          ensureTimelineInitialized(true);
+        }
+        refreshAllUI();
+        showUndoableToast(`✓ 已套用【${CHAR_MAP[curCid!]?.n || curCid}】展柜实盘配置`);
+      }
+      return;
+    }
+
+    const charOpenBtn = target.closest<HTMLButtonElement>("[data-slot-char-open]");
+    if (charOpenBtn) {
+      const idx = Number(charOpenBtn.dataset.slotCharOpen);
+      const curCid = appStore.state.slots[idx]?.cid || null;
+      const roleHint = idx === 0 ? "1号位 · 主力核心输出" : `${idx + 1}号位 · 副C / 击破 / 支援拐`;
+      openAgentPickerModal({
+        title: curCid ? `更换 ${idx + 1}号位代理人` : `选择 ${idx + 1}号位上阵代理人`,
+        subtitle: roleHint,
+        currentCid: curCid,
+        slotIndex: idx,
+        allowClear: Boolean(curCid),
+        clearLabel: "清空此槽位",
+        returnFocusEl: charOpenBtn,
+        onSelect: (cid) => {
+          runWithPreservedScroll(
+            () => assignCharacterToSlot(idx, cid),
+            { anchorEl: charOpenBtn.closest(".slot-card"), anchorSelector: `#sec03SlotGrid > .slot-card:nth-child(${idx + 1})`, lockEls: [grid] }
+          );
+        }
+      });
+      return;
+    }
+
+    const remBtn = target.closest<HTMLElement>("[data-slot-remove]");
+    if (remBtn) {
+      const idx = Number(remBtn.dataset.slotRemove);
+      runWithPreservedScroll(
+        () => assignCharacterToSlot(idx, null),
+        { anchorEl: remBtn.closest(".slot-card"), anchorSelector: `#sec03SlotGrid > .slot-card:nth-child(${idx + 1})`, lockEls: [grid] }
+      );
+      return;
+    }
+
+    const editCharBtn = target.closest<HTMLElement>("[data-ws-edit-char]");
+    if (editCharBtn) {
+      openCustomWorkshop("chars", editCharBtn.dataset.wsEditChar);
+      return;
+    }
+
+    const wepOpenBtn = target.closest<HTMLButtonElement>("[data-slot-wep-open]");
+    if (wepOpenBtn) {
+      const idx = Number(wepOpenBtn.dataset.slotWepOpen);
+      const sl = appStore.state.slots[idx];
+      const ch = sl?.cid ? CHAR_MAP[sl.cid] : null;
+      if (!sl || !ch) return;
+      openWeaponPickerModal({
+        title: `更换 ${idx + 1}号位【${ch.n}】装备音擎`,
+        subtitle: `${ch.p}特性 · 默认优先展示同职业与专属音擎`,
+        currentWid: sl.wid,
+        agentId: ch.id,
+        agent: ch,
+        specialty: ch.wt,
+        allowCrossWep: Boolean(sl.allowCrossWep),
+        returnFocusEl: wepOpenBtn,
+        onSelect: (wid) => {
+          const curSl = appStore.state.slots[idx];
+          if (!curSl || !SC_WEPS[wid]) return;
+          pushUndoSnapshot(`更换 ${idx + 1}号位音擎 → ${SC_WEPS[wid].n}`);
+          curSl.wid = wid;
+          curSl.ref = SC_WEPS[wid].r === "S" ? 1 : 5;
+          refreshAllUI();
+        }
+      });
+      return;
+    }
+
+    const editWepBtn = target.closest<HTMLElement>("[data-ws-edit-wep]");
+    if (editWepBtn) {
+      openCustomWorkshop("weps", editWepBtn.dataset.wsEditWep);
+      return;
+    }
+
+    const optWepBtn = target.closest<HTMLButtonElement>("[data-slot-opt-wep]");
+    if (optWepBtn) {
+      void handleSlotWeaponOptimize(Number(optWepBtn.dataset.slotOptWep));
+      return;
+    }
+
+    const mpipBtn = target.closest<HTMLButtonElement>("[data-slot-mpip]");
+    if (mpipBtn) {
+      const [idxStr, lvStr] = (mpipBtn.dataset.slotMpip || "0:0").split(":");
+      const idx = Number(idxStr);
+      const lv = Number(lvStr);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      sl.m = lv > 0 && sl.m === lv ? 0 : lv;
+      refreshAllUI();
+      return;
+    }
+
+    const refpipBtn = target.closest<HTMLButtonElement>("[data-slot-refpip]");
+    if (refpipBtn) {
+      const [idxStr, refStr] = (refpipBtn.dataset.slotRefpip || "0:1").split(":");
       const sl = appStore.state.slots[Number(idxStr)];
-      const [min, max] = EXTRA_BOUNDS[k] || [-500, 5000];
-      const r = clampNum(e.target.value, min, max, 0);
-      sl.slotExtra[k] = r.value;
+      if (!sl) return;
+      sl.ref = Number(refStr);
+      refreshAllUI();
+      return;
+    }
+
+    const bmBtn = target.closest<HTMLElement>("[data-slot-bm]");
+    if (bmBtn) {
+      const [idxStr, mode] = (bmBtn.dataset.slotBm || "0:auto").split(":");
+      const idx = Number(idxStr);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      const sr = sim?.slotResults?.find((r: any) => r.slotIdx === idx);
+      if (mode === "pieces" && (!sl.pieces || sl.pieces.length !== 6)) {
+        sl.pieces = buildDefaultSixPieces(CHAR_MAP[sl.cid], sl.fourPc, sl.twoPc, sr?.st?.d4 || "CR", sr?.st?.d5 || "ELEM", sr?.st?.d6 || "ATK%", sr?.bestSub || { CR: 10, CD: 10, "ATK%": 8 });
+      }
+      if (mode === "panel" && !sl.panel && sr?.st) {
+        sl.panel = buildPanelFromSheet(sr.st, CHAR_MAP[sl.cid]);
+      }
+      sl.buildMode = mode as any;
+      refreshAllUI();
+      return;
+    }
+
+    const subModeBtn = target.closest<HTMLButtonElement>("[data-slot-submode]");
+    if (subModeBtn) {
+      const [idxStr, mode] = (subModeBtn.dataset.slotSubmode || "0:optimal").split(":");
+      const idx = Number(idxStr);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      const sr = sim?.slotResults?.find((r: any) => r.slotIdx === idx);
+      const nextMode = mode === "fast" || mode === "custom" ? mode : "optimal";
+      sl.subAllocMode = nextMode;
+      sl.subAuto = nextMode !== "custom";
+      if (nextMode === "custom" && sr?.bestSub) {
+        sl.sub = { ...sr.bestSub };
+      }
+      refreshAllUI();
+      return;
+    }
+
+    const pieceTabBtn = target.closest<HTMLElement>("[data-piece-tab]");
+    if (pieceTabBtn) {
+      const [idxStr, pStr] = (pieceTabBtn.dataset.pieceTab || "0:0").split(":");
+      const idx = Number(idxStr);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      const sr = sim?.slotResults?.find((r: any) => r.slotIdx === idx);
+      if (!Array.isArray(sl.pieces) || sl.pieces.length !== 6) {
+        sl.pieces = buildDefaultSixPieces(
+          CHAR_MAP[sl.cid],
+          sl.fourPc,
+          sl.twoPc,
+          sr?.st?.d4 || "CR",
+          sr?.st?.d5 || "ELEM",
+          sr?.st?.d6 || "ATK%",
+          sr?.bestSub || { CR: 10, CD: 10, "ATK%": 8 }
+        );
+      }
+      sl.buildMode = "pieces";
+      sl.activePieceIdx = Number(pStr);
+      const curTune = Array.isArray(appStore.state.slotTuneOpen) ? [...appStore.state.slotTuneOpen] : [false, false, false];
+      curTune[idx] = true;
+      appStore.state.slotTuneOpen = [Boolean(curTune[0]), Boolean(curTune[1]), Boolean(curTune[2])];
+      refreshAllUI();
+      return;
+    }
+
+    const pieceAutoBtn = target.closest<HTMLElement>("[data-piece-autofill]");
+    if (pieceAutoBtn) {
+      const idx = Number(pieceAutoBtn.dataset.pieceAutofill);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      const ch = CHAR_MAP[sl.cid];
+      if (!ch) return;
+      pushUndoSnapshot(`一键填充 ${ch.n} 6盘`);
+      sl.pieces = buildDefaultSixPieces(ch, sl.fourPc, sl.twoPc, sl.d4 || "CR", sl.d5 || "ELEM", sl.d6 || "ATK%", { CR: 10, CD: 10, "ATK%": 8 });
+      refreshAllUI();
+      showUndoableToast(`✓ 已为 ${ch.n} 生成 6 张默认驱动盘`);
+      return;
+    }
+
+    const panelSyncBtn = target.closest<HTMLElement>("[data-panel-sync]");
+    if (panelSyncBtn) {
+      const idx = Number(panelSyncBtn.dataset.panelSync);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      pushUndoSnapshot(`从自动配装同步 ${idx + 1}号位 面板`);
+      const tempSlots = appStore.state.slots.map((s, j) => (j === idx && s ? { ...s, buildMode: "auto" as const } : s));
+      const tempSim = simulateTeamV2(tempSlots, appStore.state.env, CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
+      const sr = tempSim.slotResults.find((r: any) => r.slotIdx === idx);
+      if (sr?.st) {
+        sl.panel = buildPanelFromSheet(sr.st, CHAR_MAP[sl.cid]);
+        refreshAllUI();
+      }
+      return;
+    }
+
+    const cshNormBtn = target.closest<HTMLButtonElement>("[data-slot-csh-norm]");
+    if (cshNormBtn) {
+      const idx = Number(cshNormBtn.dataset.slotCshNorm);
+      const sl = appStore.state.slots[idx];
+      if (!sl?.customShares) return;
+      const keys = ["basic", "dash", "ex", "chain", "ult", "aftershock"] as const;
+      const total = keys.reduce((acc, k) => acc + Math.max(0, Number(sl.customShares![k]) || 0), 0);
+      if (total <= 0) {
+        sl.customShares = { basic: 30, dash: 10, ex: 25, chain: 12, ult: 23, aftershock: 0 };
+      } else {
+        let remain = 100;
+        let maxK: typeof keys[number] = "basic";
+        let maxV = -1;
+        keys.forEach((k) => {
+          const val = Math.round((Math.max(0, Number(sl.customShares![k]) || 0) / total) * 100);
+          sl.customShares![k] = val;
+          remain -= val;
+          if (val > maxV) {
+            maxV = val;
+            maxK = k;
+          }
+        });
+        sl.customShares[maxK] = Math.max(0, (sl.customShares[maxK] || 0) + remain);
+      }
+      refreshAllUI();
+      showStudioToast("✓ 已将招式占比归一化为 100%", { tone: "ok" });
+    }
+  });
+
+  // Live range slider feedback without waiting for pointer release
+  grid.addEventListener("input", (ev) => {
+    const target = ev.target as HTMLInputElement | null;
+    if (!target || target.dataset.slotRolls === undefined) return;
+    const idx = Number(target.dataset.slotRolls);
+    const sl = appStore.state.slots[idx];
+    if (!sl) return;
+    const r = clampNum(target.value, 0, 45, 28, true);
+    sl.rolls = r.value;
+    const strongEl = target.closest("label")?.querySelector("strong");
+    if (strongEl) strongEl.textContent = String(r.value);
+    scheduleRefreshUI();
+  });
+
+  grid.addEventListener("change", (ev) => {
+    const el = ev.target as HTMLInputElement | HTMLSelectElement | null;
+    if (!el) return;
+    const sim = appStore.lastSimResult;
+
+    if (el.dataset.slotWep4star !== undefined) {
+      appStore.state.optWeaponFourStarOnly = (el as HTMLInputElement).checked;
+      scheduleSaveWorkspace(150);
+      syncGlobalOptControls();
+      return;
+    }
+
+    if (el.dataset.slotInlineMain !== undefined) {
+      const [idxStr, dk] = el.dataset.slotInlineMain.split(":");
+      const idx = Number(idxStr);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      const val = el.value;
+      const sr = sim?.slotResults?.find((r: any) => r.slotIdx === idx);
+      pushUndoSnapshot(`切换 ${idx + 1}号位 [${dk === "d4" ? 4 : dk === "d5" ? 5 : 6}]号盘 → ${DISC_MAIN_ZH[val] || val}`);
+      if (sl.buildMode === "pieces") {
+        const pieceIdx = dk === "d4" ? 3 : dk === "d5" ? 4 : 5;
+        if (sl.pieces?.[pieceIdx]) {
+          sl.pieces[pieceIdx].main = val;
+        }
+      } else {
+        if (sl.discAuto !== false && sr?.st) {
+          sl.d4 = sr.st.d4 || sl.d4 || "CR";
+          sl.d5 = sr.st.d5 || sl.d5 || "ELEM";
+          sl.d6 = sr.st.d6 || sl.d6 || "ATK%";
+        }
+        sl.discAuto = false;
+        (sl as any)[dk] = val;
+      }
+      refreshAllUI();
+      return;
+    }
+
+    if (el.dataset.slotM !== undefined) {
+      const sl = appStore.state.slots[Number(el.dataset.slotM)];
+      if (!sl) return;
+      sl.m = Number(el.value);
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotWep !== undefined) {
+      const idx = Number(el.dataset.slotWep);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      const wid = el.value;
+      sl.wid = wid;
+      sl.ref = SC_WEPS[wid]?.r === "S" ? 1 : 5;
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotRef !== undefined) {
+      const sl = appStore.state.slots[Number(el.dataset.slotRef)];
+      if (!sl) return;
+      sl.ref = Number(el.value);
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotFourpc !== undefined) {
+      const sl = appStore.state.slots[Number(el.dataset.slotFourpc)];
+      if (!sl) return;
+      sl.fourPc = el.value;
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotTwopc !== undefined) {
+      const sl = appStore.state.slots[Number(el.dataset.slotTwopc)];
+      if (!sl) return;
+      sl.twoPc = el.value;
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotDiscauto !== undefined) {
+      const idx = Number(el.dataset.slotDiscauto);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      const sr = sim?.slotResults?.find((r: any) => r.slotIdx === idx);
+      const checked = (el as HTMLInputElement).checked;
+      sl.discAuto = checked;
+      if (!checked && sr?.st) {
+        sl.d4 = sr.st.d4;
+        sl.d5 = sr.st.d5;
+        sl.d6 = sr.st.d6;
+      }
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotD4 !== undefined || el.dataset.slotD5 !== undefined || el.dataset.slotD6 !== undefined) {
+      const dk = el.dataset.slotD4 !== undefined ? "d4" : el.dataset.slotD5 !== undefined ? "d5" : "d6";
+      const idx = Number(dk === "d4" ? el.dataset.slotD4 : dk === "d5" ? el.dataset.slotD5 : el.dataset.slotD6);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      (sl as any)[dk] = el.value;
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotRolls !== undefined) {
+      const sl = appStore.state.slots[Number(el.dataset.slotRolls)];
+      if (!sl) return;
+      const r = clampNum(el.value, 0, 45, 28, true);
+      sl.rolls = r.value;
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotSubk !== undefined) {
+      const [idxStr, sk] = el.dataset.slotSubk.split(":");
+      const sl = appStore.state.slots[Number(idxStr)];
+      if (!sl) return;
+      const r = clampNum(el.value, 0, 36, 0, true);
+      sl.sub = { ...(sl.sub || {}), [sk]: r.value };
+      if (r.clamped) {
+        el.value = String(r.value);
+        showStudioToast("单属性词条数有效范围为 0 ~ 36，已自动修正", { tone: "warn", durationMs: 2200 });
+      }
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.pieceSet !== undefined) {
+      const sl = appStore.state.slots[Number(el.dataset.pieceSet)];
+      const p = sl?.pieces?.[sl.activePieceIdx || 0];
+      if (!p) return;
+      p.set = el.value;
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.pieceMain !== undefined) {
+      const sl = appStore.state.slots[Number(el.dataset.pieceMain)];
+      const p = sl?.pieces?.[sl.activePieceIdx || 0];
+      if (!p) return;
+      p.main = el.value;
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.pieceSub !== undefined) {
+      const [idxStr, sk] = el.dataset.pieceSub.split(":");
+      const sl = appStore.state.slots[Number(idxStr)];
+      const p = sl?.pieces?.[sl.activePieceIdx || 0];
+      if (!p) return;
+      const r = clampNum(el.value, 0, 6, 0, true);
+      if (!p.subs) p.subs = {};
+      p.subs[sk] = r.value;
+      if (r.clamped) {
+        el.value = String(r.value);
+        showStudioToast("单盘单项副词条强化次数为 0 ~ 6，已自动修正", { tone: "warn", durationMs: 2200 });
+      }
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.panelF !== undefined) {
+      const [idxStr, fk] = el.dataset.panelF.split(":");
+      const sl = appStore.state.slots[Number(idxStr)];
+      if (!sl || !sl.panel) return;
+      const ch = CHAR_MAP[sl.cid];
+      const [min, rawMax, fb] = PANEL_BOUNDS[fk] || [0, 99999, 0];
+      const max = fk === "cr" && ch?.wt !== "Armorer" ? 100 : rawMax;
+      const r = clampNum(el.value, min, max, fb);
+      (sl.panel as any)[fk] = r.value;
+      if (r.clamped) {
+        el.value = String(r.value);
+        showStudioToast(`局外面板数值超出合理区间 (${min} ~ ${max})，已自动修正为 ${r.value}`, { tone: "warn", durationMs: 2400 });
+      }
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotAdv !== undefined) {
+      const [idxStr, fk] = el.dataset.slotAdv.split(":");
+      const sl = appStore.state.slots[Number(idxStr)];
+      if (!sl) return;
+      const [min, max, fb, isInt] = ADV_BOUNDS[fk] || [0, 1000, 0, false];
+      const r = clampNum(el.value, min, max, fb, isInt);
+      (sl as any)[fk] = r.value;
       if (r.clamped || r.invalid) {
-        e.target.value = String(r.value);
+        el.value = String(r.value);
+        showStudioToast(`输入无效或超界，已修正至允许范围 (${min} ~ ${max})`, { tone: "warn", durationMs: 2400 });
+      }
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotPct !== undefined) {
+      const [idxStr, fk] = el.dataset.slotPct.split(":");
+      const sl = appStore.state.slots[Number(idxStr)];
+      if (!sl) return;
+      const minPct = fk === "uptime" ? 20 : 0;
+      const r = clampNum(el.value, minPct, 100, 100);
+      (sl as any)[fk] = r.value / 100.0;
+      if (r.clamped || r.invalid) {
+        el.value = String(r.value);
+        showStudioToast(`覆盖率有效范围为 ${minPct}% ~ 100%，已自动修正`, { tone: "warn", durationMs: 2200 });
+      }
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotStr !== undefined) {
+      const [idxStr, fk] = el.dataset.slotStr.split(":");
+      const sl = appStore.state.slots[Number(idxStr)];
+      if (!sl) return;
+      (sl as any)[fk] = el.value;
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotBool !== undefined) {
+      const [idxStr, fk] = el.dataset.slotBool.split(":");
+      const sl = appStore.state.slots[Number(idxStr)];
+      if (!sl) return;
+      (sl as any)[fk] = el.value === "1";
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotWeight !== undefined) {
+      const sl = appStore.state.slots[Number(el.dataset.slotWeight)];
+      if (!sl) return;
+      const r = clampNum(el.value, 0, 2.5, 1.0);
+      sl.weightMode = "manual";
+      sl.weight = r.value;
+      if (r.clamped || r.invalid) {
+        el.value = String(r.value);
+        showStudioToast("轮换动作权重有效范围为 0 ~ 2.5，已自动修正", { tone: "warn", durationMs: 2200 });
+      }
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotCshOn !== undefined) {
+      const idx = Number(el.dataset.slotCshOn);
+      const sl = appStore.state.slots[idx];
+      if (!sl) return;
+      const checked = (el as HTMLInputElement).checked;
+      sl.customSharesEnabled = checked;
+      if (checked && !sl.customShares) {
+        const sh = CHAR_MAP[sl.cid]?.prof?.shares || { basic: 0.3, dash: 0.1, ex: 0.25, chain: 0.12, ult: 0.23, aftershock: 0 };
+        sl.customShares = {
+          basic: Math.round((sh.basic || 0) * 100),
+          dash: Math.round((sh.dash || 0) * 100),
+          ex: Math.round((sh.ex || 0) * 100),
+          chain: Math.round((sh.chain || 0) * 100),
+          ult: Math.round((sh.ult || 0) * 100),
+          aftershock: Math.round((sh.aftershock || 0) * 100)
+        };
+      }
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotCsh !== undefined) {
+      const [idxStr, k] = el.dataset.slotCsh.split(":");
+      const sl = appStore.state.slots[Number(idxStr)];
+      if (!sl || !sl.customShares) return;
+      const r = clampNum(el.value, 0, 100, 0);
+      (sl.customShares as any)[k] = r.value;
+      if (r.clamped || r.invalid) el.value = String(r.value);
+      refreshAllUI();
+      return;
+    }
+    if (el.dataset.slotExtra !== undefined) {
+      const [idxStr, k] = el.dataset.slotExtra.split(":");
+      const sl = appStore.state.slots[Number(idxStr)];
+      if (!sl) return;
+      if (!sl.slotExtra) {
+        sl.slotExtra = { atk_pct: 0, atk_flat: 0, cr: 0, cd: 0, dmg: 0, def_shred: 0, pen: 0, res_shred: 0, ap: 0, final_mult: 0 };
+      }
+      const [min, max] = EXTRA_BOUNDS[k] || [-500, 5000];
+      const r = clampNum(el.value, min, max, 0);
+      (sl.slotExtra as any)[k] = r.value;
+      if (r.clamped || r.invalid) {
+        el.value = String(r.value);
         showStudioToast(`额外补正超出范围 (${min} ~ ${max})，已自动修正`, { tone: "warn", durationMs: 2200 });
       }
       refreshAllUI();
-    });
+    }
+  });
+
+  // Persist tuning & expert drawer open state in capture phase (HTML <details> toggle does not bubble)
+  grid.addEventListener(
+    "toggle",
+    (ev) => {
+      const det = ev.target as HTMLDetailsElement | null;
+      if (!det || det.tagName !== "DETAILS") return;
+      if (det.dataset.slotTune !== undefined) {
+        const idx = Number(det.dataset.slotTune);
+        const cur = Array.isArray(appStore.state.slotTuneOpen) ? [...appStore.state.slotTuneOpen] : [false, false, false];
+        const wasOpen = Boolean(cur[idx]);
+        cur[idx] = det.open;
+        appStore.state.slotTuneOpen = [Boolean(cur[0]), Boolean(cur[1]), Boolean(cur[2])];
+        scheduleSaveWorkspace(150);
+        // Compute lazy +1 substat gains ONLY for this card when user first opens its tuning drawer (0ms sim!)
+        if (det.open && !wasOpen) {
+          refreshSingleSlotCardOnly(idx);
+        }
+      } else if (det.dataset.slotAdvDrawer !== undefined) {
+        const idx = Number(det.dataset.slotAdvDrawer);
+        const cur = Array.isArray(appStore.state.slotAdvOpen) ? [...appStore.state.slotAdvOpen] : [false, false, false];
+        cur[idx] = det.open;
+        appStore.state.slotAdvOpen = [Boolean(cur[0]), Boolean(cur[1]), Boolean(cur[2])];
+        scheduleSaveWorkspace(150);
+      }
+    },
+    true
+  );
+
+  // Keyboard Arrow/Home/End support on build-mode tablists inside cards
+  grid.addEventListener("keydown", (ev: KeyboardEvent) => {
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight" && ev.key !== "Home" && ev.key !== "End") return;
+    const tab = (ev.target as HTMLElement | null)?.closest<HTMLElement>('.bm-tabs [role="tab"]');
+    if (!tab) return;
+    const tablist = tab.closest<HTMLElement>(".bm-tabs");
+    if (!tablist) return;
+    const tabs = Array.from(tablist.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const curIdx = tabs.indexOf(tab);
+    if (curIdx < 0 || tabs.length < 2) return;
+    ev.preventDefault();
+    const nextIdx =
+      ev.key === "ArrowRight"
+        ? (curIdx + 1) % tabs.length
+        : ev.key === "ArrowLeft"
+        ? (curIdx - 1 + tabs.length) % tabs.length
+        : ev.key === "Home"
+        ? 0
+        : tabs.length - 1;
+    tabs[nextIdx].focus({ preventScroll: true });
+    tabs[nextIdx].click();
   });
 }
 
@@ -5260,8 +6083,32 @@ function renderSection04SwapAndTimeline(sim: any) {
   const active = getActiveMembersForUI();
   const tl = sim.timelineAnalysis || appStore.state.env.timelineAnalysis || analyzeTimeline(appStore.state.timelineBlocks, active);
 
+  const swapBaseSig = computeSwapBaseSignature();
+  const buildPresetGridHtml = (list: any[]) =>
+    list
+      .map(
+        ({ p, dps, dpr, sec, exposed, pending }) => `
+      <div class="swap-pcard ${!appStore.state.env.timelineCoupled && sc.preset === p.id ? "active" : ""}" role="button" tabindex="0" data-swap-preset="${p.id}" aria-pressed="${!appStore.state.env.timelineCoupled && sc.preset === p.id}">
+        <div class="row" style="justify-content:space-between;">
+          <strong>${escHtml(p.name)}</strong>
+          <span class="badge ${p.id === "sweaty" ? "b-warn" : "b-info"}">${escHtml(p.tag)}</span>
+        </div>
+        ${
+          pending
+            ? `<div class="mono muted" style="font-size:12px;margin:5px 0;">后台推演中…</div>
+               <div class="muted" style="font-size:12px;">单轮DPR —</div>`
+            : `<div class="mono" style="font-size:13px;font-weight:800;margin:5px 0;color:var(--primary);">真实DPS: ${fmtNum(dps)} · 轴长 ${sec.toFixed(1)}s</div>
+               <div class="muted" style="font-size:12px;">单轮DPR ${fmtWan(dpr)}${exposed > 0.5 ? ` · 裸露 ${exposed.toFixed(1)}s` : " · 无敌帧保护"}</div>`
+        }
+        <div class="muted" style="font-size:12px;margin-top:4px;line-height:1.45;">${escHtml(p.desc)}</div>
+      </div>
+    `
+      )
+      .join("");
+
   let presetComparisons = swapPresetMemoVal;
-  if (swapPresetMemoKey !== currentSimSignature || !presetComparisons.length) {
+  if (swapPresetMemoKey !== swapBaseSig || !presetComparisons.length) {
+    // Paint immediately with active preset's live values + lightweight placeholder for the other 4 presets, then compute off-thread
     presetComparisons = (Object.values(SWAP_PRESETS) as any[]).map((p: any) => {
       if (!appStore.state.env.timelineCoupled && sc.preset === p.id) {
         return {
@@ -5269,15 +6116,42 @@ function renderSection04SwapAndTimeline(sim: any) {
           dps: sim.teamActualDps,
           dpr: sim.teamDpr,
           sec: sim.cycleSec,
-          exposed: sim.qaSwap?.exposedSec || 0
+          exposed: sim.qaSwap?.exposedSec || 0,
+          pending: false
         };
       }
-      const testEnv = { ...appStore.state.env, swapConfig: makeDefaultSwapConfig(p.id), timelineCoupled: false };
-      const r = simulateTeamV2(appStore.state.slots, testEnv, CHAR_MAP, SC_WEPS, { fastMode: false, skipSoloBaseline: true });
-      return { p, dps: r.teamActualDps, dpr: r.teamDpr, sec: r.cycleSec, exposed: r.qaSwap?.exposedSec || 0 };
+      return { p, dps: 0, dpr: 0, sec: 0, exposed: 0, pending: true };
     });
-    swapPresetMemoKey = currentSimSignature;
-    swapPresetMemoVal = presetComparisons;
+
+    if (swapPresetLoadingKey !== swapBaseSig) {
+      swapPresetLoadingKey = swapBaseSig;
+      const mySeq = ++swapPresetReqSeq;
+      const slotsSnap = deepClone(appStore.state.slots);
+      const envSnap = deepClone(appStore.state.env);
+      delete envSnap.timelineAnalysis;
+      delete envSnap.timelineBlocks;
+      const applySwapRes = (resList: any[]) => {
+        if (mySeq !== swapPresetReqSeq) return;
+        swapPresetMemoKey = swapBaseSig;
+        swapPresetMemoVal = resList;
+        swapPresetLoadingKey = "";
+        const host = document.getElementById("sec04Body")?.querySelector<HTMLElement>(".swap-preset-grid");
+        if (host && computeSwapBaseSignature() === swapBaseSig) {
+          morphContainerHtml(host, buildPresetGridHtml(resList), { lang: appStore.state.lang || "zh" });
+        }
+      };
+      runSwapPresetComparisonsInWorker(slotsSnap, envSnap)
+        .then(({ result }) => applySwapRes(result))
+        .catch((err: any) => {
+          if (mySeq !== swapPresetReqSeq || err instanceof WorkerCancelledError) return;
+          const syncList = (Object.values(SWAP_PRESETS) as any[]).map((p: any) => {
+            const testEnv = { ...envSnap, swapConfig: makeDefaultSwapConfig(p.id), timelineCoupled: false };
+            const r = simulateTeamV2(slotsSnap, testEnv, CHAR_MAP, SC_WEPS, { fastMode: false, skipSoloBaseline: true });
+            return { p, dps: r.teamActualDps, dpr: r.teamDpr, sec: r.cycleSec, exposed: r.qaSwap?.exposedSec || 0 };
+          });
+          applySwapRes(syncList);
+        });
+    }
   }
 
   const selectedBlk =
@@ -5285,39 +6159,18 @@ function renderSection04SwapAndTimeline(sim: any) {
     appStore.state.timelineBlocks[0] ||
     null;
 
-  wrap.innerHTML = `
-    <div class="swap-preset-grid">
-      ${presetComparisons
-        .map(
-          ({ p, dps, dpr, sec, exposed }) => `
-        <div class="swap-pcard ${!appStore.state.env.timelineCoupled && sc.preset === p.id ? "active" : ""}" role="button" tabindex="0" data-swap-preset="${p.id}" aria-pressed="${!appStore.state.env.timelineCoupled && sc.preset === p.id}">
-          <div class="row" style="justify-content:space-between;">
-            <strong>${escHtml(p.name)}</strong>
-            <span class="badge ${p.id === "sweaty" ? "b-warn" : "b-info"}">${escHtml(p.tag)}</span>
-          </div>
-          <div class="mono" style="font-size:13px;font-weight:800;margin:5px 0;color:var(--primary);">真实DPS: ${fmtNum(dps)} · 轴长 ${sec.toFixed(1)}s</div>
-          <div class="muted" style="font-size:12px;">单轮DPR ${fmtWan(dpr)}${exposed > 0.5 ? ` · 裸露 ${exposed.toFixed(1)}s` : " · 无敌帧保护"}</div>
-          <div class="muted" style="font-size:12px;margin-top:4px;line-height:1.45;">${escHtml(p.desc)}</div>
-        </div>
-      `
-        )
-        .join("")}
-    </div>
-
-    ${(() => {
-      if (!active.length) return "";
-      const ceil = getMemoizedCeilingAnalysis(sim);
-      const tc = ceil.theoreticalCeiling;
-      const sens = ceil.executionSensitivity;
-      const isShiyu = ceil.mode === "shiyu";
-      const srcTag = tc.frameSource === "blk_exact" ? ".blk 实测帧表" : "60 FPS 校准帧表";
-      const tierRows = [
-        { label: "Layer 1 理论极限 (0f)", dps: tc.ceilingDps, score: isShiyu ? tc.ceilingShiyuScore : tc.ceilingDaScore, extra: `时停省 ${tc.timerFreezeSavedSec.toFixed(1)}s · 拦截CD冲突 ${tc.switchCdViolationsPrevented} 次`, cls: "b-ok" },
-        { label: sens.p90.label, dps: sens.p90.dps, score: isShiyu ? sens.p90.shiyuScore : sens.p90.daScore, extra: `${sens.p90.deltaPct}% (${sens.p90.delayMs}ms延迟)`, cls: "b-info" },
-        { label: sens.p50.label, dps: sens.p50.dps, score: isShiyu ? sens.p50.shiyuScore : sens.p50.daScore, extra: `${sens.p50.deltaPct}% (${sens.p50.delayMs}ms延迟)`, cls: "b-info" },
-        { label: sens.p20.label, dps: sens.p20.dps, score: isShiyu ? sens.p20.shiyuScore : sens.p20.daScore, extra: `${sens.p20.deltaPct}%${sens.p20.missedParry ? " · 漏黄光" : ""}`, cls: "b-warn" }
-      ];
-      return `
+  const buildCeilingCardHtml = (ceil: CeilingAndSensitivityResult) => {
+    const tc = ceil.theoreticalCeiling;
+    const sens = ceil.executionSensitivity;
+    const isShiyu = ceil.mode === "shiyu";
+    const srcTag = tc.frameSource === "blk_exact" ? ".blk 实测帧表" : "60 FPS 校准帧表";
+    const tierRows = [
+      { label: "Layer 1 理论极限 (0f)", dps: tc.ceilingDps, score: isShiyu ? tc.ceilingShiyuScore : tc.ceilingDaScore, extra: `时停省 ${tc.timerFreezeSavedSec.toFixed(1)}s · 拦截CD冲突 ${tc.switchCdViolationsPrevented} 次`, cls: "b-ok" },
+      { label: sens.p90.label, dps: sens.p90.dps, score: isShiyu ? sens.p90.shiyuScore : sens.p90.daScore, extra: `${sens.p90.deltaPct}% (${sens.p90.delayMs}ms延迟)`, cls: "b-info" },
+      { label: sens.p50.label, dps: sens.p50.dps, score: isShiyu ? sens.p50.shiyuScore : sens.p50.daScore, extra: `${sens.p50.deltaPct}% (${sens.p50.delayMs}ms延迟)`, cls: "b-info" },
+      { label: sens.p20.label, dps: sens.p20.dps, score: isShiyu ? sens.p20.shiyuScore : sens.p20.daScore, extra: `${sens.p20.deltaPct}%${sens.p20.missedParry ? " · 漏黄光" : ""}`, cls: "b-warn" }
+    ];
+    return `
       <div class="card" style="margin:10px 0;padding:10px 12px;border:1px solid var(--border);background:color-mix(in srgb,var(--surface-2,var(--card)) 88%,transparent);">
         <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
           <div class="row" style="gap:6px;flex-wrap:wrap;">
@@ -5354,13 +6207,27 @@ function renderSection04SwapAndTimeline(sim: any) {
             : `<div class="muted" style="font-size:11px;margin-top:6px;">✓ 当前轴线在 P90~P50 延迟范围内未检测到掉星或跨时间档位断轴悬崖。</div>`
         }
       </div>`;
-    })()}
+  };
+
+  const ceilingCachedNow = active.length > 0 && ceilingMemoKey === currentSimSignature && ceilingMemoVal;
+  const ceilingInitialHtml = !active.length
+    ? ""
+    : ceilingCachedNow
+    ? `<div id="tlCeilingHost">${buildCeilingCardHtml(ceilingMemoVal!)}</div>`
+    : `<div id="tlCeilingHost"><div class="card" style="margin:10px 0;padding:10px 12px;border:1px solid var(--border);"><span class="muted mono" style="font-size:11.5px;">60 FPS 理论极限上限与 P90~P50 实战断轴容错推演中…</span></div></div>`;
+
+  wrap.innerHTML = `
+    <div class="swap-preset-grid">
+      ${buildPresetGridHtml(presetComparisons)}
+    </div>
+
+    ${ceilingInitialHtml}
 
     <details class="physics-drawer" id="physicsDrawerEl" ${physicsDrawerOpen ? "open" : ""}>
       <summary>
         <span>八维合轴底层物理参数精调矩阵</span>
         <span class="mono muted" style="font-size:12px;font-weight:600;">
-          破韧期 <strong style="color:var(--foreground);">${qa.outStunSec.toFixed(1)}s</strong> + 失衡期 <strong style="color:var(--foreground);">${qa.inStunSec.toFixed(1)}s</strong> · 并行省帧 <strong style="color:var(--accent);">-${qa.savedOverlapSec.toFixed(1)}s</strong> = 实轴 <strong style="color:var(--primary);">${qa.cycleSec.toFixed(1)}s</strong>
+          破韧期 <strong style="color:var(--foreground);">${qa.outStunSec.toFixed(1)}s</strong> + 失衡期 <strong style="color:var(--foreground);">${qa.inStunSec.toFixed(1)}s</strong> · 并行省帧 <strong class="txt-ok">-${qa.savedOverlapSec.toFixed(1)}s</strong> = 实轴 <strong style="color:var(--primary);">${qa.cycleSec.toFixed(1)}s</strong>
         </span>
       </summary>
       <div class="physics-drawer-body">
@@ -5474,11 +6341,11 @@ function renderSection04SwapAndTimeline(sim: any) {
           <label class="chk-pill">
             <input type="checkbox" id="tlAutoSnapChk" ${appStore.state.autoSnapTimeline ? "checked" : ""}> 调切人点自动顺延后续动作
           </label>
-          <button class="btn ${appStore.state.env.timelineCoupled ? "btn-primary" : ""}" id="tlCoupleToggleBtn">
+          <button type="button" class="btn ${appStore.state.env.timelineCoupled ? "btn-primary" : ""}" id="tlCoupleToggleBtn" aria-pressed="${appStore.state.env.timelineCoupled ? "true" : "false"}">
             ${appStore.state.env.timelineCoupled ? "[已开启] 实轴直接驱动主计算器" : "[点击开启] 用此实轴驱动主计算器"}
           </button>
-          <button class="btn" id="tlRegenSmartBtn">按当前手法重排标准轴</button>
-          <button class="btn" id="tlAddBlockBtn">+ 追加招式块</button>
+          <button type="button" class="btn" id="tlRegenSmartBtn">按当前手法重排标准轴</button>
+          <button type="button" class="btn" id="tlAddBlockBtn">+ 追加招式块</button>
         </div>
       </div>
 
@@ -5486,11 +6353,17 @@ function renderSection04SwapAndTimeline(sim: any) {
         appStore.state.timelineStale
           ? `<div class="tl-dirty-banner is-stale">
               <span>⚠ 队伍或合轴参数已变更，已为你保留手动编辑的排轴，不会静默覆盖。</span>
-              <button type="button" class="btn btn-xs btn-primary" id="tlRegenFromBannerBtn">按当前配置重新生成标准轴</button>
+              <div class="tl-dirty-actions">
+                <button type="button" class="btn btn-xs btn-primary" id="tlRegenFromBannerBtn">按当前配置重新生成标准轴</button>
+                <button type="button" class="btn btn-xs" id="tlDismissStaleBtn">保持手动（关闭提示）</button>
+              </div>
             </div>`
           : appStore.state.timelineDirty
           ? `<div class="tl-dirty-banner">
               <span>✎ 已开启手动排轴保护：更换队伍或微调参数时不会静默覆盖你的排轴（如需重排请点击「按当前手法重排标准轴」）。</span>
+              <div class="tl-dirty-actions">
+                <button type="button" class="btn btn-xs" id="tlRegenFromBannerBtn">按当前配置重新生成标准轴</button>
+              </div>
             </div>`
           : ""
       }
@@ -5499,7 +6372,7 @@ function renderSection04SwapAndTimeline(sim: any) {
         <span class="tl-stat-chip">总动作块 <strong>${tl.blockCount}</strong></span>
         <span class="tl-stat-chip">顺序总耗时 <strong>${tl.seqCycleSec.toFixed(2)}s</strong></span>
         <span class="tl-stat-chip">合轴压缩后实轴 <strong>${tl.cycleSec.toFixed(2)}s</strong></span>
-        <span class="tl-stat-chip">并行省帧 <strong style="color:var(--accent);">-${tl.savedSec.toFixed(2)}s (${(tl.overlapPct * 100).toFixed(1)}%)</strong></span>
+        <span class="tl-stat-chip">并行省帧 <strong class="txt-ok">-${tl.savedSec.toFixed(2)}s (${(tl.overlapPct * 100).toFixed(1)}%)</strong></span>
         <span class="tl-stat-chip">首领失衡 <strong>${
           tl.autoStunTriggered
             ? `${tl.autoStunStartSec.toFixed(1)}s 打满${tl.totalizeTriggered ? " (决算瞬结)" : ""}`
@@ -5516,19 +6389,19 @@ function renderSection04SwapAndTimeline(sim: any) {
         }
         ${
           (tl.vortexCount || 0) > 0
-            ? `<span class="tl-stat-chip">风化涡流 <strong style="color:#34d399;">${tl.vortexCount}次${
+            ? `<span class="tl-stat-chip">风化涡流 <strong class="tl-accent-vortex">${tl.vortexCount}次${
                 tl.vortexAvgMv ? ` (${Math.round(tl.vortexAvgMv * 100)}%)` : ""
               }</strong></span>`
             : ""
         }
         ${
           (tl.refringeCount || 0) > 0 || (tl.luminizeCount || 0) > 0
-            ? `<span class="tl-stat-chip">流明折光/耀化 <strong style="color:#c084fc;">折光${tl.refringeCount || 0}次 · 耀化${tl.luminizeCount || 0}次</strong></span>`
+            ? `<span class="tl-stat-chip">流明折光/耀化 <strong class="tl-accent-luminize">折光${tl.refringeCount || 0}次 · 耀化${tl.luminizeCount || 0}次</strong></span>`
             : ""
         }
         ${
           (tl.settlementEvents?.length || 0) > 0
-            ? `<span class="tl-stat-chip">机制结算 <strong style="color:var(--accent);">${escHtml(
+            ? `<span class="tl-stat-chip">机制结算 <strong class="txt-info">${escHtml(
                 tl.settlementEvents
                   .slice(0, 4)
                   .map((e: any) => `${e.label}@${Number(e.t).toFixed(1)}s`)
@@ -5609,6 +6482,16 @@ function renderSection04SwapAndTimeline(sim: any) {
   }
 
   bindSection04Events(wrap, active, sim, tl);
+  if (active.length > 0 && !ceilingCachedNow) {
+    const targetSig = currentSimSignature;
+    void yieldAfterPaint().then(() => {
+      if (currentSimSignature !== targetSig) return;
+      const host = document.getElementById("tlCeilingHost");
+      if (!host || !host.isConnected) return;
+      const ceil = getMemoizedCeilingAnalysis(appStore.lastSimResult || sim);
+      morphContainerHtml(host, buildCeilingCardHtml(ceil), { lang: appStore.state.lang || "zh" });
+    });
+  }
 }
 
 function renderTimelineSVG(blocks: any[], activeMembers: any[], tl: any, selectedId?: string) {
@@ -6191,40 +7074,50 @@ function bindSection04Events(wrap: HTMLElement, active: any[], sim: any, tl: any
     physicsDrawerOpen = !!drawerEl.open;
   });
 
-  wrap.querySelectorAll<HTMLElement>("[data-swap-preset]").forEach((card) => {
-    const activate = async () => {
-      const pid = card.dataset.swapPreset;
-      if (!pid) return;
-      let regen = !appStore.state.timelineDirty;
-      if (appStore.state.timelineDirty) {
-        const ans = await showStudioConfirm({
-          title: "保留还是重排手动排轴？",
-          message: "你已手动编辑过下方的排轴动作块。切换手法预设时，是否按新预设重新生成标准轴？",
-          confirmLabel: "按新预设重排标准轴",
-          secondaryLabel: "仅切换手法（保留手动排轴）",
-          cancelLabel: "取消"
-        });
-        if (ans === "cancel") return;
-        regen = ans === "confirm";
-      }
-      pushUndoSnapshot(`切换合轴预设：${SWAP_PRESETS[pid]?.name || pid}`);
-      appStore.state.env.swapMode = pid;
-      appStore.state.env.swapConfig = makeDefaultSwapConfig(pid);
-      appStore.state.env.timelineCoupled = false;
-      if (regen) {
-        ensureTimelineInitialized(true);
-      } else {
-        appStore.state.timelineStale = true;
-        ensureTimelineInitialized(false);
-      }
-      refreshAllUI();
-      showUndoableToast(`✓ 已切换合轴手法：${SWAP_PRESETS[pid]?.name || pid}`);
-    };
-    card.addEventListener("click", () => { void activate(); });
-    bindCardKeyboardActivation(card, () => { void activate(); });
-  });
+  const activateSwapPreset = async (pid: string) => {
+    if (!pid) return;
+    let regen = !appStore.state.timelineDirty;
+    if (appStore.state.timelineDirty) {
+      const ans = await showStudioConfirm({
+        title: "保留还是重排手动排轴？",
+        message: "你已手动编辑过下方的排轴动作块。切换手法预设时，是否按新预设重新生成标准轴？",
+        confirmLabel: "按新预设重排标准轴",
+        secondaryLabel: "仅切换手法（保留手动排轴）",
+        cancelLabel: "取消"
+      });
+      if (ans === "cancel") return;
+      regen = ans === "confirm";
+    }
+    pushUndoSnapshot(`切换合轴预设：${SWAP_PRESETS[pid]?.name || pid}`);
+    appStore.state.env.swapMode = pid;
+    appStore.state.env.swapConfig = makeDefaultSwapConfig(pid);
+    appStore.state.env.timelineCoupled = false;
+    if (regen) {
+      ensureTimelineInitialized(true);
+    } else {
+      appStore.state.timelineStale = true;
+      ensureTimelineInitialized(false);
+    }
+    refreshAllUI();
+    showUndoableToast(`✓ 已切换合轴手法：${SWAP_PRESETS[pid]?.name || pid}`);
+  };
 
-  const updateSC = mutator => {
+  const presetGrid = wrap.querySelector<HTMLElement>(".swap-preset-grid");
+  if (presetGrid) {
+    presetGrid.addEventListener("click", (ev) => {
+      const card = (ev.target as HTMLElement | null)?.closest<HTMLElement>("[data-swap-preset]");
+      if (card?.dataset.swapPreset) void activateSwapPreset(card.dataset.swapPreset);
+    });
+    presetGrid.addEventListener("keydown", (ev: KeyboardEvent) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      const card = (ev.target as HTMLElement | null)?.closest<HTMLElement>("[data-swap-preset]");
+      if (!card?.dataset.swapPreset) return;
+      ev.preventDefault();
+      void activateSwapPreset(card.dataset.swapPreset);
+    });
+  }
+
+  const updateSC = (mutator: (sc: any) => void) => {
     appStore.state.env.swapConfig.preset = "custom";
     mutator(appStore.state.env.swapConfig);
     if (!appStore.state.env.timelineCoupled) {
@@ -6237,15 +7130,25 @@ function bindSection04Events(wrap: HTMLElement, active: any[], sim: any, tl: any
     scheduleRefreshUI();
   };
 
-  document.getElementById("sc_overlap")?.addEventListener("change", (e: any) => updateSC(sc => { sc.commitOverlap = clampNum(e.target.value, 0, 100, 60).value / 100.0; }));
-  document.getElementById("sc_safety")?.addEventListener("change", (e: any) => updateSC(sc => { sc.safetyPolicy = e.target.value; }));
-  document.getElementById("sc_prot_chan")?.addEventListener("change", (e: any) => updateSC(sc => { sc.protectChanneled = e.target.value === "1"; }));
-  document.getElementById("sc_weave")?.addEventListener("change", (e: any) => updateSC(sc => { sc.buffWeave = clampNum(e.target.value, 0, 100, 75).value / 100.0; }));
-  document.getElementById("sc_chain")?.addEventListener("change", (e: any) => updateSC(sc => { sc.chainTech = e.target.value; }));
-  document.getElementById("sc_parry")?.addEventListener("change", (e: any) => updateSC(sc => { sc.parryCount = clampNum(e.target.value, 0, 6, 2).value; }));
-  document.getElementById("sc_cancel")?.addEventListener("change", (e: any) => updateSC(sc => { sc.cancelDensity = clampNum(e.target.value, 0, 100, 50).value / 100.0; }));
-  document.getElementById("sc_prestack")?.addEventListener("change", (e: any) => updateSC(sc => { sc.anomPrestack = e.target.value; }));
-  document.getElementById("sc_decibel")?.addEventListener("change", (e: any) => updateSC(sc => { sc.decibelSync = e.target.value; }));
+  const bindLiveRange = (id: string, suffix: string, onCommit: (val: string) => void) => {
+    const el = document.getElementById(id) as HTMLInputElement | null;
+    if (!el) return;
+    el.addEventListener("input", () => {
+      const strong = el.closest("label")?.querySelector("strong");
+      if (strong) strong.textContent = `${el.value}${suffix}`;
+    });
+    el.addEventListener("change", () => onCommit(el.value));
+  };
+
+  bindLiveRange("sc_overlap", "%", (v) => updateSC((sc) => { sc.commitOverlap = clampNum(v, 0, 100, 60).value / 100.0; }));
+  document.getElementById("sc_safety")?.addEventListener("change", (e: any) => updateSC((sc) => { sc.safetyPolicy = e.target.value; }));
+  document.getElementById("sc_prot_chan")?.addEventListener("change", (e: any) => updateSC((sc) => { sc.protectChanneled = e.target.value === "1"; }));
+  bindLiveRange("sc_weave", "%", (v) => updateSC((sc) => { sc.buffWeave = clampNum(v, 0, 100, 75).value / 100.0; }));
+  document.getElementById("sc_chain")?.addEventListener("change", (e: any) => updateSC((sc) => { sc.chainTech = e.target.value; }));
+  bindLiveRange("sc_parry", "", (v) => updateSC((sc) => { sc.parryCount = clampNum(v, 0, 6, 2).value; }));
+  bindLiveRange("sc_cancel", "%", (v) => updateSC((sc) => { sc.cancelDensity = clampNum(v, 0, 100, 50).value / 100.0; }));
+  document.getElementById("sc_prestack")?.addEventListener("change", (e: any) => updateSC((sc) => { sc.anomPrestack = e.target.value; }));
+  document.getElementById("sc_decibel")?.addEventListener("change", (e: any) => updateSC((sc) => { sc.decibelSync = e.target.value; }));
 
   wrap.querySelectorAll<any>("[data-ws-edit-char-swap]").forEach(btn => {
     btn.addEventListener("click", () => openCustomWorkshop("chars", btn.dataset.wsEditCharSwap));
@@ -6258,8 +7161,17 @@ function bindSection04Events(wrap: HTMLElement, active: any[], sim: any, tl: any
   });
 
   document.getElementById("tlCoupleToggleBtn")?.addEventListener("click", () => {
-    appStore.state.env.timelineCoupled = !appStore.state.env.timelineCoupled;
+    const next = !appStore.state.env.timelineCoupled;
+    pushUndoSnapshot(next ? "开启实轴驱动" : "切回稳态合轴");
+    appStore.state.env.timelineCoupled = next;
+    ensureTimelineInitialized(false);
     refreshAllUI();
+    showUndoableToast(
+      next
+        ? "✓ 已切换为「实轴驱动」：主计算器由当前甘特图实轴驱动"
+        : "✓ 已切回「稳态合轴」：与强度排行 / 多队排班口径一致",
+      "info"
+    );
   });
 
   const doRegenSmartTimeline = async () => {
@@ -6284,9 +7196,17 @@ function bindSection04Events(wrap: HTMLElement, active: any[], sim: any, tl: any
   document.getElementById("tlRegenFromBannerBtn")?.addEventListener("click", () => {
     void doRegenSmartTimeline();
   });
+  document.getElementById("tlDismissStaleBtn")?.addEventListener("click", () => {
+    appStore.state.timelineStale = false;
+    scheduleSaveWorkspace(150);
+    refreshAllUI();
+  });
 
   document.getElementById("tlAddBlockBtn")?.addEventListener("click", () => {
-    if (active.length === 0) return;
+    if (active.length === 0) {
+      showStudioToast("请先至少上阵 1 名代理人再追加动作块", { tone: "warn" });
+      return;
+    }
     pushUndoSnapshot("追加排轴招式块");
     const m0 = active[0];
     const mv = getMovePoolForChar(m0.ch, m0.m ?? 0)[0];
@@ -6400,10 +7320,17 @@ function bindSection04Events(wrap: HTMLElement, active: any[], sim: any, tl: any
       appStore.state.timelineDirty = true;
       refreshAllUI();
     });
-    document.getElementById("tl_blk_swap")?.addEventListener("change", (e: any) => {
-      blk.swapDur = clampNum(e.target.value, 0.15, blk.totalDur || 15, 0.5).value;
-      commitBlkEdit();
-    });
+    const swapRng = document.getElementById("tl_blk_swap") as HTMLInputElement | null;
+    if (swapRng) {
+      swapRng.addEventListener("input", () => {
+        const strong = swapRng.closest("label")?.querySelector("strong");
+        if (strong) strong.textContent = `${Number(swapRng.value).toFixed(2)}s`;
+      });
+      swapRng.addEventListener("change", () => {
+        blk.swapDur = clampNum(swapRng.value, 0.15, blk.totalDur || 15, 0.5).value;
+        commitBlkEdit();
+      });
+    }
     document.getElementById("tl_blk_mv")?.addEventListener("change", (e: any) => {
       blk.mv = clampNum(e.target.value, 20, 20000, 1000).value;
       appStore.state.timelineDirty = true;
@@ -6416,34 +7343,49 @@ function bindSection04Events(wrap: HTMLElement, active: any[], sim: any, tl: any
     });
   };
 
+  // Fast in-place SVG selection highlight (0.05ms instead of rebuilding a 300-node SVG string)
   const bindSvgPickEvents = () => {
     const svgWrap = wrap.querySelector<HTMLElement>("#timelineSvgWrap");
     const inspectorHost = wrap.querySelector<HTMLElement>("#tlInspectorHost");
     if (!svgWrap) return;
-    svgWrap.querySelectorAll<any>("[data-tl-pick]").forEach((gEl) => {
-      gEl.addEventListener("click", () => {
-        const nextId = gEl.dataset.tlPick;
-        if (!nextId || nextId === appStore.state.selectedBlockId) return;
-        appStore.state.selectedBlockId = nextId;
-        const nextBlk =
-          appStore.state.timelineBlocks.find((b) => b.id === nextId) ||
-          appStore.state.timelineBlocks[0] ||
-          null;
-        const prevLeft = svgWrap.scrollLeft;
+    svgWrap.addEventListener("click", (ev) => {
+      const gEl = (ev.target as Element | null)?.closest<SVGGElement>("[data-tl-pick]");
+      if (!gEl) return;
+      const nextId = gEl.dataset.tlPick;
+      if (!nextId || nextId === appStore.state.selectedBlockId) return;
+      const prevId = appStore.state.selectedBlockId;
+      appStore.state.selectedBlockId = nextId;
+      const nextBlk =
+        appStore.state.timelineBlocks.find((b) => b.id === nextId) ||
+        appStore.state.timelineBlocks[0] ||
+        null;
+
+      if (prevId) {
+        const prevRect = svgWrap.querySelector<SVGRectElement>(`[data-tl-pick="${prevId}"] rect`);
+        if (prevRect) {
+          prevRect.setAttribute("stroke", "none");
+          prevRect.setAttribute("stroke-width", "0");
+        }
+      }
+      const nextRect = gEl.querySelector<SVGRectElement>("rect");
+      if (nextRect) {
+        nextRect.setAttribute("stroke", "#ffffff");
+        nextRect.setAttribute("stroke-width", "2");
+      }
+
+      if (inspectorHost) {
         runWithPreservedScroll(
           () => {
-            svgWrap.innerHTML = renderTimelineSVG(appStore.state.timelineBlocks, active, tl, nextBlk?.id);
-            svgWrap.scrollLeft = prevLeft;
-            if (inspectorHost) {
-              inspectorHost.innerHTML = nextBlk ? renderSelectedBlockInspector(nextBlk, active, sim, tl) : "";
-              localizeDOM(inspectorHost, appStore.state.lang || "zh");
-            }
-            bindSvgPickEvents();
+            morphContainerHtml(
+              inspectorHost,
+              nextBlk ? renderSelectedBlockInspector(nextBlk, active, sim, tl) : "",
+              { lang: appStore.state.lang || "zh", forceActiveValue: true }
+            );
             bindInspectorEvents();
           },
-          { anchorEl: svgWrap, lockEls: [svgWrap, inspectorHost] }
+          { anchorEl: svgWrap, lockEls: [inspectorHost] }
         );
-      });
+      }
     });
   };
 
@@ -6454,30 +7396,110 @@ function bindSection04Events(wrap: HTMLElement, active: any[], sim: any, tl: any
 // ============================================================================
 // Section 05: 4-in-1 Evaluation Center (Weapons, Mindscapes, +1 Gold ROI, Discs)
 // ============================================================================
+function getOrFetchEvalTabData(
+  tab: "weapons" | "mindscapes" | "roi" | "discs",
+  tSlot: number,
+  wrap: HTMLElement
+): any | null {
+  const evalKey = `${currentSimSignature}|${tab}|${tSlot}|${tab === "weapons" ? `${appStore.state.evalARef}:${evalWepFourStarOnly ? 1 : 0}` : tab === "roi" ? `${appStore.state.evalIncludeRef ? 1 : 0}` : ""}`;
+  if (evalTabMemo.has(evalKey)) {
+    return evalTabMemo.get(evalKey);
+  }
+  if (evalTabLoadingKey !== evalKey) {
+    evalTabLoadingKey = evalKey;
+    const mySeq = ++evalTabReqSeq;
+    const slotsSnap = deepClone(appStore.state.slots);
+    const envSnap = deepClone(appStore.state.env);
+    delete envSnap.timelineAnalysis;
+    delete envSnap.timelineBlocks;
+
+    const commitEvalResult = (res: any) => {
+      if (mySeq !== evalTabReqSeq) return;
+      if (evalTabMemo.size >= EVAL_TAB_CACHE_LIMIT) {
+        const oldest = evalTabMemo.keys().next().value;
+        if (oldest !== undefined) evalTabMemo.delete(oldest);
+      }
+      evalTabMemo.set(evalKey, res);
+      evalTabLoadingKey = "";
+      const curV = appStore.state.studioView || "build";
+      if ((curV === "eval" || curV === "all") && appStore.state.evalTab === tab && appStore.lastSimResult) {
+        const sec05Wrap = document.getElementById("sec05Body") || wrap;
+        runWithPreservedScroll(
+          () => {
+            renderEvalTabContent(sec05Wrap, appStore.lastSimResult);
+            const contentEl = sec05Wrap.querySelector<HTMLElement>("#evalTabContent");
+            const lang = appStore.state.lang || "zh";
+            if (contentEl && lang !== "zh") localizeDOM(contentEl, lang);
+          },
+          { lockEls: [sec05Wrap] }
+        );
+      }
+    };
+
+    void runEvalCenterTabInWorker({
+      tab,
+      slots: slotsSnap,
+      targetSlotIdx: tSlot,
+      env: envSnap,
+      evalARef: appStore.state.evalARef,
+      onlyFourStar: evalWepFourStarOnly,
+      includeRef: appStore.state.evalIncludeRef
+    })
+      .then(({ result }) => commitEvalResult(result))
+      .catch((err: any) => {
+        if (mySeq !== evalTabReqSeq || err instanceof WorkerCancelledError) return;
+        let syncRes: any;
+        if (tab === "weapons") {
+          syncRes = rankWeaponsForSlot(slotsSnap, tSlot, envSnap, CHAR_MAP, SC_WEPS, appStore.state.evalARef, {
+            onlyFourStar: evalWepFourStarOnly
+          });
+        } else if (tab === "mindscapes") {
+          syncRes = computeMindscapeLadder(slotsSnap, tSlot, envSnap, CHAR_MAP, SC_WEPS);
+        } else if (tab === "roi") {
+          syncRes = computeNextGoldROI(slotsSnap, envSnap, CHAR_MAP, SC_WEPS, appStore.state.evalIncludeRef);
+        } else {
+          syncRes = rankDiscSetsForSlot(slotsSnap, tSlot, envSnap, CHAR_MAP, SC_WEPS);
+        }
+        commitEvalResult(syncRes);
+      });
+  }
+  return null;
+}
+
 function renderEvalTabContent(wrap: HTMLElement, sim: any) {
   const contentEl = wrap.querySelector<HTMLElement>("#evalTabContent");
   if (!contentEl) return;
+  if (!sim?.slotResults?.length) {
+    contentEl.innerHTML = `<div class="muted">请先上阵角色后查看评测榜单。</div>`;
+    return;
+  }
 
   if (!appStore.state.slots[appStore.state.evalSlotIdx]?.cid) {
     appStore.state.evalSlotIdx = sim.slotResults[0].slotIdx;
   }
   const tSlot = appStore.state.evalSlotIdx;
-  const ch = CHAR_MAP[appStore.state.slots[tSlot].cid];
+  const ch = CHAR_MAP[appStore.state.slots[tSlot]?.cid || ""];
+  if (!ch) return;
+
+  const evalLoadingHtml = `
+    <div class="lb-loading-box eval-loading-inline">
+      <div class="lb-spinner" aria-hidden="true"></div>
+      <div>
+        <div class="lb-loading-title">Worker 后台正在精算榜单…</div>
+        <div class="lb-loading-sub">零主线程卡顿，计算完成后自动刷新</div>
+      </div>
+    </div>
+  `;
 
   let tableHtml = "";
   if (appStore.state.evalTab === "weapons") {
-    const list = rankWeaponsForSlot(
-      appStore.state.slots,
-      tSlot,
-      appStore.state.env,
-      CHAR_MAP,
-      SC_WEPS,
-      appStore.state.evalARef,
-      { onlyFourStar: evalWepFourStarOnly }
-    );
-    const maxVal = Math.max(1, list[0]?.teamDps || 1);
-    const sigBaseRef = ch.sig === "14155" ? "R5" : "R1";
-    tableHtml = `
+    const list = getOrFetchEvalTabData("weapons", tSlot, wrap);
+    if (!list) {
+      tableHtml = evalLoadingHtml;
+    } else {
+      const maxVal = Math.max(1, list[0]?.teamDps || 1);
+      const sigBaseRef = ch.sig === "14155" ? "R5" : "R1";
+      tableHtml = `
       <div class="row" style="justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
         <span class="muted" style="font-size:12px;">以【${escHtml(ch.n)}】专属音擎 ${sigBaseRef} 为 100% 基准，同时评估个人伤害与全队总指标贡献：</span>
         <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">
@@ -6493,7 +7515,7 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
       </div>
       ${list.length === 0 ? `<div class="muted" style="padding:14px 4px;font-size:12px;">当前职业暂无四星(A级)音擎可对比</div>` : `
       <div class="rank-list">
-        ${list.map((it, idx) => (evalWepShowAll || idx < EVAL_WEP_TOP_N || it.isCur) ? `
+        ${list.map((it: any, idx: number) => (evalWepShowAll || idx < EVAL_WEP_TOP_N || it.isCur) ? `
           <div class="rank-row has-thumb ${it.isCur ? "cur" : ""}">
             <div class="rank-idx">#${idx + 1}</div>
             ${renderWeaponThumb(it.wid, it.w.n, it.w.r, "wep-md")}
@@ -6522,12 +7544,16 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
         </button>
       ` : ""}`}
     `;
+    }
   } else if (appStore.state.evalTab === "mindscapes") {
-    const ladder = computeMindscapeLadder(appStore.state.slots, tSlot, appStore.state.env, CHAR_MAP, SC_WEPS);
-    const maxVal = Math.max(1, ladder[ladder.length - 1]?.teamDps || 1);
-    tableHtml = `
+    const ladder = getOrFetchEvalTabData("mindscapes", tSlot, wrap);
+    if (!ladder) {
+      tableHtml = evalLoadingHtml;
+    } else {
+      const maxVal = Math.max(1, ladder[ladder.length - 1]?.teamDps || 1);
+      tableHtml = `
       <div class="rank-list">
-        ${ladder.map(row => `
+        ${ladder.map((row: any) => `
           <div class="rank-row ${row.isCur ? "cur" : ""}">
             <div class="rank-idx"><strong data-no-i18n>M${row.m}</strong></div>
             <div class="rank-info">
@@ -6547,15 +7573,19 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
         `).join("")}
       </div>
     `;
+    }
   } else if (appStore.state.evalTab === "roi") {
-    const roi = computeNextGoldROI(appStore.state.slots, appStore.state.env, CHAR_MAP, SC_WEPS, appStore.state.evalIncludeRef);
-    tableHtml = `
+    const roi = getOrFetchEvalTabData("roi", tSlot, wrap);
+    if (!roi) {
+      tableHtml = evalLoadingHtml;
+    } else {
+      tableHtml = `
       <div class="row" style="justify-content:space-between;margin-bottom:8px;">
         <span class="muted" style="font-size:12px;">基于当前队伍配置，测算下一步补哪把专武或哪颗影画对全队实轴输出提升最大：</span>
         <label class="chk-pill"><input type="checkbox" id="evalIncRefChk" ${appStore.state.evalIncludeRef ? "checked" : ""}> 纳入S级音擎继续叠精炼(R1->R5)对比</label>
       </div>
       <div class="rank-list">
-        ${roi.cands.map((c, idx) => {
+        ${roi.cands.map((c: any, idx: number) => {
           const roiCid = appStore.state.slots[c.apply?.idx]?.cid;
           const roiCh = roiCid ? CHAR_MAP[roiCid] : null;
           const patchWid = c.apply?.patch?.wid;
@@ -6585,7 +7615,8 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
         }).join("")}
       </div>
     `;
-    (wrap as any)._roiCands = roi.cands;
+      (wrap as any)._roiCands = roi.cands;
+    }
   } else if (appStore.state.evalTab === "matrix") {
     const gmKey = currentSimSignature;
     if (gmKey !== goldMatrixMemoKey) {
@@ -6749,18 +7780,21 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
       (wrap as any)._goldMatrix = gm;
     }
   } else {
-    const dList = rankDiscSetsForSlot(appStore.state.slots, tSlot, appStore.state.env, CHAR_MAP, SC_WEPS);
-    const maxVal = Math.max(1, dList[0]?.teamDps || 1);
-    tableHtml = `
+    const dList = getOrFetchEvalTabData("discs", tSlot, wrap);
+    if (!dList) {
+      tableHtml = evalLoadingHtml;
+    } else {
+      const maxVal = Math.max(1, dList[0]?.teamDps || 1);
+      tableHtml = `
       <div class="rank-list">
-        ${dList.map((d, idx) => `
-          <div class="rank-row has-thumb ${appStore.state.slots[tSlot].fourPc === d.fourPc ? "cur" : ""}">
+        ${dList.map((d: any, idx: number) => `
+          <div class="rank-row has-thumb ${appStore.state.slots[tSlot]?.fourPc === d.fourPc ? "cur" : ""}">
             <div class="rank-idx">#${idx + 1}</div>
             ${renderDiscVinyl(d.fourPc, d.name, "disc-md")}
             <div class="rank-info">
               <div class="row" style="gap:6px;">
                 <strong>【${escHtml(d.name)}】4件套</strong>
-                ${appStore.state.slots[tSlot].fourPc === d.fourPc ? `<span class="badge b-warn">当前穿戴</span>` : ""}
+                ${appStore.state.slots[tSlot]?.fourPc === d.fourPc ? `<span class="badge b-warn">当前穿戴</span>` : ""}
               </div>
               <div class="muted" style="font-size:11px;">${escHtml(d.d4Desc || "")}</div>
               <div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${Math.min(100, (d.teamDps / maxVal) * 100).toFixed(1)}%;"></div></div>
@@ -6774,6 +7808,7 @@ function renderEvalTabContent(wrap: HTMLElement, sim: any) {
         `).join("")}
       </div>
     `;
+    }
   }
 
   const prevGmScrollLeft = contentEl.querySelector<HTMLElement>(".gm-table-wrap")?.scrollLeft || 0;
@@ -6912,7 +7947,7 @@ function renderSection05EvalCenter(sim) {
     <div class="row" id="evalControlsBar" style="justify-content:space-between;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
       <div class="pill-bar">
         <span style="font-size:12px;font-weight:700;margin-right:4px;">评测目标槽位:</span>
-        ${sim.slotResults.map(r => `<button type="button" class="pill pill-with-av ${tSlot === r.slotIdx ? "active" : ""}" data-eval-slot="${r.slotIdx}">${renderAgentAvatar(r.ch.id, r.ch.n, r.ch.eb, "av-2xs")}<span>${r.slotIdx + 1}号位 · ${escHtml(r.ch.n)}</span></button>`).join("")}
+        ${sim.slotResults.map((r: any) => `<button type="button" class="pill pill-with-av ${tSlot === r.slotIdx ? "active" : ""}" aria-pressed="${tSlot === r.slotIdx}" data-eval-slot="${r.slotIdx}">${renderAgentAvatar(r.ch.id, r.ch.n, r.ch.eb, "av-2xs")}<span>${r.slotIdx + 1}号位 · ${escHtml(r.ch.n)}</span></button>`).join("")}
       </div>
       <div class="ws-tabs" role="tablist" aria-label="评测榜单类型" style="margin:0;">
         ${evalTabs.map(t => `<button type="button" role="tab" aria-selected="${appStore.state.evalTab === t.id ? "true" : "false"}" class="tab-btn ${appStore.state.evalTab === t.id ? "active" : ""}" data-eval-tab="${t.id}">${escHtml(t.label)}</button>`).join("")}
@@ -6921,6 +7956,7 @@ function renderSection05EvalCenter(sim) {
     <div id="evalTabContent"></div>
   `;
 
+  bindTablistKeyboard(wrap.querySelector<HTMLElement>('.ws-tabs[role="tablist"]'));
   renderEvalTabContent(wrap, sim);
   if (prevGmScrollLeft > 0) {
     const nextGmWrap = wrap.querySelector<HTMLElement>(".gm-table-wrap");
@@ -6937,7 +7973,9 @@ function renderSection05EvalCenter(sim) {
       runWithPreservedScroll(
         () => {
           wrap.querySelectorAll<HTMLButtonElement>("[data-eval-slot]").forEach((btn) => {
-            btn.classList.toggle("active", Number(btn.dataset.evalSlot) === nextSlot);
+            const act = Number(btn.dataset.evalSlot) === nextSlot;
+            btn.classList.toggle("active", act);
+            btn.setAttribute("aria-pressed", act ? "true" : "false");
           });
           renderEvalTabContent(wrap, sim);
           if (contentEl && (appStore.state.lang || "zh") !== "zh") localizeDOM(contentEl, appStore.state.lang || "zh");
@@ -6996,17 +8034,175 @@ const STAGE_BUFF_SHORT_LABEL: Record<string, string> = {
   shiyu_343_r3: "凌风振槁"
 };
 
-function renderEndgameBossCardsHtml(): string {
+function computeBossCardSimCached(bp: EndgameBossPreset, squadSig: string): CachedBossSim {
   const env = appStore.state.env;
   const activePreset = resolveMatchedEndgamePreset(env);
-  const elemZhMap = Object.fromEntries(ALL_ELEMENTS.map((x) => [x.eb, x.zh]));
-  const filteredBosses = ENDGAME_BOSS_PRESETS.filter((b) => {
+  const isActive = activePreset?.id === bp.id;
+
+  if (isActive && appStore.lastSimResult) {
+    const chosenStageId = bp.allowedStageIds?.includes(env.stageId) ? env.stageId : bp.stageId;
+    return {
+      chosenStageId,
+      teamActualDps: appStore.lastSimResult.teamActualDps,
+      da3MinTotal: appStore.lastSimResult.da3MinTotal,
+      teamDpr: appStore.lastSimResult.teamDpr,
+      cycleSec: appStore.lastSimResult.cycleSec,
+      squadMeta: getSquadEndgameMeta(appStore.lastSimResult)
+    };
+  }
+
+  const cacheKey = `${squadSig}|${bp.id}`;
+  const hit = bossCardSimMemo.get(cacheKey);
+  if (hit) return hit;
+
+  let chosenStageId = bp.stageId;
+  if (bp.allowedStageIds && bp.allowedStageIds.length > 1) {
+    let bestFastScore = -1;
+    for (const sid of bp.allowedStageIds) {
+      const pTry = buildEnvPatchForEndgamePreset(bp, sid);
+      const envTry = {
+        ...env,
+        ...pTry,
+        stageBuffs: deepClone(STAGE_BUFFS[sid] || STAGE_BUFFS.none)
+      };
+      const simTry = simulateTeamV2(appStore.state.slots, envTry, CHAR_MAP, SC_WEPS, {
+        fastMode: true,
+        skipSoloBaseline: true
+      });
+      const estTry = estimateEndgamePerformance(
+        simTry.teamActualDps,
+        simTry.da3MinTotal,
+        envTry,
+        getSquadEndgameMeta(simTry)
+      );
+      const sc = bp.mode === "da" ? estTry.daTotalScore : estTry.shiyuScore;
+      if (sc > bestFastScore) {
+        bestFastScore = sc;
+        chosenStageId = sid;
+      }
+    }
+  }
+
+  const patch = buildEnvPatchForEndgamePreset(bp, chosenStageId);
+  const testEnv = {
+    ...env,
+    ...patch,
+    stageBuffs: deepClone(STAGE_BUFFS[chosenStageId] || STAGE_BUFFS.none)
+  };
+  const tSim = simulateTeamV2(appStore.state.slots, testEnv, CHAR_MAP, SC_WEPS, {
+    fastMode: false,
+    skipSoloBaseline: true
+  });
+  const entry: CachedBossSim = {
+    chosenStageId,
+    teamActualDps: tSim.teamActualDps,
+    da3MinTotal: tSim.da3MinTotal,
+    teamDpr: tSim.teamDpr,
+    cycleSec: tSim.cycleSec,
+    squadMeta: getSquadEndgameMeta(tSim)
+  };
+  if (bossCardSimMemo.size >= BOSS_CARD_CACHE_LIMIT) {
+    const oldest = bossCardSimMemo.keys().next().value;
+    if (oldest !== undefined) bossCardSimMemo.delete(oldest);
+  }
+  bossCardSimMemo.set(cacheKey, entry);
+  return entry;
+}
+
+function buildBossCardPredParts(
+  bp: EndgameBossPreset,
+  simEntry: CachedBossSim,
+  isActive: boolean
+): { predHtml: string; buffChipHtml: string; chosenStageId: string } {
+  const env = appStore.state.env;
+  const isDummy = bp.mode === "dummy";
+  const chosenStageId = simEntry.chosenStageId;
+  const patch = buildEnvPatchForEndgamePreset(bp, chosenStageId);
+  const testEnv = {
+    ...env,
+    ...patch,
+    stageBuffs: deepClone(STAGE_BUFFS[chosenStageId] || STAGE_BUFFS.none)
+  };
+  const est = estimateEndgamePerformance(
+    simEntry.teamActualDps,
+    simEntry.da3MinTotal,
+    testEnv,
+    simEntry.squadMeta
+  );
+
+  let buffChipHtml = "";
+  if (bp.allowedStageIds && bp.allowedStageIds.length > 1) {
+    const shortLbl = STAGE_BUFF_SHORT_LABEL[chosenStageId] || chosenStageId;
+    buffChipHtml = `<span class="eg-buff-chip" title="危局当期 3 选 1 增益，点击套用时自动同步">${isActive ? "当前增益" : "推荐增益"}：${escHtml(shortLbl)}</span>`;
+  }
+
+  let predHtml = "";
+  if (isDummy) {
+    predHtml = `
+      <span class="mono"><strong>DPS ${fmtNum(simEntry.teamActualDps)}/s</strong></span>
+      <span class="badge b-info">零弱点基准</span>
+      <span class="muted mono" style="font-size:11px;">(DPR ${fmtWan(simEntry.teamDpr)} · ${(simEntry.cycleSec || 0).toFixed(1)}s/轮)</span>
+    `;
+  } else if (bp.mode === "da") {
+    const opsTip = est.opsCappedReason ? ` title="${escHtml(est.opsCappedReason)}"` : "";
+    const opsText = est.opsCappedReason ? `操作上限${est.daOpsScore}` : `含操作${est.daOpsScore}`;
+    const shieldText =
+      est.purpleShieldAbsorbedPct > 0.005
+        ? ` · 紫盾0分吞${(est.purpleShieldAbsorbedPct * 100).toFixed(1)}%`
+        : "";
+    const caBadge = est.counterAssistTriggered
+      ? `<span class="badge b-ok" title="${escHtml(est.counterAssistNote || "")}">角力省${est.counterAssistTimeSavedSec}s</span>`
+      : "";
+    const hasParryPenalty = est.mechanicPhaseBreakdown.some((p) => p.deltaSec > 0);
+    const mechBadge =
+      est.mechanicDowntimeSec > 0
+        ? `<span class="badge ${hasParryPenalty ? "b-warn" : ""} mono" title="${escHtml(est.mechanicDowntimeSummary || "")}">机制耗${Math.round(est.mechanicDowntimeSec)}s</span>`
+        : "";
+    predHtml = `
+      <span class="mono"><strong>${fmtNum(est.daTotalScore)} 分</strong></span>
+      <span class="badge b-${est.daTierClass}">${escHtml(est.daTierLabel)}</span>
+      ${caBadge}
+      ${mechBadge}
+      <span class="muted mono" style="font-size:11px;"${opsTip}>(打血 ${(est.daKillPct * 100).toFixed(1)}%${shieldText} · ${opsText})</span>
+    `;
+  } else {
+    const timeTxt = est.shiyuTimedOut ? ">300s 超时" : `~${Math.round(est.shiyuClearSec)}s`;
+    const caBadge = est.counterAssistTriggered
+      ? `<span class="badge b-ok" title="${escHtml(est.counterAssistNote || "")}">角力省${est.counterAssistTimeSavedSec}s</span>`
+      : "";
+    const hasParryPenalty = est.mechanicPhaseBreakdown.some((p) => p.deltaSec > 0);
+    const mechBadge =
+      est.mechanicDowntimeSec > 0
+        ? `<span class="badge ${hasParryPenalty ? "b-warn" : ""} mono" title="${escHtml(est.mechanicDowntimeSummary || "")}">机制耗${Math.round(est.mechanicDowntimeSec)}s</span>`
+        : "";
+    predHtml = `
+      <span class="mono"><strong>${fmtNum(est.shiyuScore)} 分</strong></span>
+      <span class="badge b-${est.shiyuGradeClass}">${escHtml(est.shiyuGradeLabel)}</span>
+      ${caBadge}
+      ${mechBadge}
+      <span class="muted mono" style="font-size:11px;">(${timeTxt} · DPS ${fmtWan(simEntry.teamActualDps)}/s)</span>
+    `;
+  }
+  return { predHtml, buffChipHtml, chosenStageId };
+}
+
+function getFilteredEndgameBosses(): EndgameBossPreset[] {
+  return ENDGAME_BOSS_PRESETS.filter((b) => {
     if (endgameFilterTab === "ongoing") return b.status === "benchmark" || b.status === "ongoing";
     if (endgameFilterTab === "da") return b.mode === "da" && b.status === "ongoing";
     if (endgameFilterTab === "shiyu") return b.mode === "shiyu" && b.status === "ongoing";
     return b.status === "upcoming" || b.status === "archive";
   });
+}
+
+function renderEndgameBossCardsHtml(): { html: string; uncached: EndgameBossPreset[]; squadSig: string } {
+  const env = appStore.state.env;
+  const activePreset = resolveMatchedEndgamePreset(env);
+  const elemZhMap = Object.fromEntries(ALL_ELEMENTS.map((x) => [x.eb, x.zh]));
+  const filteredBosses = getFilteredEndgameBosses();
   const hasSquad = appStore.state.slots.some((s) => s?.cid && CHAR_MAP[s.cid]);
+  const squadSig = computeBossCardsSquadSig();
+  const uncached: EndgameBossPreset[] = [];
   const statusMeta: Record<string, { label: string; cls: string }> = {
     benchmark: { label: "常驻木桩", cls: "b-info" },
     ongoing: { label: "进行中", cls: "b-ok" },
@@ -7014,7 +8210,7 @@ function renderEndgameBossCardsHtml(): string {
     archive: { label: "往期档案", cls: "" }
   };
 
-  return filteredBosses
+  const html = filteredBosses
     .map((bp) => {
       const isActive = activePreset?.id === bp.id;
       const isDummy = bp.mode === "dummy";
@@ -7024,105 +8220,16 @@ function renderEndgameBossCardsHtml(): string {
       let predHtml = `<span class="muted">上阵角色后预估</span>`;
 
       if (hasSquad) {
-        if (!isActive && bp.allowedStageIds && bp.allowedStageIds.length > 1) {
-          let bestFastScore = -1;
-          for (const sid of bp.allowedStageIds) {
-            const pTry = buildEnvPatchForEndgamePreset(bp, sid);
-            const envTry = {
-              ...env,
-              ...pTry,
-              stageBuffs: deepClone(STAGE_BUFFS[sid] || STAGE_BUFFS.none)
-            };
-            const simTry = simulateTeamV2(appStore.state.slots, envTry, CHAR_MAP, SC_WEPS, {
-              fastMode: true,
-              skipSoloBaseline: true
-            });
-            const estTry = estimateEndgamePerformance(
-              simTry.teamActualDps,
-              simTry.da3MinTotal,
-              envTry,
-              getSquadEndgameMeta(simTry)
-            );
-            const sc = bp.mode === "da" ? estTry.daTotalScore : estTry.shiyuScore;
-            if (sc > bestFastScore) {
-              bestFastScore = sc;
-              chosenStageId = sid;
-            }
-          }
-        }
-
-        const patch = buildEnvPatchForEndgamePreset(bp, chosenStageId);
-        const testEnv = {
-          ...env,
-          ...patch,
-          stageBuffs: deepClone(STAGE_BUFFS[chosenStageId] || STAGE_BUFFS.none)
-        };
-        const tSim =
-          isActive && appStore.lastSimResult
-            ? appStore.lastSimResult
-            : simulateTeamV2(appStore.state.slots, testEnv, CHAR_MAP, SC_WEPS, {
-                fastMode: false,
-                skipSoloBaseline: true
-              });
-        const est = estimateEndgamePerformance(
-          tSim.teamActualDps,
-          tSim.da3MinTotal,
-          testEnv,
-          getSquadEndgameMeta(tSim)
-        );
-
-        if (bp.allowedStageIds && bp.allowedStageIds.length > 1) {
-          const shortLbl = STAGE_BUFF_SHORT_LABEL[chosenStageId] || chosenStageId;
-          buffChipHtml = `<span class="eg-buff-chip" title="危局当期 3 选 1 增益，点击套用时自动同步">${isActive ? "当前增益" : "推荐增益"}：${escHtml(shortLbl)}</span>`;
-        }
-
-        if (isDummy) {
-          predHtml = `
-            <span class="mono"><strong>DPS ${fmtNum(tSim.teamActualDps)}/s</strong></span>
-            <span class="badge b-info">零弱点基准</span>
-            <span class="muted mono" style="font-size:11px;">(DPR ${fmtWan(tSim.teamDpr)} · ${(tSim.cycleSec || 0).toFixed(1)}s/轮)</span>
-          `;
-        } else if (bp.mode === "da") {
-          const opsTip = est.opsCappedReason
-            ? ` title="${escHtml(est.opsCappedReason)}"`
-            : "";
-          const opsText = est.opsCappedReason ? `操作上限${est.daOpsScore}` : `含操作${est.daOpsScore}`;
-          const shieldText =
-            est.purpleShieldAbsorbedPct > 0.005
-              ? ` · 紫盾0分吞${(est.purpleShieldAbsorbedPct * 100).toFixed(1)}%`
-              : "";
-          const caBadge = est.counterAssistTriggered
-            ? `<span class="badge b-ok" title="${escHtml(est.counterAssistNote || "")}">角力省${est.counterAssistTimeSavedSec}s</span>`
-            : "";
-          const hasParryPenalty = est.mechanicPhaseBreakdown.some((p) => p.deltaSec > 0);
-          const mechBadge =
-            est.mechanicDowntimeSec > 0
-              ? `<span class="badge ${hasParryPenalty ? "b-warn" : ""} mono" title="${escHtml(est.mechanicDowntimeSummary || "")}">机制耗${Math.round(est.mechanicDowntimeSec)}s</span>`
-              : "";
-          predHtml = `
-            <span class="mono"><strong>${fmtNum(est.daTotalScore)} 分</strong></span>
-            <span class="badge b-${est.daTierClass}">${escHtml(est.daTierLabel)}</span>
-            ${caBadge}
-            ${mechBadge}
-            <span class="muted mono" style="font-size:11px;"${opsTip}>(打血 ${(est.daKillPct * 100).toFixed(1)}%${shieldText} · ${opsText})</span>
-          `;
+        const cacheKey = `${squadSig}|${bp.id}`;
+        const cached = isActive && appStore.lastSimResult ? computeBossCardSimCached(bp, squadSig) : bossCardSimMemo.get(cacheKey);
+        if (cached) {
+          const parts = buildBossCardPredParts(bp, cached, isActive);
+          predHtml = parts.predHtml;
+          buffChipHtml = parts.buffChipHtml;
+          chosenStageId = parts.chosenStageId;
         } else {
-          const timeTxt = est.shiyuTimedOut ? ">300s 超时" : `~${Math.round(est.shiyuClearSec)}s`;
-          const caBadge = est.counterAssistTriggered
-            ? `<span class="badge b-ok" title="${escHtml(est.counterAssistNote || "")}">角力省${est.counterAssistTimeSavedSec}s</span>`
-            : "";
-          const hasParryPenalty = est.mechanicPhaseBreakdown.some((p) => p.deltaSec > 0);
-          const mechBadge =
-            est.mechanicDowntimeSec > 0
-              ? `<span class="badge ${hasParryPenalty ? "b-warn" : ""} mono" title="${escHtml(est.mechanicDowntimeSummary || "")}">机制耗${Math.round(est.mechanicDowntimeSec)}s</span>`
-              : "";
-          predHtml = `
-            <span class="mono"><strong>${fmtNum(est.shiyuScore)} 分</strong></span>
-            <span class="badge b-${est.shiyuGradeClass}">${escHtml(est.shiyuGradeLabel)}</span>
-            ${caBadge}
-            ${mechBadge}
-            <span class="muted mono" style="font-size:11px;">(${timeTxt} · DPS ${fmtWan(tSim.teamActualDps)}/s)</span>
-          `;
+          uncached.push(bp);
+          predHtml = `<span class="eg-pred-loading muted mono">正在推演首领表现…</span>`;
         }
       }
 
@@ -7168,7 +8275,7 @@ function renderEndgameBossCardsHtml(): string {
           : "";
 
       return `
-        <div class="eg-card ${isActive ? "active" : ""} ${bp.isAdversity ? "adversity" : ""} ${isDummy ? "dummy" : ""}">
+        <div class="eg-card ${isActive ? "active" : ""} ${bp.isAdversity ? "adversity" : ""} ${isDummy ? "dummy" : ""}" data-eg-card-id="${escHtml(bp.id)}">
           <div class="row" style="justify-content:space-between;gap:6px;">
             <div class="row" style="gap:4px;">
               <span class="badge ${st.cls}">${st.label}</span>
@@ -7192,19 +8299,47 @@ function renderEndgameBossCardsHtml(): string {
           </div>
           <div class="eg-res-row">
             ${resTagsHtml}
-            ${buffChipHtml}
+            <span class="eg-buff-slot">${buffChipHtml}</span>
             ${isDummy ? `<span class="eg-buff-chip">无场地Buff</span>` : ""}
           </div>
           ${mechBanner ? `<div class="eg-mech-bar">${escHtml(mechBanner)}</div>` : ""}
           <div class="muted eg-note">${escHtml(bp.mechanicsNote)}</div>
           <div class="eg-foot">
-            <div class="row" style="gap:5px;flex-wrap:wrap;">${predHtml}</div>
+            <div class="row eg-pred-slot" style="gap:5px;flex-wrap:wrap;">${predHtml}</div>
             <button type="button" class="btn btn-xs ${isActive ? "btn-primary" : "btn-tonal"}" data-apply-endgame="${escHtml(bp.id)}" data-apply-stage="${escHtml(chosenStageId)}">${isActive ? "已套用" : isDummy ? "套用木桩" : "套用首领"}</button>
           </div>
         </div>
       `;
     })
     .join("");
+
+  return { html, uncached, squadSig };
+}
+
+function hydrateUncachedBossCards(gridEl: HTMLElement | null, uncached: EndgameBossPreset[], squadSig: string): void {
+  if (!gridEl || uncached.length === 0) return;
+  const mySeq = ++bossHydrationSeq;
+  void (async () => {
+    for (const bp of uncached) {
+      await yieldAfterPaint();
+      const curV = appStore.state.studioView || "build";
+      if (mySeq !== bossHydrationSeq || (curV !== "env" && curV !== "all") || computeBossCardsSquadSig() !== squadSig || !gridEl.isConnected) {
+        return;
+      }
+      const simEntry = computeBossCardSimCached(bp, squadSig);
+      const isActive = resolveMatchedEndgamePreset(appStore.state.env)?.id === bp.id;
+      const parts = buildBossCardPredParts(bp, simEntry, isActive);
+      const card = gridEl.querySelector<HTMLElement>(`[data-eg-card-id="${bp.id}"]`);
+      if (!card) continue;
+      const lang: LangCode = appStore.state.lang || "zh";
+      const predSlot = card.querySelector<HTMLElement>(".eg-pred-slot");
+      if (predSlot) morphContainerHtml(predSlot, parts.predHtml, { lang });
+      const buffSlot = card.querySelector<HTMLElement>(".eg-buff-slot");
+      if (buffSlot) morphContainerHtml(buffSlot, parts.buffChipHtml, { lang });
+      const applyBtn = card.querySelector<HTMLButtonElement>("[data-apply-endgame]");
+      if (applyBtn) applyBtn.dataset.applyStage = parts.chosenStageId;
+    }
+  })();
 }
 
 function applyEndgamePresetWithFeedback(bp: EndgameBossPreset, chosenStage?: string) {
@@ -7235,7 +8370,7 @@ function renderSection06Environment() {
   const env = appStore.state.env;
   const activeBoss = resolveMatchedEndgamePreset(env);
   const resMap = env.elemResMap || makeDefaultElemResMap();
-  const bossCardsHtml = renderEndgameBossCardsHtml();
+  const bossRender = renderEndgameBossCardsHtml();
 
   wrap.innerHTML = `
     <div class="card" style="margin-bottom:14px;">
@@ -7264,7 +8399,7 @@ function renderSection06Environment() {
           </label>
         </div>
       </div>
-      <div class="eg-grid" id="egBossGrid">${bossCardsHtml}</div>
+      <div class="eg-grid" id="egBossGrid">${bossRender.html}</div>
     </div>
 
     <div class="row" style="justify-content:space-between;gap:10px;margin-bottom:10px;">
@@ -7334,8 +8469,12 @@ function renderSection06Environment() {
     </div>
   `;
 
+  bindTablistKeyboard(wrap.querySelector<HTMLElement>('.dil-slot-switch[role="tablist"]'));
   const bossGrid = wrap.querySelector<HTMLElement>("#egBossGrid");
-  if (bossGrid) bindEndgameApplyButtons(bossGrid);
+  if (bossGrid) {
+    bindEndgameApplyButtons(bossGrid);
+    hydrateUncachedBossCards(bossGrid, bossRender.uncached, bossRender.squadSig);
+  }
 
   wrap.querySelectorAll<HTMLButtonElement>("[data-eg-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -7350,9 +8489,11 @@ function renderSection06Environment() {
             b.setAttribute("aria-selected", isSel ? "true" : "false");
           });
           if (bossGrid) {
-            bossGrid.innerHTML = renderEndgameBossCardsHtml();
+            const nextRender = renderEndgameBossCardsHtml();
+            bossGrid.innerHTML = nextRender.html;
             bindEndgameApplyButtons(bossGrid);
             if ((appStore.state.lang || "zh") !== "zh") localizeDOM(bossGrid, appStore.state.lang || "zh");
+            hydrateUncachedBossCards(bossGrid, nextRender.uncached, nextRender.squadSig);
           }
         },
         { anchorEl: btn, lockEls: [bossGrid] }
@@ -7628,9 +8769,10 @@ export function initApp() {
   document.querySelectorAll<HTMLButtonElement>("#langSwitchBar .lang-btn, .dropdown-lang-row .lang-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const next = (btn.dataset.lang as LangCode) || "zh";
-      appStore.state.lang = next;
       if (quickDropdown) quickDropdown.open = false;
-      refreshAllUI();
+      if (appStore.state.lang === next) return;
+      appStore.state.lang = next;
+      refreshLangOnly();
     });
   });
 
@@ -7650,7 +8792,13 @@ export function initApp() {
   document.getElementById("togglePickerCollapseBtn")?.addEventListener("click", () => {
     appStore.state.pickerCollapsed = !appStore.state.pickerCollapsed;
     if (appStore.state.pickerCollapsed) finderPickOpen = false;
-    refreshAllUI();
+    refreshPickerVisibilityOnly();
+    const rib = document.getElementById("quickPresetRibbon");
+    if (rib) {
+      renderQuickPresetRibbon();
+      sectionRenderedSig.quickRibbon = computePickerSignature();
+      if ((appStore.state.lang || "zh") !== "zh") localizeDOM(rib, appStore.state.lang || "zh");
+    }
   });
 
   if (quickDropdown) {
@@ -7969,19 +9117,23 @@ export function initApp() {
 
   document.getElementById("themeToggleBtn")?.addEventListener("click", () => {
     appStore.state.theme = appStore.state.theme === "light" ? "dark" : "light";
-    refreshAllUI();
+    refreshThemeOnly();
   });
 
   document.getElementById("railBackdrop")?.addEventListener("click", () => {
     closeOutputDrawer();
   });
   document.getElementById("railCloseBtn")?.addEventListener("click", () => {
+    if (outputDrawerOpen) {
+      closeOutputDrawer();
+      return;
+    }
     if (appStore.state.outputRailPinned && isDesktopWideForPin()) {
       appStore.state.outputRailPinned = false;
-      saveWorkspaceToStorage();
+      syncOutputRailUI();
+      scheduleSaveWorkspace(150);
+      restoreFocusSafe(document.getElementById("compactExpandBtn"));
     }
-    outputDrawerOpen = false;
-    syncOutputRailUI();
   });
   document.getElementById("railPinBtn")?.addEventListener("click", () => {
     toggleOutputPin();
@@ -7993,7 +9145,7 @@ export function initApp() {
   if (typeof window !== "undefined") {
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        if (isStudioDialogOpen()) return;
+        if (isStudioDialogOpen() || isAgentPickerOpen() || isEquipmentPickerOpen()) return;
         const wsModal = document.getElementById("workshopModal");
         if (wsModal && !wsModal.hidden) {
           e.preventDefault();
@@ -8009,11 +9161,17 @@ export function initApp() {
         if (quickDropdown && quickDropdown.open) {
           e.preventDefault();
           quickDropdown.open = false;
+          restoreFocusSafe(quickDropdown.querySelector<HTMLElement>("summary"));
           return;
         }
         if (outputDrawerOpen) {
           e.preventDefault();
           closeOutputDrawer();
+          return;
+        }
+        if (document.getElementById("discOptResultBanner")) {
+          e.preventDefault();
+          closeDiscOptResultBanner();
         }
         return;
       }
@@ -8034,7 +9192,7 @@ export function initApp() {
         ) {
           return;
         }
-        if (isStudioDialogOpen()) return;
+        if (isStudioDialogOpen() || isAgentPickerOpen() || isEquipmentPickerOpen()) return;
         const wsModal = document.getElementById("workshopModal");
         const metaModal = document.getElementById("metaModal");
         if ((wsModal && !wsModal.hidden) || (metaModal && !metaModal.hidden)) return;
@@ -8073,7 +9231,7 @@ export function initApp() {
     window.addEventListener("themechange", () => {
       if (document.documentElement) {
         appStore.state.theme = document.documentElement.classList.contains("light") ? "light" : "dark";
-        refreshAllUI();
+        refreshThemeOnly();
       }
     });
   }

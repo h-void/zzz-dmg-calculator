@@ -102,6 +102,115 @@ export function restoreFocusSafe(el: HTMLElement | null | undefined): void {
   }
 }
 
+let appFrameInertDepth = 0;
+
+/**
+ * Reference-counted inert guard for `#appFrame` while modal dialogs are open,
+ * ensuring background controls are unreachable by keyboard or assistive tech.
+ */
+export function pushAppFrameInert(): () => void {
+  if (typeof document === "undefined") return () => {};
+  let released = false;
+  appFrameInertDepth++;
+  const frame = document.getElementById("appFrame") as (HTMLElement & { inert?: boolean }) | null;
+  if (frame && "inert" in frame) {
+    frame.inert = true;
+  }
+  return () => {
+    if (released) return;
+    released = true;
+    appFrameInertDepth = Math.max(0, appFrameInertDepth - 1);
+    if (appFrameInertDepth === 0) {
+      const f = document.getElementById("appFrame") as (HTMLElement & { inert?: boolean }) | null;
+      if (f && "inert" in f) {
+        f.inert = false;
+      }
+    }
+  };
+}
+
+let politeAnnounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Centralized screen-reader live region announcer (debounced by default so rapid
+ * slider drags or filter edits don't spam assistive technology).
+ */
+export function announceStatus(
+  zhMsg: string,
+  opts: { assertive?: boolean; debounceMs?: number } = {}
+): void {
+  if (typeof document === "undefined" || !zhMsg) return;
+  const lang = appStore.state.lang || "zh";
+  const text = lang === "zh" ? zhMsg : translateText(zhMsg, lang);
+  const assertive = Boolean(opts.assertive);
+  const id = assertive ? "studioAlertAnnouncer" : "studioLiveAnnouncer";
+
+  let region = document.getElementById(id);
+  if (!region) {
+    region = document.createElement("div");
+    region.id = id;
+    region.className = "visually-hidden";
+    region.setAttribute("role", assertive ? "alert" : "status");
+    region.setAttribute("aria-live", assertive ? "assertive" : "polite");
+    region.setAttribute("aria-atomic", "true");
+    document.body.appendChild(region);
+  }
+
+  const commit = () => {
+    if (!region) return;
+    // Clear then set on next tick so repeated identical announcements still fire
+    if (region.textContent === text) {
+      region.textContent = "";
+      setTimeout(() => {
+        if (region) region.textContent = text;
+      }, 25);
+    } else {
+      region.textContent = text;
+    }
+  };
+
+  if (assertive || opts.debounceMs === 0) {
+    commit();
+    return;
+  }
+  if (politeAnnounceTimer !== null) clearTimeout(politeAnnounceTimer);
+  politeAnnounceTimer = setTimeout(() => {
+    politeAnnounceTimer = null;
+    commit();
+  }, opts.debounceMs ?? 280);
+}
+
+/**
+ * Attach WAI-ARIA ArrowLeft / ArrowRight / Home / End keyboard navigation to a
+ * `[role="tablist"]` container (idempotent).
+ */
+export function bindTablistKeyboard(tablistEl: HTMLElement | null): void {
+  if (!tablistEl || tablistEl.dataset.tablistKbBound === "1") return;
+  tablistEl.dataset.tablistKbBound = "1";
+  tablistEl.addEventListener("keydown", (e: KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") {
+      return;
+    }
+    const tabs = Array.from(
+      tablistEl.querySelectorAll<HTMLElement>('[role="tab"]:not([disabled]):not([hidden])')
+    ).filter((el) => el.offsetParent !== null);
+    if (tabs.length < 2) return;
+    const curIdx = tabs.indexOf(document.activeElement as HTMLElement);
+    if (curIdx < 0) return;
+
+    let nextIdx = curIdx;
+    if (e.key === "ArrowRight") nextIdx = (curIdx + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") nextIdx = (curIdx - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = tabs.length - 1;
+
+    e.preventDefault();
+    const target = tabs[nextIdx];
+    target.focus({ preventScroll: true });
+    target.click();
+  });
+}
+
 function getOrCreateDialogHost(): HTMLElement {
   let host = document.getElementById("studioDialogModal");
   if (!host) {
@@ -149,14 +258,16 @@ export function showStudioConfirm(opts: StudioConfirmOptions): Promise<StudioCon
   return new Promise((resolve) => {
     let settled = false;
     let detachTrap: (() => void) | null = null;
+    const releaseInert = pushAppFrameInert();
 
     const finish = (res: StudioConfirmResult) => {
       if (settled) return;
       settled = true;
       document.removeEventListener("keydown", onEsc, true);
       if (detachTrap) detachTrap();
+      releaseInert();
       host.hidden = true;
-      host.innerHTML = "";
+      host.replaceChildren();
       restoreFocusSafe(prevFocused);
       resolve(res);
     };
@@ -241,14 +352,16 @@ export function showStudioPrompt(opts: StudioPromptOptions): Promise<string | nu
   return new Promise((resolve) => {
     let settled = false;
     let detachTrap: (() => void) | null = null;
+    const releaseInert = pushAppFrameInert();
 
     const finish = (val: string | null) => {
       if (settled) return;
       settled = true;
       document.removeEventListener("keydown", onEsc, true);
       if (detachTrap) detachTrap();
+      releaseInert();
       host.hidden = true;
-      host.innerHTML = "";
+      host.replaceChildren();
       restoreFocusSafe(prevFocused);
       resolve(val);
     };

@@ -86,7 +86,12 @@ function getWorker(): Worker | null {
   if (!workerInstance) {
     lastSyncedRegistryVersion = -1;
     workerSupportedRpcs.clear();
-    workerInstance = new Worker(new URL("./calc.worker.ts", import.meta.url), { type: "module" });
+    try {
+      workerInstance = new Worker(new URL("./calc.worker.ts", import.meta.url), { type: "module" });
+    } catch {
+      workerInstance = null;
+      return null;
+    }
     workerInstance.onmessage = (ev: MessageEvent<ExtendedWorkerMessage>) => {
       const msg = ev.data;
       if (!msg) return;
@@ -550,4 +555,46 @@ export async function runWorkerEvalDiscWarehouse(
       localAbortByChannel.delete(channel);
     }
   }
+}
+
+export function runEvalCenterTabInWorker(
+  payload: {
+    tab: "weapons" | "mindscapes" | "roi" | "discs";
+    slots: Array<SlotConfig | null>;
+    targetSlotIdx: number;
+    env: EnvConfig;
+    evalARef?: number;
+    onlyFourStar?: boolean;
+    includeRef?: boolean;
+  },
+  callOpts?: WorkerCallOptions
+): Promise<{ result: any; elapsedMs: number }> {
+  const id = seqId++;
+  const req: ExtendedWorkerRequest = {
+    id,
+    type: "EVAL_CENTER_TAB",
+    channel: "eval_center",
+    payload
+  };
+  return postWorkerRequest<any>(req, "eval_center", { latestWins: true, ...callOpts }, 25_000);
+}
+
+export function runSwapPresetComparisonsInWorker(
+  slots: Array<SlotConfig | null>,
+  env: EnvConfig,
+  callOpts?: WorkerCallOptions
+): Promise<{ result: Array<{ p: any; dps: number; dpr: number; sec: number; exposed: number }>; elapsedMs: number }> {
+  const id = seqId++;
+  const req: ExtendedWorkerRequest = {
+    id,
+    type: "SWAP_PRESET_COMPARISON",
+    channel: "swap_presets",
+    payload: { slots, env }
+  };
+  return postWorkerRequest<Array<{ p: any; dps: number; dpr: number; sec: number; exposed: number }>>(
+    req,
+    "swap_presets",
+    { latestWins: true, ...callOpts },
+    20_000
+  );
 }

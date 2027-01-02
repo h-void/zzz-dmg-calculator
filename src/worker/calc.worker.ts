@@ -12,13 +12,18 @@ import { computeDpsLeaderboard } from "../engine/dpsLeaderboard";
 import { computeGoldMatrix } from "../engine/goldMatrix";
 import {
   buildCompiledSlotKernel,
+  computeMindscapeLadder,
+  computeNextGoldROI,
   evalSlotDamage,
   findViableTeams,
   getCandidateSubKeys,
   optimizeTeamDiscsGlobal,
   optimizeWeaponForSlot,
+  rankDiscSetsForSlot,
+  rankWeaponsForSlot,
   simulateTeamV2
 } from "../engine/simulator";
+import { SWAP_PRESETS, makeDefaultSwapConfig } from "../engine/swapTimeline";
 import {
   IDX_AP,
   IDX_ATKF,
@@ -240,6 +245,41 @@ export type ExtendedWorkerRequest =
         env: EnvConfig;
         weightMode?: "weighted" | "uniform";
         excludeCurrentlyEquippedByTarget?: boolean;
+        registryVersion?: number;
+        chars?: Record<string, AgentDef>;
+        weps?: Record<string, WEngineDef>;
+        discSets?: Record<string, DiscSetDef>;
+        bangboos?: Record<string, BangbooDef>;
+        stageBuffs?: Record<string, StageBuffDef>;
+      };
+    }
+  | {
+      id: number;
+      type: "EVAL_CENTER_TAB";
+      channel?: string;
+      payload: {
+        tab: "weapons" | "mindscapes" | "roi" | "discs";
+        slots: Array<SlotConfig | null>;
+        targetSlotIdx: number;
+        env: EnvConfig;
+        evalARef?: number;
+        onlyFourStar?: boolean;
+        includeRef?: boolean;
+        registryVersion?: number;
+        chars?: Record<string, AgentDef>;
+        weps?: Record<string, WEngineDef>;
+        discSets?: Record<string, DiscSetDef>;
+        bangboos?: Record<string, BangbooDef>;
+        stageBuffs?: Record<string, StageBuffDef>;
+      };
+    }
+  | {
+      id: number;
+      type: "SWAP_PRESET_COMPARISON";
+      channel?: string;
+      payload: {
+        slots: Array<SlotConfig | null>;
+        env: EnvConfig;
         registryVersion?: number;
         chars?: Record<string, AgentDef>;
         weps?: Record<string, WEngineDef>;
@@ -886,7 +926,12 @@ export function optimizeSlotFromDiscPool(
   };
 }
 
-const SUPPORTED_EXTENDED_RPCS = ["SOLVE_ENDGAME_ROSTER", "EVAL_DISC_WAREHOUSE"] as const;
+const SUPPORTED_EXTENDED_RPCS = [
+  "SOLVE_ENDGAME_ROSTER",
+  "EVAL_DISC_WAREHOUSE",
+  "EVAL_CENTER_TAB",
+  "SWAP_PRESET_COMPARISON"
+] as const;
 
 if (typeof self !== "undefined") {
   // Announce extended RPC support immediately on worker boot so the very first UI call can route off-thread
@@ -1123,6 +1168,56 @@ if (typeof self !== "undefined") {
           ok: true,
           elapsedMs: Number((performance.now() - t0).toFixed(1)),
           result: res
+        };
+        self.postMessage(resp);
+        return;
+      }
+
+      if (req.type === "EVAL_CENTER_TAB") {
+        const { tab, slots, targetSlotIdx, env, evalARef, onlyFourStar, includeRef } = req.payload;
+        let evalRes: any;
+        if (tab === "weapons") {
+          evalRes = rankWeaponsForSlot(slots, targetSlotIdx, env, CHAR_MAP, SC_WEPS, evalARef ?? 5, {
+            onlyFourStar: Boolean(onlyFourStar)
+          });
+        } else if (tab === "mindscapes") {
+          evalRes = computeMindscapeLadder(slots, targetSlotIdx, env, CHAR_MAP, SC_WEPS);
+        } else if (tab === "roi") {
+          evalRes = computeNextGoldROI(slots, env, CHAR_MAP, SC_WEPS, Boolean(includeRef));
+        } else {
+          evalRes = rankDiscSetsForSlot(slots, targetSlotIdx, env, CHAR_MAP, SC_WEPS);
+        }
+        const resp: ExtendedWorkerMessage = {
+          id: req.id,
+          ok: true,
+          elapsedMs: Number((performance.now() - t0).toFixed(1)),
+          result: evalRes
+        };
+        self.postMessage(resp);
+        return;
+      }
+
+      if (req.type === "SWAP_PRESET_COMPARISON") {
+        const { slots, env } = req.payload;
+        const comparisons = (Object.values(SWAP_PRESETS) as any[]).map((p: any) => {
+          const testEnv = { ...env, swapConfig: makeDefaultSwapConfig(p.id), timelineCoupled: false };
+          const r = simulateTeamV2(slots, testEnv, CHAR_MAP, SC_WEPS, {
+            fastMode: false,
+            skipSoloBaseline: true
+          });
+          return {
+            p,
+            dps: r.teamActualDps,
+            dpr: r.teamDpr,
+            sec: r.cycleSec,
+            exposed: r.qaSwap?.exposedSec || 0
+          };
+        });
+        const resp: ExtendedWorkerMessage = {
+          id: req.id,
+          ok: true,
+          elapsedMs: Number((performance.now() - t0).toFixed(1)),
+          result: comparisons
         };
         self.postMessage(resp);
         return;

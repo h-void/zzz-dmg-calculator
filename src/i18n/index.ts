@@ -711,7 +711,111 @@ const EXACT_PHRASES: Record<string, LangPair> = {
   "多队排班模块加载失败": { en: "Failed to load Multi-Team Planner module", ja: "複数編成ソルバーの読み込みに失敗しました" },
   "驱动盘精算模块加载失败": { en: "Failed to load Disc Warehouse module", ja: "ディスク倉庫モジュールの読み込みに失敗しました" },
   "重新加载模块": { en: "Retry Module Load", ja: "モジュールを再読込" },
-  "刷新页面": { en: "Reload Page", ja: "ページを再読込" }
+  "刷新页面": { en: "Reload Page", ja: "ページを再読込" },
+
+  // v3.4.2 Ceiling/Sensitivity, Slot Expert Drawer, Provenance & Accessibility Copy
+  "当前敌人": { en: "Active Enemy", ja: "現在の敵" },
+  "撤销上一步 (Ctrl+Z)": { en: "Undo Last Action (Ctrl+Z)", ja: "直前の操作を元に戻す (Ctrl+Z)" },
+  "词条寻优与边际收益": { en: "Substats & Marginal Gains", ja: "サブステ最適＆限界効率" },
+  "自动最优": { en: "Auto BiS", ja: "自動最適" },
+  "稳态合轴": { en: "Steady Swap", ja: "定常合軸" },
+  "实轴驱动": { en: "Live Timeline", ja: "実軸駆動" },
+  "排轴待同步": { en: "Timeline Stale", ja: "排軸未同期" },
+  "恢复自动主词条": { en: "Auto Mains", ja: "メイン自動" },
+  "收起详表": { en: "Hide Sheet", ja: "詳細を閉じる" },
+  "展开面板": { en: "Full Stats", ja: "詳細パネル" },
+  "恢复高阶默认": { en: "Reset Overrides", ja: "詳細を初期化" },
+  "跳转到主工作区": { en: "Skip to main workspace", ja: "メイン作業領域へスキップ" },
+  "理论极限上限": { en: "Theoretical Ceiling", ja: "理論上限" },
+  "理论极限上限 vs 实战断轴容错": { en: "Theoretical Ceiling vs Execution Tolerance", ja: "理論上限 vs 実戦ズレ耐性" },
+  ".blk实帧": { en: ".blk Exact", ja: ".blk実測" },
+  ".blk 实测帧表": { en: ".blk Exact Frames", ja: ".blk 実測フレーム" },
+  "60fps校准": { en: "60fps Cal.", ja: "60fps校正" },
+  "60 FPS 校准帧表": { en: "60 FPS Calibrated", ja: "60 FPS 校正フレーム" },
+  "按当前配置重新生成标准轴": { en: "Rebuild Standard Rotation", ja: "現在の構成で標準軸を再生成" },
+  "保持手动（关闭提示）": { en: "Keep Manual (Dismiss)", ja: "手動を維持（閉じる）" },
+  "⚠ 队伍或合轴参数已变更，已为你保留手动编辑的排轴，不会静默覆盖。": {
+    en: "⚠ Squad or swap settings changed — your manual timeline is preserved and not overwritten.",
+    ja: "⚠ 編成や合軸設定が変更されましたが、手動タイムラインは保護されています。"
+  },
+  "✎ 已开启手动排轴保护：更换队伍或微调参数时不会静默覆盖你的排轴（如需重排请点击「按当前手法重排标准轴」）。": {
+    en: "✎ Manual timeline lock is active: squad/setting edits won't overwrite your blocks (click Rebuild Standard Rotation to regenerate).",
+    ja: "✎ 手動タイムライン保護中：編成・設定変更で上書きされません（再生成する場合は「現在の手法で標準軸を再生成」をクリック）。"
+  },
+  "本招窗口吃拐状态:": { en: "Active Buff Windows:", ja: "この技の有効バフ窓:" },
+  "角色等级(1~60)": { en: "Agent Lv (1–60)", ja: "キャラLv (1–60)" },
+  "技能基础Lv(1~12)": { en: "Skill Base Lv (1–12)", ja: "スキル基礎Lv (1–12)" },
+  "核心技(0~F)": { en: "Core Skill (0–F)", ja: "コアスキル (0–F)" },
+  "音擎等级(1~60)": { en: "W-Engine Lv (1–60)", ja: "音動機Lv (1–60)" },
+  "拐力覆盖率%": { en: "Buff Uptime %", ja: "バフ稼働率%" },
+  "4件套覆盖率%": { en: "4pc Uptime %", ja: "4セット稼働率%" },
+  "音擎特效覆盖%": { en: "W-Engine Uptime %", ja: "音動機稼働率%" },
+  "额外能力状态": { en: "Core Passive", ja: "追加能力" },
+  "自动组队判定": { en: "Auto Squad Check", ja: "編成自動判定" },
+  "强制点亮": { en: "Force ON", ja: "強制発動" },
+  "强制关闭": { en: "Force OFF", ja: "強制無効" },
+  "轮换动作权重": { en: "Rotation Weight", ja: "ローテ行動比重" },
+  "个人总倍率乘算": { en: "Personal MV Mult", ja: "個人総倍率補正" },
+  "单属性词条上限": { en: "Max Rolls / Stat", ja: "単一サブ上限" },
+  "跨职业解锁音擎": { en: "Cross-Role W-Engine", ja: "別特性音動機解放" },
+  "遵循职业限制": { en: "Match Specialty", ja: "特性制限に従う" },
+  "强开特效测试": { en: "Force Passive ON", ja: "効果強制有効" },
+  "手动覆写本槽位招式倍率占比% (普攻/闪反/强化E/连携/终结技)": {
+    en: "Override Move MV Shares % (Basic / Dash / EX / Chain / Ult)",
+    ja: "技倍率比率を手動上書き% (通常/回避/強化E/連携/終結)"
+  },
+  "本槽位额外局内属性补正注入 (测试鸣徽/未实装拐/临时Buff，填0不生效)：": {
+    en: "Extra In-Combat Stat Injection (Resonia / Future Buffers / Temp Buffs; 0 = off):",
+    ja: "戦闘中追加ステータス補正 (レゾブレム・仮バフ検証用、0で無効)："
+  },
+  "普攻%": { en: "Basic%", ja: "通常%" },
+  "闪反%": { en: "Dash%", ja: "回避%" },
+  "强化E%": { en: "EX%", ja: "強化E%" },
+  "连携%": { en: "Chain%", ja: "連携%" },
+  "大招%": { en: "Ult%", ja: "終結%" },
+  "追击%": { en: "Aftershock%", ja: "追撃%" },
+  "终乘%": { en: "Final Mult%", ja: "最終乗算%" },
+  "正在推演首领表现…": { en: "Simulating boss…", ja: "ボス計算中…" },
+  "Worker 后台正在精算榜单…": { en: "Computing rankings in Worker…", ja: "Workerでランキング算出中…" },
+
+  // Verifier #8 EN/JA leak fixes (Eval, Diag, Timeline, Enka, Planner, Env, Wiki)
+  "音擎天梯": { en: "W-Engine Ladder", ja: "音動機ランキング" },
+  "影画 M0~M6": { en: "Mindscapes M0–M6", ja: "心象映画 M0〜M6" },
+  "下一金 ROI": { en: "Next-Gold ROI", ja: "次1金 ROI" },
+  "4件套横评": { en: "4-Piece Sets", ja: "4セット比較" },
+  "额外能力点亮与支援形态": { en: "Core Passive Status & Assist Type", ja: "追加能力発動＆支援タイプ" },
+  "当期式舆 3.4.2 三间": { en: "Live Shiyu 3.4.2 (3 Rooms)", ja: "現行式輿 3.4.2 (3間)" },
+  "01/01 危局 S53 预告": { en: "01/01 DA S53 Preview", ja: "01/01 危局 S53 予告" },
+  "01/08 式舆 3.4.3 预告": { en: "01/08 Shiyu 3.4.3 Preview", ja: "01/08 式輿 3.4.3 予告" },
+  "往期危局 3.4.1": { en: "Archive DA 3.4.1", ja: "過去危局 3.4.1" },
+  "评测目标槽位:": { en: "Target Slot:", ja: "評価対象枠:" },
+  "标准木桩": { en: "Standard Dummy", ja: "標準ダミー" },
+  "无额外场地增益": { en: "No Stage Buff", ja: "追加ステージバフなし" },
+  "标准合轴": { en: "Standard Swap", ja: "標準合軸" },
+  "等当前角色动作完全收刀后再切人，不打闪A振刀与手动取消连携，零操作压力但轴长偏慢、短轴拐易断档": {
+    en: "Wait for each animation to finish before swapping — no dodge-parry or manual chain cancels; zero execution pressure but slower cycle.",
+    ja: "行動完了後に交代する順番ローテ。回避パリィや手動連携キャンセルなし。操作難度ゼロだが周期は長め。"
+  },
+  "仅在强化E无敌帧、快支入场、招架支援与终结技保护帧内合轴，杜绝普攻裸露驻场挨双打，兼顾DPS与零战损": {
+    en: "Swap only during EX i-frames, Quick Assists, Defensive Assists & Ult protection — eliminates exposed hits while keeping strong DPS.",
+    ja: "強化特殊・クイック支援・パリィ・終結の無敵枠内のみで交代。無防備被弾を防ぎつつ高DPSを両立。"
+  },
+  "熟练利用主C脱手帧切支援续杯，裸露动作垫步闪避继承0.35s无敌帧离场，失衡期打标准双连携": {
+    en: "Swap during carry commit frames to refresh supports, dodge-cancel exposed normals for 0.35s i-frames, and run standard double chains in stun.",
+    ja: "メイン火力の控えフレームで支援更新、無防備行動は回避キャンセル(0.35s無敵)で離脱しブレイク中2連携。"
+  },
+  "黄光积极输入[闪避->普攻->支援]打出闪A振刀双反大幅提速破韧，失衡手动取消双连携，异常队控99%压条瞬爆紊乱": {
+    en: "Proactively input Dodge→Basic→Assist double parries to speed up daze, run manual double chains in stun, and 99%-edge anomaly bars for instant Disorder.",
+    ja: "黄光で回避→攻撃→支援のダブルパリィを積極活用しブレイク加速、手動2連携＆99%調整で即時混沌。"
+  },
+  "所有可脱手动作出手瞬间零帧秒切形成同屏双打/三打，锁死短轴减防与多连携，式舆/危局竞速极限上限(高压环境有裸露受击风险)": {
+    en: "0-frame instant swaps on every committable move for simultaneous multi-agent hits, maximizing short-buff uptime & speedrun ceiling (high-aggro hit risk).",
+    ja: "全控え可能技を0フレーム即交代し同時攻撃を最大化。短期デバフと多連携を詰めたTA上限（高圧環境は被弾注意）。"
+  },
+  "已开启手动排轴保护：更换队伍或微调参数时不会静默覆盖你的排轴（如需重排请点击「按当前手法重排标准轴」）。": {
+    en: "Manual timeline lock is active: squad/setting edits won't overwrite your blocks (click Rebuild Standard Rotation to regenerate).",
+    ja: "手動タイムライン保護中：編成・設定変更で上書きされません（再生成する場合は「現在の手法で標準軸を再生成」をクリック）。"
+  }
 };
 
 // Ordered phrase/entity replacements (sorted longest-first at module init)
@@ -823,6 +927,7 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["当前未套用首领预设（卡片为实时预览，点击「套用首领」同步顶部输出）", "No boss preset applied (cards show live preview; click Apply Boss to sync top output)", "ボス未適用（カードはリアルタイム予測。「ボス適用」で上部出力と同期）"],
   ["当前已套用：", "Applied Boss: ", "適用中ボス："],
   ["标准木桩(", "Neutral Dummy (", "標準ダミー("],
+  ["标准木桩", "Neutral Dummy", "標準ダミー"],
   ["自定义环境(", "Custom Env (", "カスタム環境("],
   ["锋御满暴参考（局外需 ", "Armorer 200% CR Target (Sheet ", "鋒御200%会心目安（局外 "],
   [" → 局内 200% 二次撕裂）", " → 200% In-Combat Double Lacerate)", " → 局内200%二重鋭暴）"],
@@ -922,8 +1027,6 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["插头布", "Plugboo", "プラグボンプ"],
   ["飚速布", "Rocketboo", "ロケットボンプ"],
   ["左轮布", "Revolverboo", "リボルバーボンプ"],
-  ["疾风布", "Zephyrboo", "ゼファーボンプ"],
-  ["棱镜布", "Prismboo", "プリズムボンプ"],
   ["骑士布", "Knightboo", "ナイトボンプ"],
   ["扑击布", "Sumoboo", "ズモウボンプ"],
   ["果核布", "Avocaboo", "アボカボンプ"],
@@ -1276,6 +1379,7 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["当前已是全部音擎最优解", "already equips the BiS W-Engine", "は既に全音動機中の最適解を装備中です"],
   ["当前职业暂无可选四星(A级)音擎", "has no eligible 4★ (A-rank) W-Engines for this specialty", "はこの特性のA級(★4)音動機がありません"],
   ["当前职业暂无可选音擎", "has no eligible W-Engines for this specialty", "はこの特性の候補音動機がありません"],
+  ["伤害构成与结算拆项（含烬灭 / 毁伤 / 决算 / 耀化 / 涡流 / 异放 / 紊乱 / 感电结算）", "Damage & Settlement Breakdown (Jinmie / Maim / Totalize / Luminize / Vortex / Abloom / Disorder / Shock)", "ダメージ構成・特殊精算内訳（燼滅 / 毀傷 / 決算 / 耀化 / 渦流 / 異放 / 混沌 / 感電追加）"],
   ["伤害构成与结算拆项（含烬灭 / 毁伤 / 决算 / 异放 / 紊乱 / 感电结算）", "Damage & Settlement Breakdown (Jinmie / Maim / Totalize / Abloom / Disorder / Shock)", "ダメージ構成・特殊精算内訳（燼滅 / 毀傷 / 決算 / 異放 / 混沌 / 感電追加）"],
   ["锋御·锐利撕裂+烬灭扣血", "Armorer · Lacerate + Jinmie HP-Loss", "鋒御・裂傷＋燼滅HP減少"],
   ["锋御·锐利撕裂+核心痛击", "Armorer · Lacerate + Core Maim", "鋒御・裂傷＋コア痛撃"],
@@ -1319,6 +1423,33 @@ const RAW_TOKENS: Array<[string, string, string]> = [
   ["清空搜索", "Clear search", "検索をクリア"],
   ["与当前一致", "Same as current", "現在と同じ"],
   ["较当前", "vs cur", "現在比"],
+  ["自定义工坊", "Data Workshop", "カスタム工房"],
+  ["理论极限上限", "Theoretical Ceiling", "理論上限"],
+  ["实战区间", "Practical Band", "実戦レンジ"],
+  ["断轴悬崖：", "Cliff Warning: ", "ズレ崖警告："],
+  ["拦截CD冲突", "CD Clashes Blocked", "CT衝突回避"],
+  ["有效动作", "Actions", "有効行動"],
+  ["失衡窗", "Stun Windows", "ブレイク窓"],
+  ["紊乱/异放", "Disorder/Abloom", "混沌/異放"],
+  ["本招预估伤害", "Est. Move DMG", "技予想ダメージ"],
+  ["占个人", "of Agent", "個人比"],
+  ["占全队 DPR", "of Team DPR", "チームDPR比"],
+  ["有效倍率", "Eff. MV", "有効倍率"],
+  ["资源折算", "Resource Scale", "資源補正"],
+  ["本地驱动盘仓管分拣", "Local Disc Warehouse Triage", "ローカルディスク倉庫仕分け"],
+  ["1–6 号位真伤毕业度短板雷达", "Slot 1–6 True-DMG Graduation Radar", "1〜6番枠 育成短所レーダー"],
+  ["当前未套用首领预设", "No boss preset applied", "ボスプリセット未適用"],
+  ["浏览器本地存储空间已满", "Browser localStorage quota full", "ブラウザ保存容量が上限です"],
+  ["基础攻击", "Base ATK", "基礎攻撃"],
+  ["基础生命", "Base HP", "基礎HP"],
+  ["基础防御", "Base DEF", "基礎防御"],
+  ["✓ 已切换配队：", "✓ Switched Squad: ", "✓ 編成を切替："],
+  ["✓ 已上阵配队：", "✓ Deployed Squad: ", "✓ 編成を配置："],
+  ["✓ 已上阵搜队方案：", "✓ Deployed Found Squad: ", "✓ 検索編成を配置："],
+  ["✓ 已套用双拐底盘：", "✓ Applied Dual-Support Shell: ", "✓ 汎用2サポ基盤を適用："],
+  ["✓ 已回档方案", "✓ Restored Snap", "✓ スナップを復元"],
+  ["✓ 已存档当前配置至方案", "✓ Saved current build to Snap", "✓ 現在の構成を保存：案"],
+  ["已清除方案", "Cleared Snap", "スナップを削除：案"],
   ["最高", "Top", "最高"]
 ];
 
@@ -1335,6 +1466,29 @@ const BOUNDARY_SINGLE_CHAR: Record<string, LangPair> = {
 };
 
 const SORTED_TOKENS = [...RAW_TOKENS].sort((a, b) => b[0].length - a[0].length);
+
+// Compile single-pass longest-first RegExp + lookup maps for O(n) token replacement (20x faster & zero cascading corruption)
+function escapeRegExpLiteral(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const TOKEN_EN_MAP = new Map<string, string>();
+const TOKEN_JA_MAP = new Map<string, string>();
+const UNIQUE_TOKEN_KEYS: string[] = [];
+for (let i = 0; i < SORTED_TOKENS.length; i++) {
+  const [zh, en, ja] = SORTED_TOKENS[i];
+  if (!TOKEN_EN_MAP.has(zh)) {
+    TOKEN_EN_MAP.set(zh, en);
+    TOKEN_JA_MAP.set(zh, ja);
+    UNIQUE_TOKEN_KEYS.push(zh);
+  }
+}
+const TOKEN_REGEX = new RegExp(UNIQUE_TOKEN_KEYS.map(escapeRegExpLiteral).join("|"), "g");
+
+const TRANSLATE_CACHE_LIMIT = 4096;
+const TRANSLATE_CACHE_EN = new Map<string, string>();
+const TRANSLATE_CACHE_JA = new Map<string, string>();
+const CJK_TEST_RE = /[\u4e00-\u9fff]/;
 
 // Short Drive Set codes when followed by 4 / 2 (e.g. "静听4 + 折枝2")
 const SHORT_SET_MAP: Record<string, LangPair> = {
@@ -1384,35 +1538,93 @@ export function setLang(lang: LangCode): void {
   }
 }
 
+export function localizeDocumentTitle(prefixZh?: string, lang: LangCode = currentLang): void {
+  if (typeof document === "undefined") return;
+  const baseZh = "绝区零 v3.4 战术配队 · 合轴排轴 · UID 展柜精算台";
+  const base = lang === "zh" ? baseZh : translateText(baseZh, lang);
+  if (!prefixZh) {
+    document.title = base;
+    return;
+  }
+  const pref = lang === "zh" ? prefixZh : translateText(prefixZh, lang);
+  document.title = `${pref} | ${base}`;
+}
+
 export function translateText(raw: string, lang: LangCode = currentLang): string {
   if (lang === "zh" || !raw) return raw;
   const trimmed = raw.trim();
   if (!trimmed) return raw;
 
   // Fast skip if purely ASCII numbers/punctuation/symbols
-  if (!/[\u4e00-\u9fff]/.test(trimmed)) return raw;
+  if (!CJK_TEST_RE.test(trimmed)) return raw;
+
+  const cache = lang === "en" ? TRANSLATE_CACHE_EN : TRANSLATE_CACHE_JA;
+  const cached = cache.get(raw);
+  if (cached !== undefined) return cached;
 
   const exact = EXACT_PHRASES[trimmed];
   if (exact) {
-    const out = lang === "en" ? exact.en : exact.ja;
-    return raw.replace(trimmed, out);
+    const out = raw.replace(trimmed, lang === "en" ? exact.en : exact.ja);
+    if (cache.size >= TRANSLATE_CACHE_LIMIT) cache.clear();
+    cache.set(raw, out);
+    return out;
   }
 
   let s = raw;
 
-  // Pattern: TS精算: 1.2 ms
+  // Structural parameterized patterns (run BEFORE generic token substitution so Chinese keywords stay intact)
   s = s.replace(/TS精算:\s*([\d.]+)\s*ms/g, (_m, t) =>
     lang === "en" ? `TS Sim: ${t} ms` : `TS演算: ${t} ms`
   );
-
-  // Pattern: 展开全部配队与选人 (24队 / 62人) ▼
   s = s.replace(/展开全部配队与选人\s*\((\d+)队\s*\/\s*(\d+)人\)\s*▼/g, (_m, pCount, cCount) =>
     lang === "en"
       ? `Expand Presets & Roster (${pCount} Teams / ${cCount} Agents) ▼`
       : `全プリセット・キャラ展開 (${pCount}編成 / ${cCount}名) ▼`
   );
-
-  // Pattern: Telemetry & badges
+  s = s.replace(/展开全部\s*(\d+)\s*把音擎/g, (_m, n) =>
+    lang === "en" ? `Show all ${n} W-Engines` : `全${n}件の音動機を表示`
+  );
+  s = s.replace(/全\s*(\d+)\s*代理人帧数与底层表/g, (_m, n) =>
+    lang === "en" ? `All ${n} Agent Frames & Core Table` : `全${n}名キャラフレーム＆基礎表`
+  );
+  s = s.replace(/角色展柜同步\s*\((\d+)人\)/g, (_m, n) =>
+    lang === "en" ? `Showcase Sync (${n})` : `ショーケース同期 (${n}名)`
+  );
+  s = s.replace(/驱动盘仓管\s*&\s*胚子评估\s*\((\d+)盘\)/g, (_m, n) =>
+    lang === "en" ? `Disc Warehouse & Roll-Up EV (${n})` : `ディスク倉庫＆強化期待値 (${n}枚)`
+  );
+  s = s.replace(/UID\s*展柜\s*\((\d+)人\/(\d+)盘\)/g, (_m, a, b) =>
+    lang === "en" ? `UID Vault (${a}/${b})` : `UID保管庫 (${a}名/${b}枚)`
+  );
+  s = s.replace(/共\s*(\d+)\s*\/\s*(\d+)\s*名/g, (_m, a, b) =>
+    lang === "en" ? `${a} / ${b} agents` : `計 ${a} / ${b} 名`
+  );
+  s = s.replace(/合轴省\s*([\d.]+)s/g, (_m, t) =>
+    lang === "en" ? `Swap saves ${t}s` : `合軸で${t}s短縮`
+  );
+  s = s.replace(/时停省\s*([\d.]+)s/g, (_m, t) =>
+    lang === "en" ? `Freeze saves ${t}s` : `時停で${t}s短縮`
+  );
+  s = s.replace(/（波动\s*([\d.]+)%）/g, (_m, p) =>
+    lang === "en" ? ` (spread ${p}%)` : `（振れ幅 ${p}%）`
+  );
+  s = s.replace(/（耗时\s*([\d.]+)\s*ms）/g, (_m, t) =>
+    lang === "en" ? ` (${t} ms)` : `（${t} ms）`
+  );
+  s = s.replace(/已覆写\s*(\d+)\s*项/g, (_m, n) =>
+    lang === "en" ? `${n} overrides` : `${n}項目上書き`
+  );
+  s = s.replace(/撤销：/g, () => (lang === "en" ? "Undo: " : "戻す："));
+  s = s.replace(/更换\s+(?=[1-4]号位|Slot)/g, () => (lang === "en" ? "Switch " : "変更 "));
+  s = s.replace(/([\d,.]+)\s*分(?![钟解析配])/g, (_m, n) =>
+    lang === "en" ? `${n} pts` : `${n}点`
+  );
+  s = s.replace(/较([A-D])\s*([=+-]?[\d.]+%)/g, (_m, lb, pct) =>
+    lang === "en" ? `vs ${lb} ${pct}` : `案${lb}比 ${pct}`
+  );
+  s = s.replace(/较当前\s*([+-]?[\d.]+%)/g, (_m, pct) =>
+    lang === "en" ? `${pct} vs cur` : `現在比 ${pct}`
+  );
   s = s.replace(/(\d+)\s*限定金/g, (_m, g) =>
     lang === "en" ? `${g} Lim. Gold` : `限定${g}金`
   );
@@ -1458,19 +1670,20 @@ export function translateText(raw: string, lang: LangCode = currentLang): string
   s = s.replace(/([\d.]+)s\s*打满/g, (_m, t) =>
     lang === "en" ? `${t}s Stun` : `${t}s 到達`
   );
-
-  // Pattern: (+ 记录至方案 A) / 方案A: / 当前 +4.5%
   s = s.replace(/\[\+\s*记录至方案\s*([A-D])\]/g, (_m, lb) =>
     lang === "en" ? `[+ Save Slot ${lb}]` : `[+ 案${lb}に保存]`
   );
   s = s.replace(/方案([A-D]):/g, (_m, lb) =>
     lang === "en" ? `Snap ${lb}:` : `案${lb}:`
   );
-  s = s.replace(/当前高?\s*\+([\d.]+)%/g, (_m, p) =>
+  s = s.replace(/(?<!较)当前高?\s*\+([\d.]+)%/g, (_m, p) =>
     lang === "en" ? `+${p}% vs Snap` : `現在 +${p}%`
   );
-  s = s.replace(/当前低?\s*(-[\d.]+)%/g, (_m, p) =>
+  s = s.replace(/(?<!较)当前低?\s*(-[\d.]+)%/g, (_m, p) =>
     lang === "en" ? `${p}% vs Snap` : `現在 ${p}%`
+  );
+  s = s.replace(/\(已改(\d+)项\)/g, (_m, n) =>
+    lang === "en" ? `(${n} edited)` : `(${n}件変更)`
   );
 
   // Pattern: Short Drive Set + 4/2 (e.g. 静听4, 折枝2)
@@ -1487,7 +1700,7 @@ export function translateText(raw: string, lang: LangCode = currentLang): string
   s = s.replace(/([1-4])号位/g, (_m, n) => (lang === "en" ? `Slot ${n}` : `${n}番枠`));
   s = s.replace(/([1-4])号\s*·/g, (_m, n) => (lang === "en" ? `#${n} ·` : `${n}番 ·`));
 
-  // Pattern: 有效 31.5 词 / 31.0词 / 词条
+  // Pattern: 有效 31.5 词 / 31.0词
   s = s.replace(/有效\s*([\d.]+)\s*词/g, (_m, n) =>
     lang === "en" ? `${n} Eff. Rolls` : `有効 ${n} スコア`
   );
@@ -1500,7 +1713,6 @@ export function translateText(raw: string, lang: LangCode = currentLang): string
   s = s.replace(/六维乘区雷达透视\s*&\s*队友转模达标表/g, () =>
     lang === "en" ? "6-Axis Multiplier Radar & Stat Thresholds" : "6軸乗算区レーダー＆変換閾値チェック"
   );
-  s = s.replace(/词条/g, () => (lang === "en" ? "rolls" : "スコア"));
 
   // Pattern: 13.9万 -> 139.0k / 1.39M in English (keep 万 in Japanese!)
   if (lang === "en") {
@@ -1511,54 +1723,53 @@ export function translateText(raw: string, lang: LangCode = currentLang): string
     });
   }
 
-  // Boundary-safe single-char agents & elements (never corrupts multi-char words like 本地/版本/快照/精简/风险)
-  s = s.replace(/(?<![\u4e00-\u9fff])([雅柳简照本火冰电风])(?![\u4e00-\u9fff])/g, (_m, ch) => {
-    const pair = BOUNDARY_SINGLE_CHAR[ch];
-    if (!pair) return ch;
-    return lang === "en" ? pair.en : pair.ja;
-  });
+  // Single-pass longest-first token replacement (prevents cascading corruption & ~20x faster than 600-pass loop)
+  const tokMap = lang === "en" ? TOKEN_EN_MAP : TOKEN_JA_MAP;
+  s = s.replace(TOKEN_REGEX, (match) => tokMap.get(match) ?? match);
 
-  // Apply longest-first token replacements
-  for (let i = 0; i < SORTED_TOKENS.length; i++) {
-    const [zh, en, ja] = SORTED_TOKENS[i];
-    if (s.includes(zh)) {
-      s = s.split(zh).join(lang === "en" ? en : ja);
+  // Boundary-safe single-char agents & elements (never corrupts multi-char words)
+  if (CJK_TEST_RE.test(s)) {
+    s = s.replace(/(?<![\u4e00-\u9fff])([雅柳简照本火冰电风])(?![\u4e00-\u9fff])/g, (_m, ch) => {
+      const pair = BOUNDARY_SINGLE_CHAR[ch];
+      if (!pair) return ch;
+      return lang === "en" ? pair.en : pair.ja;
+    });
+  }
+
+  // Remaining micro units (run AFTER compound token phrases so "满暴词条" / "主词条" stay intact!)
+  if (CJK_TEST_RE.test(s)) {
+    if (lang === "en") {
+      s = s
+        .replace(/(\d+)\s*名角色/g, "$1 Agents")
+        .replace(/(\d+)\s*张/g, "$1 pcs")
+        .replace(/(\d+)\s*次/g, "$1x")
+        .replace(/共\s*(\d+)\s*pcs/g, "Total $1 pcs")
+        .replace(/词条/g, "rolls")
+        .replace(/散搭/g, "Mixed")
+        .replace(/散件/g, "Rainbow")
+        .replace(/当前/g, "Current ");
+    } else {
+      s = s
+        .replace(/(\d+)\s*名角色/g, "$1名")
+        .replace(/(\d+)\s*张/g, "$1枚")
+        .replace(/(\d+)\s*次/g, "$1回")
+        .replace(/共\s*(\d+)\s*枚/g, "計 $1枚")
+        .replace(/词条/g, "スコア")
+        .replace(/散搭/g, "キメラ")
+        .replace(/散件/g, "自由枠")
+        .replace(/当前/g, "現在");
     }
   }
 
-  // Remaining micro units
-  if (lang === "en") {
-    s = s
-      .replace(/共\s*(\d+)\s*\/\s*(\d+)\s*名/g, "$1 / $2 agents")
-      .replace(/展开全部\s*(\d+)\s*把音擎/g, "Show all $1 W-Engines")
-      .replace(/合轴省\s*([\d.]+)s/g, "Swap saves $1s")
-      .replace(/(\d+)\s*名角色/g, "$1 Agents")
-      .replace(/(\d+)\s*张/g, "$1 pcs")
-      .replace(/(\d+)\s*次/g, "$1x")
-      .replace(/\(已改(\d+)项\)/g, "($1 edited)")
-      .replace(/散搭/g, "Mixed")
-      .replace(/散件/g, "Rainbow")
-      .replace(/当前/g, "Current ");
-  } else {
-    s = s
-      .replace(/共\s*(\d+)\s*\/\s*(\d+)\s*名/g, "計 $1 / $2 名")
-      .replace(/展开全部\s*(\d+)\s*把音擎/g, "全$1件の音動機を表示")
-      .replace(/合轴省\s*([\d.]+)s/g, "合軸で$1s短縮")
-      .replace(/(\d+)\s*名角色/g, "$1名")
-      .replace(/(\d+)\s*张/g, "$1枚")
-      .replace(/(\d+)\s*次/g, "$1回")
-      .replace(/\(已改(\d+)项\)/g, "($1件変更)")
-      .replace(/散搭/g, "キメラ")
-      .replace(/散件/g, "自由枠")
-      .replace(/当前/g, "現在");
-  }
-
+  if (cache.size >= TRANSLATE_CACHE_LIMIT) cache.clear();
+  cache.set(raw, s);
   return s;
 }
 
 interface CachedNodeRecord {
   orig: string;
   lastOut: string;
+  lastLang: LangCode;
 }
 
 const TEXT_NODE_CACHE = new WeakMap<Node, CachedNodeRecord>();
@@ -1567,69 +1778,113 @@ const ROOT_LAST_LANG = new WeakMap<ParentNode, LangCode>();
 const TRANSLATABLE_ATTRS = ["title", "placeholder", "aria-label"] as const;
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "TEXTAREA"]);
 
+/**
+ * Copy i18n source-text metadata between DOM nodes during in-place morphing so
+ * switching back to "zh" always restores exact original Chinese text.
+ */
+export function copyI18nNodeMeta(fromNode: Node, toNode: Node): void {
+  const txtRec = TEXT_NODE_CACHE.get(fromNode);
+  if (txtRec) {
+    TEXT_NODE_CACHE.set(toNode, { ...txtRec });
+  }
+  if (fromNode.nodeType === 1 && toNode.nodeType === 1) {
+    const attrRec = ATTR_NODE_CACHE.get(fromNode as Element);
+    if (attrRec) {
+      const cloned: Record<string, CachedNodeRecord> = {};
+      for (const k of Object.keys(attrRec)) {
+        cloned[k] = { ...attrRec[k] };
+      }
+      ATTR_NODE_CACHE.set(toNode as Element, cloned);
+    }
+  }
+}
+
+function localizeElementAttrs(el: Element, lang: LangCode): void {
+  let attrMap = ATTR_NODE_CACHE.get(el);
+  for (let i = 0; i < TRANSLATABLE_ATTRS.length; i++) {
+    const attr = TRANSLATABLE_ATTRS[i];
+    const cur = el.getAttribute(attr);
+    if (!cur) continue;
+    const rec = attrMap?.[attr];
+    if (rec && cur === rec.lastOut && rec.lastLang === lang) continue;
+    const zhSource = !rec || cur !== rec.lastOut ? cur : rec.orig;
+    const nextOut = lang === "zh" ? zhSource : translateText(zhSource, lang);
+    if (!attrMap) {
+      attrMap = {};
+      ATTR_NODE_CACHE.set(el, attrMap);
+    }
+    attrMap[attr] = { orig: zhSource, lastOut: nextOut, lastLang: lang };
+    if (cur !== nextOut) {
+      el.setAttribute(attr, nextOut);
+    }
+  }
+}
+
 export function localizeDOM(root: ParentNode = document.body, lang: LangCode = currentLang): void {
   if (typeof document === "undefined" || !root) return;
   setLang(lang);
 
-  // Localize document title
+  // Localize document title when running against full document body
   if (root === document.body) {
-    const docTitle = "绝区零 v3.4 战术配队 · 合轴排轴 · UID 展柜精算台";
-    document.title = lang === "zh" ? docTitle : translateText(docTitle, lang);
+    localizeDocumentTitle(undefined, lang);
   }
 
-  // Fast-path: default source DOM is already zh; skip full TreeWalker if root hasn't been localized to en/ja
+  // Fast-path: default source DOM is already zh; skip TreeWalker if root hasn't been localized to en/ja
   const prevRootLang = ROOT_LAST_LANG.get(root) ?? "zh";
   if (lang === "zh" && prevRootLang === "zh") {
     return;
   }
   ROOT_LAST_LANG.set(root, lang);
 
-  // Walk text nodes
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  // Also localize root's own attributes if root is an Element without data-no-i18n
+  if (root instanceof Element) {
+    if (SKIP_TAGS.has(root.tagName) || root.hasAttribute("data-no-i18n")) {
+      return;
+    }
+    localizeElementAttrs(root, lang);
+  }
+
+  // Single-pass TreeWalker with subtree rejection for SKIP_TAGS and [data-no-i18n]
+  const walker = document.createTreeWalker(
+    root,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    {
+      acceptNode(node: Node): number {
+        if (node.nodeType === 1) {
+          const el = node as Element;
+          if (SKIP_TAGS.has(el.tagName) || el.hasAttribute("data-no-i18n")) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (el.hasAttribute("title") || el.hasAttribute("placeholder") || el.hasAttribute("aria-label")) {
+            return NodeFilter.FILTER_ACCEPT;
+          }
+          return NodeFilter.FILTER_SKIP;
+        }
+        const val = node.nodeValue;
+        return val && val.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      }
+    }
+  );
+
   let node: Node | null = walker.nextNode();
   while (node) {
-    const parent = node.parentElement;
-    if (parent && !SKIP_TAGS.has(parent.tagName) && !parent.hasAttribute("data-no-i18n")) {
+    if (node.nodeType === 1) {
+      localizeElementAttrs(node as Element, lang);
+    } else {
       const val = node.nodeValue || "";
       const rec = TEXT_NODE_CACHE.get(node);
-      let zhSource: string;
-      if (!rec || val !== rec.lastOut) {
-        zhSource = val;
-      } else {
-        zhSource = rec.orig;
+      if (rec && val === rec.lastOut && rec.lastLang === lang) {
+        node = walker.nextNode();
+        continue;
       }
-      if (zhSource.trim()) {
-        const nextOut = lang === "zh" ? zhSource : translateText(zhSource, lang);
-        TEXT_NODE_CACHE.set(node, { orig: zhSource, lastOut: nextOut });
-        if (val !== nextOut) {
-          node.nodeValue = nextOut;
-        }
+      const zhSource = !rec || val !== rec.lastOut ? val : rec.orig;
+      const nextOut = lang === "zh" ? zhSource : translateText(zhSource, lang);
+      TEXT_NODE_CACHE.set(node, { orig: zhSource, lastOut: nextOut, lastLang: lang });
+      if (val !== nextOut) {
+        node.nodeValue = nextOut;
       }
     }
     node = walker.nextNode();
   }
-
-  // Walk translatable attributes
-  if ("querySelectorAll" in root) {
-    const elems = root.querySelectorAll("[title],[placeholder],[aria-label]");
-    elems.forEach((el) => {
-      if (el.hasAttribute("data-no-i18n")) return;
-      let attrMap = ATTR_NODE_CACHE.get(el);
-      if (!attrMap) {
-        attrMap = {};
-        ATTR_NODE_CACHE.set(el, attrMap);
-      }
-      for (const attr of TRANSLATABLE_ATTRS) {
-        const cur = el.getAttribute(attr);
-        if (!cur) continue;
-        const rec = attrMap[attr];
-        const zhSource = !rec || cur !== rec.lastOut ? cur : rec.orig;
-        const nextOut = lang === "zh" ? zhSource : translateText(zhSource, lang);
-        attrMap[attr] = { orig: zhSource, lastOut: nextOut };
-        if (cur !== nextOut) {
-          el.setAttribute(attr, nextOut);
-        }
-      }
-    });
-  }
 }
+

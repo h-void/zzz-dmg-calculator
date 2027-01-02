@@ -6,7 +6,7 @@
 // Deadly Assault & Shiyu Defense disjoint roster planning + Phase-3 disc borrows.
 // ============================================================================
 
-import { getElemAccentHex, renderAgentAvatar } from "../data/enkaAssets";
+import { getElemAccentHex, renderAgentAvatar, renderBangbooAvatar } from "../data/enkaAssets";
 import { BANGBOO_MAP, CHAR_MAP, SC_WEPS, STAGE_BUFFS, deepClone } from "../data/store";
 import { escHtml } from "../engine/constants";
 import {
@@ -42,7 +42,7 @@ import {
   saveWorkspaceToStorage
 } from "./appState";
 import { getVaultSyncedSlotsMap } from "./enkaPanel";
-import { runWithPreservedScroll } from "./scrollGuard";
+import { runWithPreservedScroll, yieldToMain } from "./scrollGuard";
 import { showStudioToast } from "./shareAndMeta";
 
 export interface PlannerPanelCallbacks {
@@ -451,8 +451,11 @@ function renderSolutionBodyHtml(
               <div class="pl-members-list">${membersHtml}</div>
 
               <div class="pl-room-foot">
-                <div class="muted mono" style="font-size:11px;">
-                  邦布：<strong>${escHtml(r.bangbooName)}</strong>${r.bangbooStar ? ` ${r.bangbooStar}★` : ""} · DPS ${fmtWan(r.teamActualDps)}/s · AA ${r.aaLitCount}/3 · ${r.goldBreakdown.totalGold}金
+                <div class="muted mono row" style="font-size:11px;gap:5px;align-items:center;flex-wrap:wrap;">
+                  ${(() => {
+                    const bb = BANGBOO_MAP[r.bangbooId];
+                    return `${renderBangbooAvatar(bb?.id || r.bangbooId, r.bangbooName, bb?.r || "S", bb?.elem || "Physical", "bb-xs")}<span>邦布：<strong>${escHtml(r.bangbooName)}</strong>${r.bangbooStar ? ` ${r.bangbooStar}★` : ""} · DPS ${fmtWan(r.teamActualDps)}/s · AA ${r.aaLitCount}/3 · ${r.goldBreakdown.totalGold}金</span>`;
+                  })()}
                 </div>
                 <button type="button" class="btn btn-xs btn-primary" data-pl-apply-room="${rIdx}">载入主工作台 ↗</button>
               </div>
@@ -795,7 +798,7 @@ function bindPlannerEvents(
           baseEnv: appStore.state.env,
           discPool: enkaVault.discPool,
           shouldCancel: () => ctrl.signal.aborted,
-          yieldFn: () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+          yieldFn: () => yieldToMain()
         });
         PLANNER_STATE.discAllocResult = alloc;
         showStudioToast(

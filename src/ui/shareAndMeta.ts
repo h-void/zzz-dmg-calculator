@@ -14,9 +14,18 @@ import {
   ensureTimelineInitialized,
   makeDefaultElemResMap,
   makeDefaultSlot,
+  migrateLegacyBangbooId,
   triggerRefreshUI
 } from "./appState";
-import { attachFocusTrap, clampNum, focusFirstIn, restoreFocusSafe, showStudioPrompt } from "./studioDialog";
+import {
+  attachFocusTrap,
+  bindTablistKeyboard,
+  clampNum,
+  focusFirstIn,
+  pushAppFrameInert,
+  restoreFocusSafe,
+  showStudioPrompt
+} from "./studioDialog";
 
 const REPO_ISSUES_URL = "https://github.com/h-void/zzz-dmg-calculator/issues/new";
 
@@ -107,6 +116,10 @@ export function encodeWorkspaceToShareCode(): string {
     if (s.skillLv !== 12) item.sl = s.skillLv;
     if (s.coreLv !== 6) item.cl = s.coreLv;
     if (s.mvMult !== undefined && Math.abs(s.mvMult - 1) > 1e-4) item.mv = s.mvMult;
+    if (s.aaMode && s.aaMode !== "auto") item.aa = s.aaMode;
+    if (s.potOverride === "on" || s.potOverride === "off") item.po = s.potOverride;
+    if (s.subRollCap !== undefined && s.subRollCap !== 18) item.rc = s.subRollCap;
+    if (s.allowCrossWep) item.cw = 1;
     if (
       (s.uptime ?? 1) !== 1 ||
       (s.fourPcUptime ?? 1) !== 1 ||
@@ -132,6 +145,22 @@ export function encodeWorkspaceToShareCode(): string {
     if (Math.abs(n) > 1e-4) nonZeroRes[k] = Number(n.toFixed(3));
   }
 
+  const sc = st.env.swapConfig;
+  const customSwap =
+    sc && sc.preset === "custom"
+      ? {
+          co: sc.commitOverlap,
+          sp: sc.safetyPolicy,
+          pc: sc.protectChanneled !== false ? 1 : 0,
+          bw: sc.buffWeave,
+          ct: sc.chainTech,
+          pr: sc.parryCount,
+          cd: sc.cancelDensity,
+          ap: sc.anomPrestack,
+          ds: sc.decibelSync
+        }
+      : undefined;
+
   const payload: Record<string, any> = {
     v: 2,
     s: compactSlots,
@@ -141,12 +170,20 @@ export function encodeWorkspaceToShareCode(): string {
       bs: st.env.bangbooId && st.env.bangbooId !== "none"
         ? (st.env.bangbooStar ?? getDefaultBangbooStar(BANGBOO_MAP[st.env.bangbooId]))
         : undefined,
+      ibd: st.env.includeBangbooDmg === false ? 0 : undefined,
       st: st.env.stageId || "none",
       sw: st.env.swapConfig?.preset || st.env.swapMode || "standard",
+      sc: customSwap,
       df: st.env.enemyDef ?? 953,
       sm: st.env.stunMultBase ?? 1.5,
       dz: st.env.dazeThreshold ?? 4200,
       sd: st.env.stunDurationBase ?? 12,
+      at: st.env.anomThresholdScale !== undefined && Math.abs(st.env.anomThresholdScale - 1.0) > 1e-3 ? st.env.anomThresholdScale : undefined,
+      di: st.env.disorderSec !== undefined && Math.abs(st.env.disorderSec - 5.0) > 1e-3 ? st.env.disorderSec : undefined,
+      rb: st.env.rollBudget !== undefined && st.env.rollBudget !== 28 ? st.env.rollBudget : undefined,
+      spm: st.env.stunPhysicsMode && st.env.stunPhysicsMode !== "physics" ? st.env.stunPhysicsMode : undefined,
+      pa: st.env.potAwakening === false ? 0 : undefined,
+      er2: st.env.er2pcCountsInit === false ? 0 : undefined,
       mi: st.env.miasmaFactor ?? 1,
       ag: st.env.highAggro ? 1 : 0,
       eg: st.env.activeEndgameId || "",
@@ -191,6 +228,33 @@ export function decodeAndApplyShareCode(code: string): boolean {
     const parsed = JSON.parse(json);
     if (!parsed || !Array.isArray(parsed.s)) return false;
 
+    const EXTRA_BOUNDS: Record<string, [number, number]> = {
+      atk_pct: [-100, 500],
+      atk_flat: [-2000, 10000],
+      cr: [-100, 200],
+      cd: [-100, 500],
+      dmg: [-100, 500],
+      def_shred: [0, 100],
+      pen: [0, 100],
+      res_shred: [-100, 100],
+      ap: [-500, 2000],
+      final_mult: [-80, 300]
+    };
+    const PANEL_BOUNDS: Record<string, [number, number, number]> = {
+      hp: [100, 100000, 10000],
+      atk: [100, 30000, 2500],
+      def: [50, 20000, 800],
+      cr: [0, 200, 50],
+      cd: [50, 600, 120],
+      elemBonus: [0, 300, 30],
+      penRatio: [0, 100, 0],
+      penFlat: [0, 2000, 0],
+      ap: [0, 2000, 120],
+      am: [0, 1000, 100],
+      imp: [0, 1000, 100],
+      er: [0, 20, 1.2]
+    };
+
     const nextSlots = [0, 1, 2].map((i) => {
       const it = parsed.s[i];
       if (!it || !it.c || !CHAR_MAP[it.c]) return null;
@@ -216,7 +280,11 @@ export function decodeAndApplyShareCode(code: string): boolean {
         sl.subAuto = it.sm !== "custom";
       }
       if (it.sb && typeof it.sb === "object") {
-        sl.sub = it.sb;
+        const cleanSub: Record<string, number> = {};
+        for (const [k, v] of Object.entries(it.sb)) {
+          cleanSub[k] = clampNum(v, 0, 36, 0, true).value;
+        }
+        sl.sub = cleanSub;
         sl.subAllocMode = "custom";
         sl.subAuto = false;
       }
@@ -230,15 +298,31 @@ export function decodeAndApplyShareCode(code: string): boolean {
       if (it.sl !== undefined) sl.skillLv = clampNum(it.sl, 1, 12, 12, true).value;
       if (it.cl !== undefined) sl.coreLv = clampNum(it.cl, 0, 6, 6, true).value;
       if (it.mv !== undefined) sl.mvMult = clampNum(it.mv, 0.2, 3.0, 1.0).value;
+      if (it.aa === "on" || it.aa === "off" || it.aa === "auto") sl.aaMode = it.aa;
+      if (it.po === "on" || it.po === "off" || it.po === "auto") sl.potOverride = it.po;
+      if (it.rc !== undefined) sl.subRollCap = clampNum(it.rc, 4, 36, 18, true).value;
+      if (it.cw === 1) sl.allowCrossWep = true;
       if (Array.isArray(it.up) && it.up.length === 3) {
         sl.uptime = clampNum(it.up[0], 0.2, 1.0, 1.0).value;
         sl.fourPcUptime = clampNum(it.up[1], 0, 1.0, 1.0).value;
         sl.wepUptime = clampNum(it.up[2], 0, 1.0, 1.0).value;
       }
       if (it.se && typeof it.se === "object") {
-        sl.slotExtra = { ...sl.slotExtra, ...it.se };
+        const cleanExtra = { ...sl.slotExtra };
+        for (const [k, bounds] of Object.entries(EXTRA_BOUNDS)) {
+          if (it.se[k] !== undefined) {
+            (cleanExtra as any)[k] = clampNum(it.se[k], bounds[0], bounds[1], 0).value;
+          }
+        }
+        sl.slotExtra = cleanExtra;
       }
-      if (it.pn && typeof it.pn === "object") sl.panel = it.pn;
+      if (it.pn && typeof it.pn === "object") {
+        const cleanPanel: Record<string, number> = {};
+        for (const [k, [min, max, fb]] of Object.entries(PANEL_BOUNDS)) {
+          cleanPanel[k] = clampNum(it.pn[k], min, max, fb).value;
+        }
+        sl.panel = cleanPanel as any;
+      }
       return sl;
     });
 
@@ -246,13 +330,15 @@ export function decodeAndApplyShareCode(code: string): boolean {
 
     const e = parsed.e || {};
     appStore.state.env.metricMode = e.mm === "dpr" ? "dpr" : "dps";
-    if (e.bb && BANGBOO_MAP[e.bb]) {
-      appStore.state.env.bangbooId = e.bb;
-      const defStar = getDefaultBangbooStar(BANGBOO_MAP[e.bb]);
+    const migratedBb = migrateLegacyBangbooId(e.bb);
+    if (migratedBb && BANGBOO_MAP[migratedBb]) {
+      appStore.state.env.bangbooId = migratedBb;
+      const defStar = getDefaultBangbooStar(BANGBOO_MAP[migratedBb]);
       appStore.state.env.bangbooStar = e.bs !== undefined
         ? clampNum(e.bs, 1, 5, defStar, true).value
         : defStar;
     }
+    appStore.state.env.includeBangbooDmg = e.ibd !== 0;
     if (e.st && STAGE_BUFFS[e.st]) {
       appStore.state.env.stageId = e.st;
       appStore.state.env.stageBuffs = deepClone(STAGE_BUFFS[e.st]);
@@ -260,11 +346,30 @@ export function decodeAndApplyShareCode(code: string): boolean {
     if (e.sw) {
       appStore.state.env.swapMode = e.sw;
       appStore.state.env.swapConfig = makeDefaultSwapConfig(e.sw);
+      if (e.sc && typeof e.sc === "object") {
+        const sc = appStore.state.env.swapConfig;
+        sc.preset = "custom";
+        if (e.sc.co !== undefined) sc.commitOverlap = clampNum(e.sc.co, 0, 1, 0.74).value;
+        if (e.sc.sp) sc.safetyPolicy = e.sc.sp;
+        if (e.sc.pc !== undefined) sc.protectChanneled = Boolean(e.sc.pc);
+        if (e.sc.bw !== undefined) sc.buffWeave = clampNum(e.sc.bw, 0.4, 1, 0.92).value;
+        if (e.sc.ct) sc.chainTech = e.sc.ct;
+        if (e.sc.pr !== undefined) sc.parryCount = clampNum(e.sc.pr, 0, 6, 2.5).value;
+        if (e.sc.cd !== undefined) sc.cancelDensity = clampNum(e.sc.cd, 0, 1, 0.6).value;
+        if (e.sc.ap) sc.anomPrestack = e.sc.ap;
+        if (e.sc.ds) sc.decibelSync = e.sc.ds;
+      }
     }
     if (e.df !== undefined) appStore.state.env.enemyDef = clampNum(e.df, 50, 4000, 953).value;
     if (e.sm !== undefined) appStore.state.env.stunMultBase = clampNum(e.sm, 1.0, 3.0, 1.5).value;
     if (e.dz !== undefined) appStore.state.env.dazeThreshold = clampNum(e.dz, 1500, 10000, 4200).value;
     if (e.sd !== undefined) appStore.state.env.stunDurationBase = clampNum(e.sd, 5, 25, 12).value;
+    if (e.at !== undefined) appStore.state.env.anomThresholdScale = clampNum(e.at, 0.5, 2.5, 1.0).value;
+    if (e.di !== undefined) appStore.state.env.disorderSec = clampNum(e.di, 0, 10, 5.0).value;
+    if (e.rb !== undefined) appStore.state.env.rollBudget = clampNum(e.rb, 10, 42, 28, true).value;
+    if (e.spm === "profile" || e.spm === "physics") appStore.state.env.stunPhysicsMode = e.spm;
+    appStore.state.env.potAwakening = e.pa !== 0;
+    appStore.state.env.er2pcCountsInit = e.er2 !== 0;
     if (e.mi !== undefined) appStore.state.env.miasmaFactor = clampNum(e.mi, 0.2, 1.0, 1.0).value;
     delete appStore.state.env.miasmaDefBonus;
     delete appStore.state.env.miasmaDmgRed;
@@ -288,7 +393,7 @@ export function decodeAndApplyShareCode(code: string): boolean {
 
     if (
       parsed.vw &&
-      ["build", "enka", "timeline", "diag", "eval", "rank", "env", "wiki", "all"].includes(parsed.vw)
+      ["build", "enka", "timeline", "diag", "eval", "rank", "planner", "env", "wiki", "all"].includes(parsed.vw)
     ) {
       appStore.state.studioView = parsed.vw as StudioViewTab;
     }
@@ -411,6 +516,7 @@ export async function copyCurrentShareUrl(): Promise<void> {
 let activeMetaTab: "changelog" | "roadmap" | "disclaimer" = "changelog";
 let metaPrevFocus: HTMLElement | null = null;
 let metaDetachTrap: (() => void) | null = null;
+let metaReleaseInert: (() => void) | null = null;
 
 export function closeMetaModal(): void {
   const modal = document.getElementById("metaModal");
@@ -418,7 +524,14 @@ export function closeMetaModal(): void {
     metaDetachTrap();
     metaDetachTrap = null;
   }
-  if (modal) modal.hidden = true;
+  if (metaReleaseInert) {
+    metaReleaseInert();
+    metaReleaseInert = null;
+  }
+  if (modal) {
+    modal.hidden = true;
+    modal.replaceChildren();
+  }
   restoreFocusSafe(metaPrevFocus);
   metaPrevFocus = null;
 }
@@ -429,6 +542,7 @@ export function openMetaModal(tab: "changelog" | "roadmap" | "disclaimer" = "cha
   if (!modal) return;
   if (modal.hidden) {
     metaPrevFocus = document.activeElement as HTMLElement | null;
+    metaReleaseInert = pushAppFrameInert();
   }
   modal.hidden = false;
   renderMetaModal();
@@ -555,6 +669,7 @@ function renderMetaModal(): void {
       renderMetaModal();
     });
   });
+  bindTablistKeyboard(modal.querySelector<HTMLElement>('.ws-tabs[role="tablist"]'));
   document.getElementById("metaShareCopyBtn")?.addEventListener("click", () => {
     void copyCurrentShareUrl();
   });

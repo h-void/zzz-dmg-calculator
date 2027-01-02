@@ -615,15 +615,15 @@ export function renderDiscWarehouseSubView(
         ${activeSlots
           .map((idx) => {
             const ch = CHAR_MAP[appStore.state.slots[idx]!.cid];
-            return `<button type="button" class="pill pill-with-av ${idx === targetSlotIdx ? "active" : ""}" data-wh-slot="${idx}">${renderAgentAvatar(ch.id, ch.n, ch.eb, "av-2xs")}<span>${idx + 1}号 · ${escHtml(ch.n)}</span></button>`;
+            return `<button type="button" class="pill pill-with-av ${idx === targetSlotIdx ? "active" : ""}" aria-pressed="${idx === targetSlotIdx}" data-wh-slot="${idx}">${renderAgentAvatar(ch.id, ch.n, ch.eb, "av-2xs")}<span>${idx + 1}号 · ${escHtml(ch.n)}</span></button>`;
           })
           .join("")}
       </div>
       <div class="row" style="gap:6px;align-items:center;">
         <span class="muted" style="font-size:11.5px;">副词条出率口径：</span>
         <div class="lb-seg-group" role="group" aria-label="副词条出现权重口径">
-          <button type="button" class="lb-seg-btn ${weightMode === "weighted" ? "active" : ""}" data-wh-wmode="weighted" title="按社区实测权重（固定词条偏高，双暴偏低）">实测权重</button>
-          <button type="button" class="lb-seg-btn ${weightMode === "uniform" ? "active" : ""}" data-wh-wmode="uniform" title="所有合法副词条等概率">理论等权</button>
+          <button type="button" class="lb-seg-btn ${weightMode === "weighted" ? "active" : ""}" aria-pressed="${weightMode === "weighted"}" data-wh-wmode="weighted" title="按社区实测权重（固定词条偏高，双暴偏低）">实测权重</button>
+          <button type="button" class="lb-seg-btn ${weightMode === "uniform" ? "active" : ""}" aria-pressed="${weightMode === "uniform"}" data-wh-wmode="uniform" title="所有合法副词条等概率">理论等权</button>
         </div>
       </div>
     </div>
@@ -633,9 +633,10 @@ export function renderDiscWarehouseSubView(
   if (mode === "warehouse") {
     const gaps = evaluateEquippedDiscGaps(appStore.state.slots, targetSlotIdx, appStore.state.env, { weightMode });
     const curBatchKey = `${targetSlotIdx}|${targetCh.id}|${weightMode}|${enkaVault.discPool.length}|${appStore.state.env.enemyDef}|${appStore.state.env.stageId}|${appStore.state.slots[targetSlotIdx]?.fourPc}|${appStore.state.slots[targetSlotIdx]?.buildMode}`;
-    if (enkaVault.discPool.length > 0 && WH_STATE.batchKey !== curBatchKey && !WH_STATE.batchLoading) {
+    if (enkaVault.discPool.length > 0 && WH_STATE.batchKey !== curBatchKey) {
       WH_STATE.batchKey = curBatchKey;
       WH_STATE.batchLoading = true;
+      const mySeq = ++(WH_STATE as any)._batchSeq || ((WH_STATE as any)._batchSeq = 1);
       void runWorkerEvalDiscWarehouse({
         discPool: enkaVault.discPool,
         slots: appStore.state.slots,
@@ -645,6 +646,7 @@ export function renderDiscWarehouseSubView(
         excludeCurrentlyEquippedByTarget: false
       })
         .then(({ result }) => {
+          if (mySeq !== (WH_STATE as any)._batchSeq) return;
           WH_STATE.batchResult = result;
           WH_STATE.batchLoading = false;
           const curHost = document.getElementById("enkaSubViewHost");
@@ -652,8 +654,14 @@ export function renderDiscWarehouseSubView(
             renderDiscWarehouseSubView(curHost, "warehouse");
           }
         })
-        .catch(() => {
+        .catch((err: any) => {
+          if (mySeq !== (WH_STATE as any)._batchSeq || err?.cancelled) return;
           WH_STATE.batchLoading = false;
+          WH_STATE.batchKey = "";
+          const curHost = document.getElementById("enkaSubViewHost");
+          if (curHost && appStore.state.enkaSubTab === "warehouse") {
+            renderDiscWarehouseSubView(curHost, "warehouse");
+          }
         });
     }
 

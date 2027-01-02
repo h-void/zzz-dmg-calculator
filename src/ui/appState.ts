@@ -396,7 +396,43 @@ function buildPersistableWorkspace(): Record<string, any> {
   };
 }
 
+let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let saveFlushBound = false;
+
+export function flushPendingWorkspaceSave(): boolean {
+  if (pendingSaveTimer !== null) {
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+    return saveWorkspaceToStorage();
+  }
+  return true;
+}
+
+export function scheduleSaveWorkspace(delayMs = 220): void {
+  if (typeof localStorage === "undefined") return;
+  if (!saveFlushBound && typeof window !== "undefined") {
+    saveFlushBound = true;
+    window.addEventListener("pagehide", () => {
+      flushPendingWorkspaceSave();
+    });
+    window.addEventListener("beforeunload", () => {
+      flushPendingWorkspaceSave();
+    });
+  }
+  if (pendingSaveTimer !== null) {
+    clearTimeout(pendingSaveTimer);
+  }
+  pendingSaveTimer = setTimeout(() => {
+    pendingSaveTimer = null;
+    saveWorkspaceToStorage();
+  }, delayMs);
+}
+
 export function saveWorkspaceToStorage(): boolean {
+  if (pendingSaveTimer !== null) {
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+  }
   try {
     if (typeof localStorage === "undefined") return true;
     localStorage.setItem(STORAGE_WORKSPACE_KEY, JSON.stringify(buildPersistableWorkspace()));
@@ -421,6 +457,16 @@ const LEGACY_ENDGAME_ID_MAP: Record<string, string> = {
   shiyu_v34_p1_b: "shiyu_v333_r2",
   da_v33_next_1: "da_v34_next_1"
 };
+
+export const LEGACY_BANGBOO_ID_MAP: Record<string, string> = {
+  b_zephyr: "b_ultrajake",
+  b_prism: "b_ariel"
+};
+
+export function migrateLegacyBangbooId(rawId: unknown): string {
+  if (typeof rawId !== "string" || !rawId) return "";
+  return LEGACY_BANGBOO_ID_MAP[rawId] || rawId;
+}
 
 function safeFinite(v: unknown, min: number, max: number, fallback: number): number {
   const n = Number(v);
@@ -482,6 +528,9 @@ export function normalizeWorkspaceState(parsed: any): WorkbenchAppState {
     migratedDaOpsScore = 5000;
   }
 
+  const migratedRawBb = migrateLegacyBangbooId(rawEnv.bangbooId);
+  const validBangbooId = migratedRawBb && BANGBOO_MAP[migratedRawBb] ? migratedRawBb : base.env.bangbooId;
+
   const next: WorkbenchAppState = {
     ...base,
     ...parsed,
@@ -505,15 +554,24 @@ export function normalizeWorkspaceState(parsed: any): WorkbenchAppState {
       ? [Boolean(parsed.slotTuneOpen[0]), Boolean(parsed.slotTuneOpen[1]), Boolean(parsed.slotTuneOpen[2])]
       : [false, false, false],
     snapshots: Array.isArray(parsed.snapshots)
-      ? [0, 1, 2, 3].map((i) => parsed.snapshots[i] || null)
+      ? [0, 1, 2, 3].map((i) => {
+          const sn = parsed.snapshots[i];
+          if (!sn) return null;
+          if (sn.env?.bangbooId) {
+            const migratedSnBb = migrateLegacyBangbooId(sn.env.bangbooId);
+            if (migratedSnBb !== sn.env.bangbooId && BANGBOO_MAP[migratedSnBb]) {
+              return { ...sn, env: { ...sn.env, bangbooId: migratedSnBb } };
+            }
+          }
+          return sn;
+        })
       : [null, null, null, null],
     env: {
       ...base.env,
       ...rawEnv,
-      bangbooId: rawEnv.bangbooId && BANGBOO_MAP[rawEnv.bangbooId] ? rawEnv.bangbooId : base.env.bangbooId,
+      bangbooId: validBangbooId,
       bangbooStar: (() => {
-        const bid = rawEnv.bangbooId && BANGBOO_MAP[rawEnv.bangbooId] ? rawEnv.bangbooId : base.env.bangbooId;
-        const defStar = getDefaultBangbooStar(BANGBOO_MAP[bid]);
+        const defStar = getDefaultBangbooStar(BANGBOO_MAP[validBangbooId]);
         return rawEnv.bangbooStar !== undefined
           ? Math.round(safeFinite(rawEnv.bangbooStar, 1, 5, defStar))
           : defStar;
@@ -681,11 +739,98 @@ export function preventDuplicateSupportAuraSets(): void {
   }
 }
 
+export interface SlotExpertOverrideSummary {
+  count: number;
+  tags: string[];
+}
+
+export function countSlotExpertOverrides(sl: SlotConfig | null | undefined): SlotExpertOverrideSummary {
+  if (!sl) return { count: 0, tags: [] };
+  const tags: string[] = [];
+  if ((sl.agentLv ?? 60) !== 60) tags.push(`Lv.${sl.agentLv}`);
+  if ((sl.skillLv ?? 12) !== 12) tags.push(`技Lv.${sl.skillLv}`);
+  if ((sl.coreLv ?? 6) !== 6) tags.push(`核心${sl.coreLv}`);
+  if ((sl.wepLv ?? 60) !== 60) tags.push(`武Lv.${sl.wepLv}`);
+  if (Math.abs((sl.uptime ?? 1.0) - 1.0) > 0.005) tags.push(`拐${Math.round((sl.uptime ?? 1) * 100)}%`);
+  if (Math.abs((sl.fourPcUptime ?? 1.0) - 1.0) > 0.005) tags.push(`4件${Math.round((sl.fourPcUptime ?? 1) * 100)}%`);
+  if (Math.abs((sl.wepUptime ?? 1.0) - 1.0) > 0.005) tags.push(`武效${Math.round((sl.wepUptime ?? 1) * 100)}%`);
+  if ((sl.aaMode || "auto") !== "auto") tags.push(sl.aaMode === "on" ? "强开AA" : "强关AA");
+  if (sl.weightMode === "manual") tags.push(`权重${sl.weight}`);
+  if (Math.abs((sl.mvMult ?? 1.0) - 1.0) > 0.005) tags.push(`倍率×${sl.mvMult}`);
+  if ((sl.subRollCap ?? 18) !== 18) tags.push(`上限${sl.subRollCap}`);
+  if (sl.allowCrossWep) tags.push("跨职音擎");
+  if (sl.customSharesEnabled) tags.push("自定义占比");
+  const se = sl.slotExtra || {};
+  const extraKeys = [
+    "atk_pct",
+    "atk_flat",
+    "cr",
+    "cd",
+    "dmg",
+    "def_shred",
+    "pen",
+    "res_shred",
+    "ap",
+    "final_mult"
+  ] as const;
+  let extraCount = 0;
+  for (const k of extraKeys) {
+    if (Math.abs(Number((se as any)[k]) || 0) > 1e-6) extraCount++;
+  }
+  if (extraCount > 0) tags.push(`补正×${extraCount}`);
+  return { count: tags.length, tags };
+}
+
+export function resetSlotExpertOverrides(sl: SlotConfig): void {
+  sl.agentLv = 60;
+  sl.skillLv = 12;
+  sl.coreLv = 6;
+  sl.wepLv = 60;
+  sl.uptime = 1.0;
+  sl.fourPcUptime = 1.0;
+  sl.wepUptime = 1.0;
+  sl.aaMode = "auto";
+  sl.weightMode = "auto";
+  sl.weight = 1.0;
+  sl.mvMult = 1.0;
+  sl.subRollCap = 18;
+  sl.allowCrossWep = false;
+  sl.customSharesEnabled = false;
+  sl.customShares = null;
+  sl.slotExtra = {
+    atk_pct: 0,
+    atk_flat: 0,
+    cr: 0,
+    cd: 0,
+    dmg: 0,
+    def_shred: 0,
+    pen: 0,
+    res_shred: 0,
+    ap: 0,
+    final_mult: 0
+  };
+}
+
 export function assignCharacterToSlot(slotIdx: number, cid: string | null): void {
   const { state } = appStore;
-  pushUndoSnapshot(cid && CHAR_MAP[cid] ? `更换 ${slotIdx + 1}号位 → ${CHAR_MAP[cid].n}` : `清空 ${slotIdx + 1}号位`);
+  const existingIdx =
+    cid && CHAR_MAP[cid]
+      ? state.slots.findIndex((s, i) => i !== slotIdx && s?.cid === cid)
+      : -1;
+  pushUndoSnapshot(
+    existingIdx >= 0 && cid && CHAR_MAP[cid]
+      ? `互换 ${existingIdx + 1}号位 ↔ ${slotIdx + 1}号位 (${CHAR_MAP[cid].n})`
+      : cid && CHAR_MAP[cid]
+      ? `更换 ${slotIdx + 1}号位 → ${CHAR_MAP[cid].n}`
+      : `清空 ${slotIdx + 1}号位`
+  );
   if (!cid || !CHAR_MAP[cid]) {
     state.slots[slotIdx] = null;
+  } else if (existingIdx >= 0) {
+    // Swap slots when picking an agent already deployed in another slot (preserves builds & avoids duplicates)
+    const tmp = state.slots[slotIdx];
+    state.slots[slotIdx] = state.slots[existingIdx];
+    state.slots[existingIdx] = tmp;
   } else {
     state.slots[slotIdx] = makeDefaultSlot(cid);
   }

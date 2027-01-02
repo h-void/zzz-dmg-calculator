@@ -19,13 +19,20 @@ import {
   rebuildDataMaps,
   saveCustomDBToStorage
 } from "../data/store";
-import { renderAgentAvatar } from "../data/enkaAssets";
+import { renderAgentAvatar, renderBangbooAvatar, renderWeaponThumb } from "../data/enkaAssets";
 import { ALL_ELEMENTS, ALL_SPECIALTIES, SN_ZH, escHtml } from "../engine/constants";
 import { inspectWeaponPassiveMods } from "../engine/simulator";
 import { ARCHETYPE_LABELS, SAFETY_LABELS, getCharSwapProfile } from "../engine/swapTimeline";
 import { localizeDOM } from "../i18n";
 import { appStore, assignCharacterToSlot, triggerRefreshUI } from "./appState";
-import { attachFocusTrap, focusFirstIn, restoreFocusSafe, showStudioConfirm } from "./studioDialog";
+import {
+  attachFocusTrap,
+  bindTablistKeyboard,
+  focusFirstIn,
+  pushAppFrameInert,
+  restoreFocusSafe,
+  showStudioConfirm
+} from "./studioDialog";
 
 // --- MODULE: custom_workshop.js ---
 // ============================================================================
@@ -50,6 +57,7 @@ const WORKSHOP_STATE = {
 
 let wsPrevFocus: HTMLElement | null = null;
 let wsDetachTrap: (() => void) | null = null;
+let wsReleaseInert: (() => void) | null = null;
 let wsActiveSaveTrigger: (() => void) | null = null;
 
 function setWorkshopDirty(dirty: boolean): void {
@@ -78,6 +86,7 @@ export function openCustomWorkshop(tab = "chars", targetId = null) {
   const modal = document.getElementById("workshopModal");
   if (!WORKSHOP_STATE.open && (!modal || modal.hidden)) {
     wsPrevFocus = document.activeElement as HTMLElement | null;
+    if (!wsReleaseInert) wsReleaseInert = pushAppFrameInert();
   }
   WORKSHOP_STATE.open = true;
   WORKSHOP_STATE.dirty = false;
@@ -101,8 +110,15 @@ export function closeCustomWorkshop() {
     wsDetachTrap();
     wsDetachTrap = null;
   }
+  if (wsReleaseInert) {
+    wsReleaseInert();
+    wsReleaseInert = null;
+  }
   const modal = document.getElementById("workshopModal");
-  if (modal) modal.hidden = true;
+  if (modal) {
+    modal.hidden = true;
+    modal.replaceChildren();
+  }
   restoreFocusSafe(wsPrevFocus);
   wsPrevFocus = null;
 }
@@ -794,6 +810,7 @@ function renderWepWorkshopBody() {
             const modBadge = customDB.weps[item.id] ? (isBuiltInWep(item.id) ? `<span class="badge b-warn">已改</span>` : `<span class="badge b-info">自建</span>`) : "";
             return `
               <button class="ws-list-item ${item.id === w.id ? "active" : ""}" data-ws-pick-wep="${escHtml(item.id)}">
+                ${renderWeaponThumb(item.id, item.n, item.r, "wep-xs")}
                 <span class="ws-item-name">[${item.r}] ${escHtml(item.n)}</span>
                 <span class="muted" style="font-size:11px;margin-left:auto;">${item.p}</span>
                 ${modBadge}
@@ -806,7 +823,8 @@ function renderWepWorkshopBody() {
       <div class="ws-editor">
         <div class="ws-editor-head">
           <div>
-            <div class="row" style="gap:8px;">
+            <div class="row" style="gap:8px;align-items:center;">
+              ${renderWeaponThumb(w.id, w.n, w.r, "wep-md")}
               <strong style="font-size:16px;">${escHtml(w.n)}</strong>
               <span class="badge">ID: ${escHtml(w.id)}</span>
               ${isMod ? `<span class="badge b-warn">${builtIn ? "已覆写参数" : "自定义新建音擎"}</span>` : `<span class="badge b-ok">官方默认参数</span>`}
@@ -1015,6 +1033,7 @@ function renderBangbooWorkshopBody() {
         <div class="ws-item-list">
           ${BANGBOOS.map(b => `
             <button class="ws-list-item ${b.id === bb.id ? "active" : ""}" data-ws-pick-bb="${escHtml(b.id)}">
+              ${renderBangbooAvatar(b.id, b.n, b.r, b.elem, "bb-xs")}
               <span class="ws-item-name">[${b.r}] ${escHtml(b.n)}</span>
               <span class="muted" style="font-size:11px;margin-left:auto;">${escHtml(b.camp || "")}</span>
               ${customDB.bangboos[b.id] ? `<span class="badge b-warn">已改</span>` : ""}
@@ -1026,7 +1045,10 @@ function renderBangbooWorkshopBody() {
       <div class="ws-editor">
         <div class="ws-editor-head">
           <div>
-            <strong style="font-size:16px;">${escHtml(bb.n)} (ID: ${escHtml(bb.id)})</strong>
+            <div class="row" style="gap:8px;align-items:center;">
+              ${renderBangbooAvatar(bb.id, bb.n, bb.r, bb.elem, "bb-md")}
+              <strong style="font-size:16px;">${escHtml(bb.n)} (ID: ${escHtml(bb.id)})</strong>
+            </div>
             <div class="muted" style="font-size:12px;">邦布4号位参与破韧提速(压缩失衡外时间)、属性异常积蓄贡献、全队增益与连携直伤（S级参数以3★、A级以5★为基准，主工作台切换 1★~5★ 时实时按星级缩放）。</div>
           </div>
           <div class="row" style="gap:6px;">
@@ -1364,16 +1386,27 @@ function bindWorkshopEvents(modal: HTMLElement) {
     });
   });
 
-  const searchIn = document.getElementById("wsSearchInput");
+  bindTablistKeyboard(modal.querySelector<HTMLElement>('.ws-tabs[role="tablist"]'));
+
+  const searchIn = document.getElementById("wsSearchInput") as HTMLInputElement | null;
   if (searchIn) {
+    let wsIme = false;
+    const applyWsSearchFilter = () => {
+      const q = (searchIn.value || "").trim().toLowerCase();
+      WORKSHOP_STATE.search = searchIn.value;
+      const listEl = modal.querySelector<HTMLElement>(".ws-item-list");
+      if (!listEl) return;
+      listEl.querySelectorAll<HTMLElement>(".ws-list-item").forEach((item) => {
+        const hay = `${item.textContent || ""} ${item.dataset.wsPickChar || ""} ${item.dataset.wsPickWep || ""}`.toLowerCase();
+        item.hidden = Boolean(q && !hay.includes(q));
+      });
+    };
+    searchIn.addEventListener("compositionstart", () => { wsIme = true; });
+    searchIn.addEventListener("compositionend", () => { wsIme = false; applyWsSearchFilter(); });
     searchIn.addEventListener("input", (e: any) => {
-      WORKSHOP_STATE.search = e.target.value;
-      renderCustomWorkshopModal(false);
-      const ni = document.getElementById("wsSearchInput") as HTMLInputElement | null;
-      if (ni) {
-        ni.focus({ preventScroll: true });
-        ni.setSelectionRange(ni.value.length, ni.value.length);
-      }
+      WORKSHOP_STATE.search = searchIn.value;
+      if (wsIme || e.isComposing) return;
+      applyWsSearchFilter();
     });
   }
   modal.querySelectorAll<HTMLElement>("[data-ws-rf]").forEach(btn => {
@@ -1402,6 +1435,9 @@ function bindWorkshopEvents(modal: HTMLElement) {
       const f = ev.target.files?.[0];
       if (!f) return;
       const reader = new FileReader();
+      reader.onerror = () => {
+        flashWorkshopMsg("读取 JSON 文件失败，请检查文件权限或重试。");
+      };
       reader.onload = () => {
         try {
           const parsed = JSON.parse(String(reader.result));

@@ -8,7 +8,7 @@ import { ALL_ELEMENTS, ALL_SPECIALTIES, escHtml } from "../engine/constants";
 import { enkaVault } from "../enka/client";
 import { type LangCode, localizeDOM, translateText } from "../i18n";
 import { appStore } from "./appState";
-import { attachFocusTrap, focusFirstIn, restoreFocusSafe } from "./studioDialog";
+import { attachFocusTrap, focusFirstIn, pushAppFrameInert, restoreFocusSafe } from "./studioDialog";
 
 export interface AgentPickerOptions {
   title: string;
@@ -24,6 +24,10 @@ export interface AgentPickerOptions {
 const MODAL_ID = "studioAgentPickerModal";
 
 let activeCleanup: (() => void) | null = null;
+
+export function isAgentPickerOpen(): boolean {
+  return activeCleanup !== null;
+}
 
 export function buildAgentSearchMeta(c: any): { name: string; search: string } {
   const zhName = c.n || "";
@@ -128,21 +132,21 @@ export function openAgentPickerModal(opts: AgentPickerOptions): void {
         </div>
         <div class="agent-picker-filter-row">
           <div class="pill-bar" role="group" aria-label="职业筛选">
-            <button type="button" class="pill ${roleFilter === "ALL" ? "active" : ""}" data-ap-role="ALL">全职业</button>
+            <button type="button" class="pill ${roleFilter === "ALL" ? "active" : ""}" aria-pressed="${roleFilter === "ALL"}" data-ap-role="ALL">全职业</button>
             ${ALL_SPECIALTIES.map(
-              (x) => `<button type="button" class="pill ${roleFilter === x.wt ? "active" : ""}" data-ap-role="${escHtml(x.wt)}">${escHtml(x.zh)}</button>`
+              (x) => `<button type="button" class="pill ${roleFilter === x.wt ? "active" : ""}" aria-pressed="${roleFilter === x.wt}" data-ap-role="${escHtml(x.wt)}">${escHtml(x.zh)}</button>`
             ).join("")}
           </div>
         </div>
         <div class="agent-picker-filter-row">
           <div class="pill-bar" role="group" aria-label="属性筛选">
-            <button type="button" class="pill ${elemFilter === "ALL" ? "active" : ""}" data-ap-elem="ALL">全属性</button>
+            <button type="button" class="pill ${elemFilter === "ALL" ? "active" : ""}" aria-pressed="${elemFilter === "ALL"}" data-ap-elem="ALL">全属性</button>
             ${ALL_ELEMENTS.map(
-              (x) => `<button type="button" class="pill ${elemFilter === x.eb ? "active" : ""}" data-ap-elem="${escHtml(x.eb)}">${escHtml(x.zh)}</button>`
+              (x) => `<button type="button" class="pill ${elemFilter === x.eb ? "active" : ""}" aria-pressed="${elemFilter === x.eb}" data-ap-elem="${escHtml(x.eb)}">${escHtml(x.zh)}</button>`
             ).join("")}
             ${
               vaultCount > 0
-                ? `<button type="button" class="pill" id="agentPickerVaultToggle">仅看展柜实盘 (${vaultCount})</button>`
+                ? `<button type="button" class="pill" aria-pressed="false" id="agentPickerVaultToggle">仅看展柜实盘 (${vaultCount})</button>`
                 : ""
             }
           </div>
@@ -242,11 +246,14 @@ export function openAgentPickerModal(opts: AgentPickerOptions): void {
   };
   applyFilter();
 
+  const releaseInert = pushAppFrameInert();
+
   const cleanup = (restore = true) => {
     untrap();
+    releaseInert();
     document.removeEventListener("keydown", onKeyDown, true);
     host.hidden = true;
-    host.innerHTML = "";
+    host.replaceChildren();
     if (restore) restoreFocusSafe(prevFocus);
   };
 
@@ -254,6 +261,12 @@ export function openAgentPickerModal(opts: AgentPickerOptions): void {
     activeCleanup = null;
     cleanup(false);
     opts.onSelect(cid);
+  };
+
+  const getVisibleSortedCards = () => {
+    const visible = Array.from(grid.querySelectorAll<HTMLButtonElement>(".agent-pick-card:not([hidden])"));
+    visible.sort((a, b) => (Number(a.style.order) || 0) - (Number(b.style.order) || 0));
+    return visible;
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -264,11 +277,30 @@ export function openAgentPickerModal(opts: AgentPickerOptions): void {
       return;
     }
     if (e.key === "Enter" && document.activeElement === searchInput && !imeComposing && !e.isComposing) {
-      const visible = Array.from(grid.querySelectorAll<HTMLButtonElement>(".agent-pick-card:not([hidden])"));
+      const visible = getVisibleSortedCards();
       if (visible.length > 0) {
-        visible.sort((a, b) => (Number(a.style.order) || 0) - (Number(b.style.order) || 0));
         e.preventDefault();
         pickCid(visible[0].dataset.apCid || null);
+      }
+      return;
+    }
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !imeComposing && !e.isComposing) {
+      const visible = getVisibleSortedCards();
+      if (!visible.length) return;
+      if (document.activeElement === searchInput && e.key === "ArrowDown") {
+        e.preventDefault();
+        visible[0].focus({ preventScroll: false });
+        return;
+      }
+      const curIdx = visible.indexOf(document.activeElement as HTMLButtonElement);
+      if (curIdx >= 0) {
+        e.preventDefault();
+        const nextIdx = e.key === "ArrowDown" ? Math.min(visible.length - 1, curIdx + 1) : curIdx - 1;
+        if (nextIdx < 0) {
+          searchInput.focus({ preventScroll: true });
+        } else {
+          visible[nextIdx].focus({ preventScroll: false });
+        }
       }
     }
   };
@@ -296,7 +328,11 @@ export function openAgentPickerModal(opts: AgentPickerOptions): void {
   host.querySelectorAll<HTMLButtonElement>("[data-ap-role]").forEach((btn) => {
     btn.addEventListener("click", () => {
       roleFilter = btn.dataset.apRole || "ALL";
-      host.querySelectorAll<HTMLButtonElement>("[data-ap-role]").forEach((x) => x.classList.toggle("active", x === btn));
+      host.querySelectorAll<HTMLButtonElement>("[data-ap-role]").forEach((x) => {
+        const active = x === btn;
+        x.classList.toggle("active", active);
+        x.setAttribute("aria-pressed", active ? "true" : "false");
+      });
       applyFilter();
     });
   });
@@ -304,7 +340,11 @@ export function openAgentPickerModal(opts: AgentPickerOptions): void {
   host.querySelectorAll<HTMLButtonElement>("[data-ap-elem]").forEach((btn) => {
     btn.addEventListener("click", () => {
       elemFilter = btn.dataset.apElem || "ALL";
-      host.querySelectorAll<HTMLButtonElement>("[data-ap-elem]").forEach((x) => x.classList.toggle("active", x === btn));
+      host.querySelectorAll<HTMLButtonElement>("[data-ap-elem]").forEach((x) => {
+        const active = x === btn;
+        x.classList.toggle("active", active);
+        x.setAttribute("aria-pressed", active ? "true" : "false");
+      });
       applyFilter();
     });
   });
@@ -312,6 +352,7 @@ export function openAgentPickerModal(opts: AgentPickerOptions): void {
   vaultToggleBtn?.addEventListener("click", () => {
     vaultOnly = !vaultOnly;
     vaultToggleBtn.classList.toggle("active", vaultOnly);
+    vaultToggleBtn.setAttribute("aria-pressed", vaultOnly ? "true" : "false");
     applyFilter();
   });
 

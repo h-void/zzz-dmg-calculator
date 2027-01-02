@@ -36,7 +36,7 @@ import {
   undoLastAction
 } from "./appState";
 import { showStudioToast } from "./shareAndMeta";
-import { showStudioConfirm } from "./studioDialog";
+import { bindTablistKeyboard, showStudioConfirm } from "./studioDialog";
 
 interface EnkaUIState {
   uidInput: string;
@@ -96,6 +96,7 @@ export async function optimizeSlotFromVaultPool(slotIdx: number): Promise<void> 
   }
 
   const ch = CHAR_MAP[sl.cid];
+  const expectedCid = ch.id;
   ENKA_UI_STATE.optLoadingSlot = slotIdx;
   renderEnkaPanel();
 
@@ -109,7 +110,11 @@ export async function optimizeSlotFromVaultPool(slotIdx: number): Promise<void> 
     );
 
     const target = appStore.state.slots[slotIdx];
-    if (target && result.bestPieces?.length === 6) {
+    if (!target || target.cid !== expectedCid) {
+      return;
+    }
+    if (result.bestPieces?.length === 6) {
+      pushUndoSnapshot(`盘库寻优：${slotIdx + 1}号位【${ch.n}】`);
       target.buildMode = "pieces";
       target.discAuto = false;
       target.subAuto = false;
@@ -130,6 +135,7 @@ export async function optimizeSlotFromVaultPool(slotIdx: number): Promise<void> 
       `全队主指标 ${fmtNum(result.beforeTeamDps)} -> ${fmtNum(result.afterTeamDps)} (${gainSign}${result.dpsGainPct.toFixed(2)}%)`;
     setEnkaStatus(`已完成 ${slotIdx + 1} 号位【${ch.n}】后台多线程配装寻优！`, "ok");
   } catch (err: any) {
+    if (err?.cancelled) return;
     setEnkaStatus(`Worker 寻优失败：${err?.message || "未知错误"}`, "warn");
   } finally {
     ENKA_UI_STATE.optLoadingSlot = null;
@@ -205,7 +211,8 @@ export function renderEnkaPanel(): void {
             renderEnkaPanel();
           });
         });
-        localizeDOM(body, appStore.state.lang || "zh");
+        bindTablistKeyboard(body.querySelector<HTMLElement>('.enka-subtabs[role="tablist"]'));
+        if ((appStore.state.lang || "zh") !== "zh") localizeDOM(body, appStore.state.lang || "zh");
       },
       { lockEls: [body] }
     );
@@ -632,6 +639,10 @@ function bindEnkaPanelEvents(root: HTMLElement): void {
       const f = inp.files?.[0];
       if (!f) return;
       const reader = new FileReader();
+      reader.onerror = () => {
+        setEnkaStatus("文件读取失败，请检查文件权限或重试。", "warn");
+        renderEnkaPanel();
+      };
       reader.onload = () => {
         try {
           handleImportedJsonString(String(reader.result || ""));

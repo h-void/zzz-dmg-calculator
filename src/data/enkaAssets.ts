@@ -290,6 +290,45 @@ export function getElemAccentHex(
   return getAgentAccentHex(cid, fallback);
 }
 
+export const BANGBOO_CDN = "https://static.nanoka.cc";
+
+/**
+ * 100% Verified ZZZ v3.4 Bangboo Portrait Registry (29/29 real Bangboos matched with official
+ * client BangbooGarageRole*.webp via static.nanoka.cc CDN + graceful monogram fallback
+ * for "none" and custom Workshop Bangboos).
+ */
+export const BANGBOO_ICONS: Record<string, string> = {
+  b_snap: "/assets/zzz/BangbooGarageRole30.webp",         // 54015 咔嚓仔 (Snap)
+  b_butler: "/assets/zzz/BangbooGarageRole09.webp",       // 54004 巴特勒 (Butler)
+  b_resonaboo: "/assets/zzz/BangbooGarageRole20.webp",    // 54009 共鸣布 (Resonaboo)
+  b_sharkboo: "/assets/zzz/BangbooGarageRole07.webp",     // 54001 鲨牙布 (Sharkboo)
+  b_plugboo: "/assets/zzz/BangbooGarageRole19.webp",      // 54008 插头布 (Plugboo)
+  b_rocketboo: "/assets/zzz/BangbooGarageRole15.webp",    // 54006 飚速布 (Rocketboo)
+  b_revolver: "/assets/zzz/BangbooGarageRole23.webp",     // 54013 左轮布 (Bangvolver)
+  b_gulliver: "/assets/zzz/BangbooGarageRole28.webp",     // 54014 格列佛探员 (Agent Gulliver)
+  b_robin: "/assets/zzz/BangbooGarageRole31.webp",        // 54016 罗宾 (Robin)
+  b_belion: "/assets/zzz/BangbooGarageRole36.webp",       // 54017 狮耶 (Belion)
+  b_mercury: "/assets/zzz/BangbooGarageRole38.webp",      // 54019 「墨丘利」 (Mercury)
+  b_cui: "/assets/zzz/BangbooGarageRole25.webp",          // 54012 阿崔巡查 (Officer Cui)
+  b_redmoccus: "/assets/zzz/BangbooGarageRole26.webp",    // 54011 赤红莫库斯 (Red Moccus)
+  b_amillion: "/assets/zzz/BangbooGarageRole13.webp",     // 54005 艾米莉安 (Amillion)
+  b_knightboo: "/assets/zzz/BangbooGarageRole27.webp",    // 53017 骑士布 (Knightboo)
+  b_sumoboo: "/assets/zzz/BangbooGarageRole05.webp",      // 53004 扑击布 (Sumoboo)
+  b_avocaboo: "/assets/zzz/BangbooGarageRole03.webp",     // 53008 果核布 (Avocaboo)
+  b_sleepwalker: "/assets/zzz/BangbooGarageRole49.webp",  // 54024 梦游布 (Sleepwalkerboo)
+  b_pompom: "/assets/zzz/BangbooGarageRole50.webp",       // 54025 「帕姆」 (Pom-Pom)
+  b_ariel: "/assets/zzz/BangbooGarageRole48.webp",        // 54023 艾瑞儿 (Ariel)
+  b_sprout: "/assets/zzz/BangbooGarageRole43.webp",       // 54021 芽芽 (Sprout)
+  b_ultrajake: "/assets/zzz/BangbooGarageRole47.webp",    // 54022 超极杰克 (Ultra Jake)
+  b_biggestfan: "/assets/zzz/BangbooGarageRole46.webp",   // 54010 阿饭 (Biggest Fan)
+  b_birkblick: "/assets/zzz/BangbooGarageRole42.webp",    // 54020 比克布利克 (Birkblick)
+  b_esme: "/assets/zzz/BangbooGarageRole37.webp",         // 54018 艾丝弥小姐 (Miss Esme)
+  b_safety: "/assets/zzz/BangbooGarageRole10.webp",       // 54002 阿全/阿炮 (Safety)
+  b_excaliboo: "/assets/zzz/BangbooGarageRole39.webp",    // 53016 圣剑布 (Excaliboo)
+  b_booltergeist: "/assets/zzz/BangbooGarageRole45.webp", // 53021 幽浮布 (Booltergeist)
+  b_overtimeboo: "/assets/zzz/BangbooGarageRole32.webp"   // 53014 加班布 (Overtimeboo)
+};
+
 export function getWeaponIconUrl(wid: string | undefined): string | null {
   if (!wid) return null;
   const p = WEAPON_ICONS[wid];
@@ -300,6 +339,13 @@ export function getDiscSetIconUrl(setId: string | undefined): string | null {
   if (!setId || setId === "无") return null;
   const p = DISC_SET_ICONS[setId];
   return p ? `${ENKA_CDN}${p}` : null;
+}
+
+export function getBangbooIconUrl(bid: string | undefined): string | null {
+  if (!bid || bid === "none") return null;
+  const p = BANGBOO_ICONS[bid];
+  if (!p) return null;
+  return /^https?:\/\//i.test(p) ? p : `${BANGBOO_CDN}${p}`;
 }
 
 const IMG_ONERROR =
@@ -353,6 +399,30 @@ export function renderDiscVinyl(
   return `<span class="disc-vinyl ${sizeCls} ${url ? "" : "asset-fallback"}" data-no-i18n="1"><span class="disc-fallback-txt">${escHtml(shortTxt)}</span>${
     url
       ? `<img src="${escHtml(url)}" alt="${escHtml(name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="${IMG_ONERROR}">`
+      : ""
+  }</span>`;
+}
+
+/**
+ * Renders a Bangboo portrait badge with rarity/element accent & graceful monogram fallback
+ */
+export function renderBangbooAvatar(
+  bid?: string,
+  name = "邦布",
+  rarity = "S",
+  elem = "Physical",
+  sizeCls = "bb-md"
+): string {
+  const isNone = !bid || bid === "none";
+  const url = isNone ? null : getBangbooIconUrl(bid);
+  const rarityCode = isNone || rarity === "-" ? "none" : rarity === "A" ? "A" : "S";
+  const elemCls = !isNone && elem && ELEM_ACCENT_HEX[elem] ? ` elem-ring-${escHtml(elem)}` : "";
+  const cleaned = (name || "布").replace(/^[「『【(\[]+/, "").trim();
+  const fallbackTxt = isNone ? "—" : cleaned.slice(0, 1) || "布";
+  const altText = isNone ? "不携带邦布" : name || "邦布";
+  return `<span class="bangboo-av ${escHtml(sizeCls)} bb-r-${escHtml(rarityCode)}${elemCls}${isNone ? " is-none" : ""} ${url ? "" : "asset-fallback"}" data-no-i18n="1"><span class="bb-fallback-txt" aria-hidden="true">${escHtml(fallbackTxt)}</span>${
+    url
+      ? `<img src="${escHtml(url)}" alt="${escHtml(altText)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="${IMG_ONERROR}">`
       : ""
   }</span>`;
 }

@@ -7,7 +7,7 @@
 // ============================================================================
 
 import { BANGBOO_MAP, CHAR_MAP, SC_WEPS, STAGE_BUFFS, customDB, deepClone } from "../data/store";
-import { getElemAccentHex, renderAgentAvatar } from "../data/enkaAssets";
+import { getElemAccentHex, renderAgentAvatar, renderBangbooAvatar } from "../data/enkaAssets";
 import { ALL_ELEMENTS, escHtml } from "../engine/constants";
 import {
   LEADERBOARD_GOLD_MAX,
@@ -427,7 +427,10 @@ function renderRankedListHtml(
                 <div class="lb-col-cost">
                   <div class="lb-cost-badges">${renderGoldAndLimBadgesHtml(e)}</div>
                   <div class="lb-cost-sub" title="邦布与额外能力激活状态">
-                    <span>${escHtml(e.bangbooName)}</span>
+                    ${(() => {
+                      const bb = BANGBOO_MAP[e.bangbooId];
+                      return `${renderBangbooAvatar(bb?.id || e.bangbooId, e.bangbooName, bb?.r || "S", bb?.elem || "Physical", "bb-xs")}<span>${escHtml(e.bangbooName)}</span>`;
+                    })()}
                     <span class="lb-aa-chip ${aaOk ? "ok" : "warn"}" data-no-i18n>AA ${e.aaLitCount}/${e.activeCount}</span>
                   </div>
                 </div>
@@ -687,7 +690,7 @@ function triggerLeaderboardCompute(
       if (curRoot) renderDynamicPartsInPlace(curRoot, appStore.lastSimResult || sim, callbacks);
     })
     .catch((err: any) => {
-      if (mySeq !== lbSeq) return;
+      if (mySeq !== lbSeq || err?.cancelled) return;
       try {
         lbCacheResult = computeDpsLeaderboard(appStore.state.env, CHAR_MAP, SC_WEPS, BANGBOO_MAP);
         lbLoading = false;
@@ -727,7 +730,7 @@ export function renderDpsLeaderboardSection(
   const filter = getFilterFromState();
   const env = appStore.state.env || {};
   const matchedBoss = resolveMatchedEndgamePreset(env);
-  const stageName = STAGE_BUFFS[env.stageId || "none"]?.n || "无额外场地增益";
+  const stageName = STAGE_BUFFS[env.stageId || "none"]?.name || "无额外场地增益";
   const swapTag = SWAP_PRESETS[env.swapConfig?.preset || env.swapMode || "standard"]?.tag || "标准合轴";
   const envDesc = matchedBoss
     ? matchedBoss.mode === "dummy"
