@@ -1571,8 +1571,33 @@ export function buildEnvPatchForEndgamePreset(
           ...(preset.roomMods.anomDmgTakenMultByAnom
             ? { anomDmgTakenMultByAnom: [...preset.roomMods.anomDmgTakenMultByAnom] as [number, number, number] }
             : {}),
+          ...(preset.roomMods.windAnomExtraMultByAnom
+            ? { windAnomExtraMultByAnom: [...preset.roomMods.windAnomExtraMultByAnom] as [number, number, number] }
+            : {}),
+          ...(preset.roomMods.roomStunMultByAnom
+            ? { roomStunMultByAnom: [...preset.roomMods.roomStunMultByAnom] as [number, number, number] }
+            : {}),
+          ...(preset.roomMods.buildupBonusByAnom
+            ? { buildupBonusByAnom: [...preset.roomMods.buildupBonusByAnom] as [number, number, number] }
+            : {}),
           ...(preset.roomMods.critDmgSubByAnom
             ? { critDmgSubByAnom: [...preset.roomMods.critDmgSubByAnom] as [number, number, number] }
+            : {}),
+          ...(preset.roomMods.corruptiveBarrier
+            ? {
+                corruptiveBarrier: {
+                  ...preset.roomMods.corruptiveBarrier,
+                  ...(preset.roomMods.corruptiveBarrier.anomShaveByCount
+                    ? { anomShaveByCount: [...preset.roomMods.corruptiveBarrier.anomShaveByCount] as [number, number, number] }
+                    : {}),
+                  ...(preset.roomMods.corruptiveBarrier.lockStunPenaltyByAnom
+                    ? { lockStunPenaltyByAnom: [...preset.roomMods.corruptiveBarrier.lockStunPenaltyByAnom] as [number, number, number] }
+                    : {}),
+                  ...(preset.roomMods.corruptiveBarrier.barrierDmgMultByRole
+                    ? { barrierDmgMultByRole: { ...preset.roomMods.corruptiveBarrier.barrierDmgMultByRole } }
+                    : {})
+                }
+              }
             : {})
         }
       : null,
@@ -1723,24 +1748,24 @@ export function computeShiyu5Score(
       : Number(wave1HpFrac) || 0.25;
   const w1Frac = Math.max(0.05, Math.min(0.65, rawW1Frac));
   const deadTotal = Math.max(0, Math.min(clearSec * 0.85, Number(overheadSec) || 0));
-  const maxBossStall = Math.max(0, clearSec - deadTotal - 0.1);
+  const maxBossStall = Math.max(0, clearSec - deadTotal - Math.min(0.1, clearSec * 0.1));
   const bossStall = Math.max(0, Math.min(maxBossStall, Number(bossMechanicSec) || 0));
-  const combatSec = Math.max(0.1, clearSec - deadTotal - bossStall);
+  const combatSec = Math.max(1e-6, clearSec - deadTotal - bossStall);
   const tRunup = deadTotal > 0 ? Math.min(SHIYU_OPENING_RUNUP_SEC, deadTotal * 0.35) : 0;
   const tTrans = Math.max(0, deadTotal - tRunup);
 
-  const w1Combat = Math.max(0.05, combatSec * w1Frac);
-  const w2Combat = Math.max(0.05, combatSec * (1 - w1Frac));
+  const w1Combat = combatSec * w1Frac;
+  const w2Combat = combatSec - w1Combat;
   const w1Start = tRunup;
   const w1End = w1Start + w1Combat;
   const w2Start = w1End + tTrans;
   const w2MidStart = w2Start + w2Combat * 0.5;
   const w2MidEnd = w2MidStart + bossStall;
-  const w2End = clearSec;
+  const w2End = w2MidEnd + w2Combat * 0.5;
 
   let total = 0;
   // Wave 1 (2 Elites): 1,000 continuous dmg pts + 2×500 elite defeat pts
-  const w1DmgPerSec = 1000 / w1Combat;
+  const w1DmgPerSec = 1000 / Math.max(1e-9, w1Combat);
   total += integrateShiyuInterval(w1Start, w1End, w1DmgPerSec, capT);
   const w1FirstKill = w1Start + w1Combat * 0.55;
   if (w1FirstKill <= capT) {
@@ -1751,7 +1776,7 @@ export function computeShiyu5Score(
   }
 
   // Wave 2 (Boss): 8,000 continuous dmg pts (no separate Boss kill bonus)
-  const w2DmgPerSec = 8000 / w2Combat;
+  const w2DmgPerSec = 8000 / Math.max(1e-9, w2Combat);
   if (bossStall > 0) {
     total += integrateShiyuInterval(w2Start, w2MidStart, w2DmgPerSec, capT);
     total += integrateShiyuInterval(w2MidEnd, w2End, w2DmgPerSec, capT);
@@ -2080,7 +2105,9 @@ export function estimateEndgamePerformance(
     }
   }
 
-  const liveDps = Math.max(0, Number(teamActualDps) || 0) * LIVE_DMG_SCALE;
+  const safeTeamDps = Number.isFinite(Number(teamActualDps)) ? Math.max(0, Number(teamActualDps)) : 0;
+  const safeDa3Min = Number.isFinite(Number(da3MinTotal)) ? Math.max(0, Number(da3MinTotal)) : 0;
+  const liveDps = safeTeamDps * LIVE_DMG_SCALE;
   const resolvedOutStunFrac =
     typeof squadMeta?.outStunFrac === "number" && Number.isFinite(squadMeta.outStunFrac)
       ? squadMeta.outStunFrac
@@ -2093,7 +2120,7 @@ export function estimateEndgamePerformance(
     squadMeta?.carryStunShare,
     resolvedOutStunFrac
   );
-  const rawEffLive3mDmg = Math.max(0, Number(da3MinTotal) || 0) * LIVE_DMG_SCALE * combatUptimeFactor * daQuantFactor;
+  const rawEffLive3mDmg = safeDa3Min * LIVE_DMG_SCALE * combatUptimeFactor * daQuantFactor;
   let effLive3mDmg = rawEffLive3mDmg;
   let netDaHpDmg = effLive3mDmg;
   let purpleShieldAbsorbedPct = 0;
@@ -2118,7 +2145,10 @@ export function estimateEndgamePerformance(
       const syncedDelta = shieldPool * (roleMult - 1.0);
       netDaHpDmg = Math.max(0, effLive3mDmg + syncedDelta + extraClashDmg);
       purpleShieldAbsorbedPct = 0;
-      purpleShieldBrokenCount = effLive3mDmg * 0.24 >= singleShieldHp ? (effLive3mDmg * 0.24 >= 2 * singleShieldHp ? 2 : 1) : 0;
+      purpleShieldBrokenCount =
+        singleShieldHp > 0
+          ? Math.min(nShields, Math.floor((effLive3mDmg * 0.24) / singleShieldHp + 1e-6))
+          : nShields;
     } else {
       const parryScale = resolvedDefAssistCount >= 2 ? 1.0 : resolvedDefAssistCount === 1 ? 0.45 : 0.0;
       const parryShave = (cb.parryShaveFrac || 0) * parryScale;
@@ -2215,15 +2245,16 @@ export function estimateEndgamePerformance(
     if (activePreset?.mode === "shiyu" && hasStructuredPhases) {
       // Additive physical Shiyu model:
       // activeCombatSec (5% baseline dodge/reposition friction) + 10s wave transition + Boss mid-HP mechanic stall
-      const activeCombatSec = (shiyuRefHp * totalEffWork) / Math.max(1, liveDps * 0.95);
+      const activeCombatSec = (shiyuRefHp * totalEffWork) / Math.max(1e-6, liveDps * 0.95);
       const bossStallSec = resolvedPhases.totalSec;
-      shiyuClearSec = Math.min(999, activeCombatSec + SHIYU_WAVE_OVERHEAD_SEC + bossStallSec);
+      const trueClearSec = activeCombatSec + SHIYU_WAVE_OVERHEAD_SEC + bossStallSec;
+      shiyuClearSec = Math.min(999, trueClearSec);
       combatUptimeFactor = Math.max(
         0.45,
         Math.min(0.95, ((shiyuRefHp * totalEffWork) / liveDps) / Math.max(1, activeCombatSec + bossStallSec))
       );
       const res = computeShiyu5Score(
-        shiyuClearSec,
+        trueClearSec,
         wave1HpFrac,
         SHIYU_WAVE_OVERHEAD_SEC,
         bossStallSec,
@@ -2232,14 +2263,15 @@ export function estimateEndgamePerformance(
       shiyuScore = res.score;
       shiyuTimedOut = res.timedOut;
     } else {
-      const effLiveDps = Math.max(1, liveDps * combatUptimeFactor);
-      const rawShiyuClearSec = Math.min(999, (shiyuRefHp * totalEffWork) / effLiveDps + SHIYU_WAVE_OVERHEAD_SEC);
-      shiyuClearSec =
+      const effLiveDps = Math.max(1e-6, liveDps * combatUptimeFactor);
+      const rawShiyuClearSec = (shiyuRefHp * totalEffWork) / effLiveDps + SHIYU_WAVE_OVERHEAD_SEC;
+      const trueClearSec =
         counterAssistTriggered && activePreset?.mode === "shiyu"
           ? Math.max(SHIYU_WAVE_OVERHEAD_SEC + 1, rawShiyuClearSec - counterAssistTimeSavedSec)
           : rawShiyuClearSec;
+      shiyuClearSec = Math.min(999, trueClearSec);
       const res = computeShiyu5Score(
-        shiyuClearSec,
+        trueClearSec,
         wave1HpFrac,
         SHIYU_WAVE_OVERHEAD_SEC,
         0,

@@ -256,12 +256,19 @@ export interface CompiledSlotKernel {
   isVortexDisorder?: boolean;
   /** Extra DEF ignore on Anomaly / own-bar Vortex (e.g. teamwide Jane M2 15% DEF Ignore on Physical teammate) */
   anomExtraDefIgn?: number;
+  /** Exact channel RES multipliers (avoids 0/0 ratio singularity when bd.resM === 0 at +100% RES) */
+  anomResM?: number;
+  disResM?: number;
+  /** Robin (1661) dynamic self-buff init_hp -> def_flat conversion scale (1.25 * coreScale * uptime) */
+  robinHpToDefFlatScale?: number;
 
   // Direct sub-procs: Anton AA Shock & Nicole Corruption
   antonShockActive: boolean;
   antonShockUptime: number;
   antonSnapAtk: number;
   antonSnapAp: number;
+  /** Fixed teammate Electric Shock snapshot DEF multiplier (independent of Anton's own Flat PEN) */
+  antonSnapDefM?: number;
   antonShockDmgM: number; // (1 + univ) * (1 + anomZone) * dmgTaken * phxCrit * anomTaken * 0.18
   nicoleCorrActive: boolean;
   nicoleCorrFactor: number; // anomLvMult * anomDmgM * resM * stunMult * phxCrit * amFactor * (0.14 + disBonus) * anomTakenMult
@@ -271,6 +278,8 @@ export interface CompiledSlotKernel {
 
   // Fast precomputed weighted DEF multiplier at basePenFlat (skips all DEF divisions when rPen === 0!)
   baseDefM0: number;
+  // Precomputed pure Anomaly DEF multiplier (excludes direct-only defIgnExtra / asDefIgn)
+  anomBaseDefM0?: number;
 }
 
 function evalSingleDef(k: CompiledSlotKernel, penFlat: number, shred: number): number {
@@ -325,30 +334,42 @@ function evalKernelDefM(k: CompiledSlotKernel, penFlat: number, extraIgn = 0): n
 }
 
 /**
+ * Computes weighted direct baseDefM0 AND pure-Anomaly anomBaseDefM0 at a given penRatio.
+ * Shared by both compileSlotKernel and simulator.ts:computeDisc45Delta so partial-skill DEF ignore
+ * (Seed 14146 def_ign_bu, Orphie asDefIgn) is NEVER lost during Disc [5] PEN fast-shifts.
+ */
+export function computeWeightedBaseDefM0(
+  k: CompiledSlotKernel,
+  penRatio: number
+): { baseDefM0: number; anomBaseDefM0: number } {
+  if (k.formulaKind === "rupture" || k.enemyDef <= 0) {
+    return { baseDefM0: 1.0, anomBaseDefM0: 1.0 };
+  }
+  const prevPen = k.totalPen;
+  k.totalPen = penRatio;
+  const pureDefM0 = evalSingleDef(k, k.basePenFlat, k.baseShred);
+  const wBu = k.defIgnExtra > 1e-9 ? k.defIgnExtraWeight : 0;
+  const wAs = k.asDefIgn > 1e-9 ? k.asShare : 0;
+  let baseDefM0 = pureDefM0;
+  if (wBu > 1e-9 || wAs > 1e-9) {
+    const wRem = Math.max(0, 1.0 - wBu - wAs);
+    let tot = wRem * pureDefM0;
+    if (wBu > 1e-9) tot += wBu * evalSingleDef(k, k.basePenFlat, k.baseShred + k.defIgnExtra);
+    if (wAs > 1e-9) tot += wAs * evalSingleDef(k, k.basePenFlat, k.baseShred + k.asDefIgn);
+    baseDefM0 = tot;
+  }
+  k.totalPen = prevPen;
+  return { baseDefM0, anomBaseDefM0: pureDefM0 };
+}
+
+/**
  * Prepares a CompiledSlotKernel (precomputing weighted baseDefM0 so zero-PEN evaluations skip ALL DEF divisions).
  */
-export function compileSlotKernel(spec: Omit<CompiledSlotKernel, "baseDefM0">): CompiledSlotKernel {
-  const k = { ...spec, baseDefM0: 1.0 } as CompiledSlotKernel;
-  if (k.formulaKind !== "rupture" && k.enemyDef > 0) {
-    const wBu = k.defIgnExtra > 1e-9 ? k.defIgnExtraWeight : 0;
-    const wAs = k.asDefIgn > 1e-9 ? k.asShare : 0;
-    if (wBu <= 1e-9 && wAs <= 1e-9) {
-      k.baseDefM0 = calcMiasmaAwareDefMult({
-        enemyDef: k.enemyDef,
-        defShred: k.baseShred,
-        penRatio: k.totalPen,
-        penFlat: k.basePenFlat,
-        agentLv: k.agentLv,
-        miasma: k.miasma
-      });
-    } else {
-      const wRem = Math.max(0, 1.0 - wBu - wAs);
-      let tot = wRem * evalSingleDef(k, k.basePenFlat, k.baseShred);
-      if (wBu > 1e-9) tot += wBu * evalSingleDef(k, k.basePenFlat, k.baseShred + k.defIgnExtra);
-      if (wAs > 1e-9) tot += wAs * evalSingleDef(k, k.basePenFlat, k.baseShred + k.asDefIgn);
-      k.baseDefM0 = tot;
-    }
-  }
+export function compileSlotKernel(spec: Omit<CompiledSlotKernel, "baseDefM0" | "anomBaseDefM0">): CompiledSlotKernel {
+  const k = { ...spec, baseDefM0: 1.0, anomBaseDefM0: 1.0 } as CompiledSlotKernel;
+  const { baseDefM0, anomBaseDefM0 } = computeWeightedBaseDefM0(k, k.totalPen);
+  k.baseDefM0 = baseDefM0;
+  k.anomBaseDefM0 = anomBaseDefM0;
   return k;
 }
 
@@ -454,9 +475,15 @@ export function evalCompiledKernelVec(
     extraDmg += zDmg > 0.30 ? 0.30 : zDmg;
   }
 
+  let extraDefFlat = 0;
+  if (k.robinHpToDefFlatScale && initHp > 16000) {
+    const robRaw = (initHp - 16000) * 0.08;
+    extraDefFlat = (robRaw > 800 ? 800 : robRaw) * k.robinHpToDefFlatScale;
+  }
+
   const combatAtk = initAtk * k.cAtkMult + k.cAtkFlat0 + extraAtkFlat;
   const combatHp = initHp * k.cHpMult;
-  const combatDef = initDef * k.cDefMult + k.cDefFlat0;
+  const combatDef = initDef * k.cDefMult + k.cDefFlat0 + extraDefFlat;
   const cCr = initCr + k.cCrOffset + extraCr;
   const cCd = initCd + k.cCdOffset + extraCd;
   const cAp = initAp + k.cApOffset;
@@ -545,7 +572,18 @@ export function evalCompiledKernelVec(
       if (jCrit > anomCrit) anomCrit = jCrit;
     }
 
-    const anomDefM = k.anomExtraDefIgn ? evalKernelDefM(k, penFlat, k.anomExtraDefIgn) : defM;
+    // Pure Anomaly DEF multiplier strictly excludes direct-only partial-skill DEF ignore (def_ign_bu / asDefIgn)
+    const baseAnomDefM =
+      k.defIgnExtra > 1e-9 || k.asDefIgn > 1e-9
+        ? (penFlat === k.basePenFlat && k.anomBaseDefM0 !== undefined
+            ? k.anomBaseDefM0
+            : k.enemyDef <= 0
+            ? 1.0
+            : evalSingleDef(k, penFlat, k.baseShred))
+        : defM;
+    const anomDefM = k.anomExtraDefIgn ? evalKernelDefM(k, penFlat, k.anomExtraDefIgn) : baseAnomDefM;
+    const anomResM = k.anomResM !== undefined ? k.anomResM : k.resM;
+    const disResM = k.disResM !== undefined ? k.disResM : k.resM;
 
     let anomMechM = k.velinaMechMult;
     if (k.remielleActive && k.remielleApPolyC0 === undefined && !k.remielleSoloApSlope) {
@@ -567,7 +605,7 @@ export function evalCompiledKernelVec(
         k.anomLvMult *
         anomDmgM *
         anomDefM *
-        k.resM *
+        anomResM *
         k.stunMult *
         anomCrit *
         amFactor *
@@ -578,7 +616,7 @@ export function evalCompiledKernelVec(
 
     let disVal = 0;
     if (k.spDisorder > 0) {
-      const disDefM = k.isVortexDisorder ? anomDefM : defM;
+      const disDefM = k.isVortexDisorder ? anomDefM : baseAnomDefM;
       const disCritM = k.isVortexDisorder ? anomCrit : k.fixedDisorderCrit;
       const yanagiPolMult = k.yanagiPolApSlope ? (k.yanagiPolBase ?? 0.55) + k.yanagiPolApSlope * cAp : 1.0;
       disVal =
@@ -587,7 +625,7 @@ export function evalCompiledKernelVec(
         k.anomLvMult *
         disDmgM *
         disDefM *
-        k.resM *
+        disResM *
         k.disStunMult *
         disCritM *
         amFactor *
@@ -600,12 +638,12 @@ export function evalCompiledKernelVec(
       if (k.abUsesUnderlay) {
         const apFactor = k.abScalesWithAp ? cAp / (k.abApDivisor > 1 ? k.abApDivisor : 1) : 1.0;
         let mateTerm = k.abUnderlayBaseDmg * apFactor * k.fixedAbloomCrit;
-        if (k.abMateDefIgn && k.abMateDefRatio0 && penFlat !== k.basePenFlat && defM > 1e-6) {
-          mateTerm *= (evalKernelDefM(k, penFlat, k.abMateDefIgn) / defM) / k.abMateDefRatio0;
+        if (k.abMateDefIgn && k.abMateDefRatio0 && penFlat !== k.basePenFlat && baseAnomDefM > 1e-6) {
+          mateTerm *= (evalKernelDefM(k, penFlat, k.abMateDefIgn) / baseAnomDefM) / k.abMateDefRatio0;
         }
         const selfShare = k.abSelfBlendShare || 0;
         if (selfShare > 1e-9) {
-          const abDefM = k.abDefIgn > 1e-9 ? evalKernelDefM(k, penFlat, k.abDefIgn) : defM;
+          const abDefM = k.abDefIgn > 1e-9 ? evalKernelDefM(k, penFlat, k.abDefIgn) : baseAnomDefM;
           const selfTerm =
             combatAtk *
             (cAp * 0.01) *
@@ -622,7 +660,7 @@ export function evalCompiledKernelVec(
           abVal = mateTerm;
         }
       } else {
-        const abDefM = k.abDefIgn > 1e-9 ? evalKernelDefM(k, penFlat, k.abDefIgn) : defM;
+        const abDefM = k.abDefIgn > 1e-9 ? evalKernelDefM(k, penFlat, k.abDefIgn) : baseAnomDefM;
         const abFac = k.miyabiCrToBuildup ? Math.pow(1 + (effBuildupBonus > 0 ? effBuildupBonus : 0), 0.20) : 1.0;
         abVal =
           combatAtk *
@@ -697,13 +735,14 @@ export function evalCompiledKernelVec(
     } else if (k.antonShockActive) {
       const shockAtk = k.antonSnapAtk > 0 ? k.antonSnapAtk : combatAtk;
       const shockAp = k.antonSnapAp > 0 ? k.antonSnapAp : cAp;
+      const shockDefM = k.antonSnapDefM && k.antonSnapDefM > 0 ? k.antonSnapDefM : defM;
       const trigRate = cCr >= 1.0 ? 1.0 : cCr <= 0.15 ? 0.15 : cCr;
       rawDmg +=
         shockAtk *
         (shockAp * 0.01) *
         k.anomLvMult *
         k.antonShockDmgM *
-        defM *
+        shockDefM *
         k.resM *
         k.stunMult *
         k.antonShockUptime *
@@ -890,11 +929,11 @@ export function buildExactTeamUtilityEvaluator(
     baseSt.initImpExtra || 0
   );
   const vProbe = evalTeamBuffValue(
-    baseSt.initAtk + 2000,
-    baseSt.initHp + 15000,
-    baseSt.initDef + 1500,
-    baseSt.initCr + 0.60,
-    baseSt.initAp + 200,
+    Math.max(5000, baseSt.initAtk + 2000),
+    Math.max(30000, baseSt.initHp + 15000),
+    Math.max(3000, baseSt.initDef + 1500),
+    Math.max(1.0, baseSt.initCr + 0.60),
+    Math.max(600, baseSt.initAp + 200),
     (baseSt.initImpExtra || 0) + 50
   );
   if (Math.abs(vProbe - v0) < 1e-9 && !(fourPc === "山大王" || fourPc === "赤翼")) {
@@ -1121,17 +1160,32 @@ export function buildDiscPoolTeamUtilFn(
 
   // Template-constant support deltas relative to baseline sheet (Rina PEN, Yuzuha AM, Stunner base DP, ER sustain)
   let staticDelta = 0;
-  if (cid === "1211" && sens.dPen > 0) {
+  if (cid === "1211") {
     const m1Mult = mLevel >= 1 ? 1.3 : 1.0;
-    const rinaCov = Number(ctx?.qaSwap?.rinaCovM0 ?? 0.85);
-    const curPenBuff = calcRinaPenBuff(Number(bst?.init_pen || 0), coreScale, m1Mult, uptime, rinaCov);
-    const refPenBuff = calcRinaPenBuff(Number(baseSrSt?.init_pen || 0), coreScale, m1Mult, uptime, rinaCov);
-    staticDelta += (curPenBuff - refPenBuff) * sens.dPen;
+    const rinaCov = mLevel >= 1 ? 1.0 : Number(ctx?.qaSwap?.rinaCovM0 ?? 0.85);
+    const curPen = Number(bst?.init_pen || 0);
+    const refPen = Number(baseSrSt?.init_pen || 0);
+    if (sens.dPen > 0) {
+      const curPenBuff = calcRinaPenBuff(curPen, coreScale, m1Mult, uptime, rinaCov);
+      const refPenBuff = calcRinaPenBuff(refPen, coreScale, m1Mult, uptime, rinaCov);
+      staticDelta += (curPenBuff - refPenBuff) * sens.dPen;
+    }
+    if (potOn) {
+      const curAtkB = Math.min(576, curPen * 800) * uptime * rinaCov;
+      const refAtkB = Math.min(576, refPen * 800) * uptime * rinaCov;
+      const curDefB = Math.min(468, curPen * 650) * uptime * rinaCov;
+      const refDefB = Math.min(468, refPen * 650) * uptime * rinaCov;
+      staticDelta += (curAtkB - refAtkB) * sens.dAtkFlat + (curDefB - refDefB) * sens.dDefFlat;
+    }
   }
-  if (cid === "1411" && sens.dBuildup > 0) {
-    const curAmB = Math.min(0.20, Math.max(0, Number(bst?.init_am || 100) - 100) * 0.002) * uptime;
-    const refAmB = Math.min(0.20, Math.max(0, Number(baseSrSt?.init_am || 100) - 100) * 0.002) * uptime;
-    staticDelta += (curAmB - refAmB) * sens.dBuildup;
+  if (cid === "1411" && aaActive) {
+    const curAm = Number(bst?.init_am || 100) + Number(bst?.eff?.c_am_flat || 0);
+    const refAm = Number(baseSrSt?.init_am || 100) + Number(baseSrSt?.eff?.c_am_flat || 0);
+    const curAmB = Math.min(0.20, Math.max(0, curAm - 100) * 0.002) * uptime;
+    const refAmB = Math.min(0.20, Math.max(0, refAm - 100) * 0.002) * uptime;
+    const aaMult = Number(bst?.mods?.tb_anom_aa_mult || 1.0);
+    staticDelta +=
+      (curAmB - refAmB) * (sens.dBuildup + (sens.dAnomDmg + sens.dDisorderDmg) * aaMult);
   }
   if (wt === "Stun" && sens.dDazePower > 0) {
     // Include d6 IMP / 震星 2pc / 山大王 2pc template delta (cancels fixedZeroRef's baseDp inside dynFn when active!)
@@ -2513,6 +2567,82 @@ export function optimizeDiscPoolExact(params: DiscPoolOptParams): DiscPoolOptOut
   const bestByTemplate = new Map<string, DiscPoolOptCandidate>();
   const seenComboKey = new Set<string>();
 
+  // Reusable scratch buffers for zero-allocation hot-path combo evaluation (~20k calls/run)
+  const _scratchPieces = new Array<DiscPiece>(6) as [DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece];
+  const _scratchSubVec = new Array<number>(10);
+  const _emptyAggSubs: SubstatRollVector = {};
+  const _scratchCand: Omit<DiscPoolOptCandidate, "score"> = {
+    pieces: _scratchPieces,
+    fourPc: "无",
+    twoPc: "无",
+    d4: "",
+    d5: "",
+    d6: "",
+    aggSubs: _emptyAggSubs,
+    subVec: _scratchSubVec
+  };
+
+  // Zero-allocation 6-disc set resolver matching resolveSetsFromSix bit-for-bit
+  let _resFourPc = "无";
+  let _resTwoPc = "无";
+  const resolveSetsSixFast = (s0: string, s1: string, s2: string, s3: string, s4: string, s5: string): void => {
+    let u0 = "", c0 = 0, u1 = "", c1 = 0, u2 = "", c2 = 0, u3 = "", c3 = 0, u4 = "", c4 = 0, u5 = "", c5 = 0;
+    const addS = (s: string) => {
+      if (!s || s === "无") return;
+      if (s === u0) { c0++; return; }
+      if (c0 === 0) { u0 = s; c0 = 1; return; }
+      if (s === u1) { c1++; return; }
+      if (c1 === 0) { u1 = s; c1 = 1; return; }
+      if (s === u2) { c2++; return; }
+      if (c2 === 0) { u2 = s; c2 = 1; return; }
+      if (s === u3) { c3++; return; }
+      if (c3 === 0) { u3 = s; c3 = 1; return; }
+      if (s === u4) { c4++; return; }
+      if (c4 === 0) { u4 = s; c4 = 1; return; }
+      if (s === u5) { c5++; return; }
+      u5 = s; c5 = 1;
+    };
+    addS(s0); addS(s1); addS(s2); addS(s3); addS(s4); addS(s5);
+    let fp = "无";
+    if (c0 >= 4) fp = u0;
+    else if (c1 >= 4) fp = u1;
+    else if (c2 >= 4) fp = u2;
+    let tp = "无";
+    if (c0 >= 2 && u0 !== fp) tp = u0;
+    else if (c1 >= 2 && u1 !== fp) tp = u1;
+    else if (c2 >= 2 && u2 !== fp) tp = u2;
+    else if (c3 >= 2 && u3 !== fp) tp = u3;
+    else if (c4 >= 2 && u4 !== fp) tp = u4;
+    else if (c5 >= 2 && u5 !== fp) tp = u5;
+    if (tp === "无" && fp !== "无") tp = fp;
+    _resFourPc = fp;
+    _resTwoPc = tp;
+  };
+
+  const materializeCand = (
+    p0: PieceMeta, p1: PieceMeta, p2: PieceMeta, p3: PieceMeta, p4: PieceMeta, p5: PieceMeta,
+    fourPc: string, twoPc: string, score: number
+  ): DiscPoolOptCandidate => {
+    const aggSubs: SubstatRollVector = {};
+    const subVec = new Array<number>(10);
+    for (let i = 0; i < 10; i++) {
+      const s = _scratchSubVec[i];
+      subVec[i] = s;
+      if (s > 0) aggSubs[SUB_KEY_ORDER[i]] = s;
+    }
+    return {
+      pieces: [p0.piece, p1.piece, p2.piece, p3.piece, p4.piece, p5.piece],
+      fourPc,
+      twoPc,
+      d4: p3.main,
+      d5: p4.main,
+      d6: p5.main,
+      aggSubs,
+      subVec,
+      score
+    };
+  };
+
   const recordCandidate = (
     p0: PieceMeta,
     p1: PieceMeta,
@@ -2526,45 +2656,47 @@ export function optimizeDiscPoolExact(params: DiscPoolOptParams): DiscPoolOptOut
     if (seenComboKey.has(sig)) return true;
     seenComboKey.add(sig);
 
-    const pieces: [DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece] = [
-      p0.piece, p1.piece, p2.piece, p3.piece, p4.piece, p5.piece
-    ];
-    const { fourPc, twoPc } = resolveSetsFromSix(pieces);
+    resolveSetsSixFast(p0.set, p1.set, p2.set, p3.set, p4.set, p5.set);
+    const fourPc = _resFourPc;
+    const twoPc = _resTwoPc;
 
-    const subVec = new Array<number>(10);
-    const aggSubs: SubstatRollVector = {};
+    _scratchPieces[0] = p0.piece;
+    _scratchPieces[1] = p1.piece;
+    _scratchPieces[2] = p2.piece;
+    _scratchPieces[3] = p3.piece;
+    _scratchPieces[4] = p4.piece;
+    _scratchPieces[5] = p5.piece;
+
     const sv0 = p0.subVec, sv1 = p1.subVec, sv2 = p2.subVec, sv3 = p3.subVec, sv4 = p4.subVec, sv5 = p5.subVec;
     for (let i = 0; i < 10; i++) {
-      const s = sv0[i] + sv1[i] + sv2[i] + sv3[i] + sv4[i] + sv5[i];
-      subVec[i] = s;
-      if (s > 0) aggSubs[SUB_KEY_ORDER[i]] = s;
+      _scratchSubVec[i] = sv0[i] + sv1[i] + sv2[i] + sv3[i] + sv4[i] + sv5[i];
     }
 
-    const candBase: Omit<DiscPoolOptCandidate, "score"> = {
-      pieces,
-      fourPc,
-      twoPc,
-      d4: p3.main,
-      d5: p4.main,
-      d6: p5.main,
-      aggSubs,
-      subVec
-    };
-    const score = evalCombo(candBase);
+    _scratchCand.fourPc = fourPc;
+    _scratchCand.twoPc = twoPc;
+    _scratchCand.d4 = p3.main;
+    _scratchCand.d5 = p4.main;
+    _scratchCand.d6 = p5.main;
+
+    const score = evalCombo(_scratchCand);
     evaluatedCount++;
 
     const tplSig = `${fourPc}|${twoPc}`;
     const prevTplBest = bestByTemplate.get(tplSig);
-    if (!prevTplBest || score > prevTplBest.score) {
-      bestByTemplate.set(tplSig, { ...candBase, score });
-    }
-
-    if (topHeap.length < topKLimit) {
-      topHeap.push({ ...candBase, score });
-      if (topHeap.length === topKLimit) topHeap.sort((a, b) => b.score - a.score);
-    } else if (score > topHeap[topHeap.length - 1].score) {
-      topHeap[topHeap.length - 1] = { ...candBase, score };
-      topHeap.sort((a, b) => b.score - a.score);
+    const entersTpl = !prevTplBest || score > prevTplBest.score;
+    const entersHeap = topHeap.length < topKLimit || score > topHeap[topHeap.length - 1].score;
+    if (entersTpl || entersHeap) {
+      const mat = materializeCand(p0, p1, p2, p3, p4, p5, fourPc, twoPc, score);
+      if (entersTpl) bestByTemplate.set(tplSig, mat);
+      if (entersHeap) {
+        if (topHeap.length < topKLimit) {
+          topHeap.push(mat);
+          if (topHeap.length === topKLimit) topHeap.sort((a, b) => b.score - a.score);
+        } else {
+          topHeap[topHeap.length - 1] = mat;
+          topHeap.sort((a, b) => b.score - a.score);
+        }
+      }
     }
     return evaluatedCount < maxEvaluations;
   };

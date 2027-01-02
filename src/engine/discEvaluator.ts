@@ -347,6 +347,7 @@ function resolveEffectiveMainForSlot(piece: DiscPiece | undefined, slotNum: numb
  */
 function computeExactTeammateSensitivities(
   baseSim: any,
+  slots: Array<SlotConfig | null>,
   targetSlotIdx: number,
   env: EnvConfig
 ): TeammateSensitivities {
@@ -401,11 +402,12 @@ function computeExactTeammateSensitivities(
     totalMateWeighted += baseRaw * rw;
     if (baseRaw <= 0 || rw <= 0) continue;
 
+    const mateSlotCfg = slots[r.slotIdx] || null;
     const st = r.st;
-    const sub = r.bestSub || r.cfg?.sub || {};
-    const d4 = st?.d4 || r.cfg?.d4 || "CR";
-    const d5 = st?.d5 || r.cfg?.d5 || "ELEM";
-    const d6 = st?.d6 || r.cfg?.d6 || "ATK%";
+    const sub = r.bestSub || mateSlotCfg?.sub || {};
+    const d4 = st?.d4 || mateSlotCfg?.d4 || "CR";
+    const d5 = st?.d5 || mateSlotCfg?.d5 || "ELEM";
+    const d6 = st?.d6 || mateSlotCfg?.d6 || "ATK%";
     const baseEval = evalSlotDamage(
       r.ch,
       r.m,
@@ -421,7 +423,7 @@ function computeExactTeammateSensitivities(
       r.tb,
       env,
       baseSim.ctx,
-      r.cfg,
+      mateSlotCfg,
       mIdx,
       null
     );
@@ -444,7 +446,7 @@ function computeExactTeammateSensitivities(
         modTb,
         env,
         baseSim.ctx,
-        r.cfg,
+        mateSlotCfg,
         mIdx,
         null
       );
@@ -480,6 +482,7 @@ function buildConfigEvaluator(
   if (hit) return hit;
 
   const { baseSr, env, baseSim, memberIdx, rotWeight, cycleSec, metricIsDpr, sensitivities } = ctxObj;
+  const targetSlotCfg = ctxObj.slots[ctxObj.targetSlotIdx];
   // CRITICAL: Zero out substats on pieces passed to buildCompiledSlotKernel!
   // In "pieces" mode, evalMemberSheet aggregates subs from slotCfg.pieces instead of the `sub` arg;
   // passing zero-sub pieces keeps exact sets (incl. 2+2+2) and exact mainScale while ensuring
@@ -489,7 +492,7 @@ function buildConfigEvaluator(
     subs: {}
   }));
   const kernelSlotCfg: SlotConfig = {
-    ...deepClone(baseSr.cfg),
+    ...(targetSlotCfg ? deepClone(targetSlotCfg) : ({} as SlotConfig)),
     buildMode: "pieces",
     discAuto: false,
     subAuto: false,
@@ -743,7 +746,7 @@ function createSlotEvalContext(
   const baseTeamDps = Math.max(1, Number(baseSim.teamActualDps ?? baseSim.teamDps) || 1);
   const baseTeamMetric = metricIsDpr ? Math.max(1, Number(baseSim.teamDpr) || 1) : baseTeamDps;
 
-  const sensitivities = computeExactTeammateSensitivities(baseSim, targetSlotIdx, env);
+  const sensitivities = computeExactTeammateSensitivities(baseSim, workingSlots, targetSlotIdx, env);
   const baseSubsVec = sumPiecesSubsVec(equippedPieces);
   const { fourPc, twoPc } = detectSetsFromSixPieces(equippedPieces);
   const d4 = resolveEffectiveMainForSlot(equippedPieces[3], 4, ch);

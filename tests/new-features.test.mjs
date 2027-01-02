@@ -861,7 +861,7 @@ test("v3.4.1 boss shields, Notorious +40% RES, additive critDmgSub, Armorer immu
   const eveLigAst = [["1321", 0, "14132", 1], ["1161", 0, "14116", 1], ["1311", 0, "14131", 1]];
 
   const pvy2 = evalBestDa(proVivYuz, "da_v34_cur_2", "b_robin");
-  const pvr2 = evalBestDa(proVivRem, "da_v34_cur_2", "b_prism");
+  const pvr2 = evalBestDa(proVivRem, "da_v34_cur_2", "b_ariel");
   const mny2 = evalBestDa(miyNanYuz, "da_v34_cur_2", "b_snap");
   const man2 = evalBestDa(miyAstNic, "da_v34_cur_2", "b_resonaboo");
   const srr1 = evalBestDa(sunRoxRob, "da_v34_cur_1", "b_sleepwalker");

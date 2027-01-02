@@ -541,7 +541,7 @@ export function analyzeTeamDilution(
   const penFlat = Number(bd.s_pen_flat || 0);
   const enemyDef = Math.max(0, Number(env.enemyDef ?? 953));
   const agentLv = Number(targetCfg?.agentLv ?? 60);
-  const miasma = resolveMiasmaParams(env);
+  const miasma = resolveMiasmaParams(env, env.bossRoomMods);
 
   const marginals: MarginalBuffRow[] = probes.map((p) => {
     const res = evalDelta(p.fn);

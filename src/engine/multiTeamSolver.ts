@@ -427,7 +427,7 @@ function pickFastStageIdsForSquad(
     }
     return { sid, sc };
   });
-  scored.sort((a, b) => b.sc - a.sc);
+  scored.sort((a, b) => b.sc - a.sc || a.sid.localeCompare(b.sid));
   return [scored[0].sid];
 }
 
@@ -490,7 +490,7 @@ function rankBangboosForSquad(
     id: bb.id,
     score: scoreBangbooForSquad(bb, squadChars, starMap) + (preferredId && bb.id === preferredId ? 14 : 0)
   }));
-  scored.sort((a, b) => b.score - a.score);
+  scored.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
   return scored.slice(0, 6).map((x) => x.id);
 }
 
@@ -626,8 +626,20 @@ function selectDiverseTopK(
   rawList: RoomSquadCandidate[],
   topK: number
 ): RoomSquadCandidate[] {
-  if (rawList.length <= topK) return rawList;
-  const sorted = [...rawList].sort((a, b) => b.roomScore - a.roomScore || b.teamActualDps - a.teamActualDps);
+  if (rawList.length <= topK) {
+    return [...rawList].sort(
+      (a, b) =>
+        b.roomScore - a.roomScore ||
+        b.teamActualDps - a.teamActualDps ||
+        a.cids.join("-").localeCompare(b.cids.join("-"))
+    );
+  }
+  const sorted = [...rawList].sort(
+    (a, b) =>
+      b.roomScore - a.roomScore ||
+      b.teamActualDps - a.teamActualDps ||
+      a.cids.join("-").localeCompare(b.cids.join("-"))
+  );
 
   const picked: RoomSquadCandidate[] = [];
   const pickedKeys = new Set<string>();
@@ -655,7 +667,7 @@ function selectDiverseTopK(
   //    (prevents one universal support like Astra/Robin/Lucia from hogging all 28 slots)
   const contestedCids = [...agentCounts.entries()]
     .filter(([, cnt]) => cnt >= 2)
-    .sort((a, b) => b[1] - a[1])
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 6)
     .map(([cid]) => cid);
 
@@ -695,14 +707,19 @@ function selectDiverseTopK(
     addCand(cand);
   }
 
-  picked.sort((a, b) => b.roomScore - a.roomScore || b.teamActualDps - a.teamActualDps);
+  picked.sort(
+    (a, b) =>
+      b.roomScore - a.roomScore ||
+      b.teamActualDps - a.teamActualDps ||
+      a.cids.join("-").localeCompare(b.cids.join("-"))
+  );
   return picked;
 }
 
 /**
  * Computes exact account-level limited gold across multiple teams, enforcing that
- * the v3.1 2nd Anniversary 5-pick-1 (0+1) exemption applies AT MOST ONCE across
- * the entire account (not once per room).
+ * reused agents (e.g. DA Adversity) are never double-charged and that the v3.1
+ * 2nd Anniversary 5-pick-1 (0+1) exemption applies AT MOST ONCE across the entire account.
  */
 export function computeAccountGoldAcrossTeams(
   teamSlotsList: SlotConfig[][],
@@ -715,26 +732,8 @@ export function computeAccountGoldAcrossTeams(
   anniv31GlobalCid: string | null;
   anniv31GlobalName: string | null;
 } {
-  if (!enforceSingleAnniv31) {
-    let totalGold = 0;
-    let limitedSCount = 0;
-    let firstAnnivCid: string | null = null;
-    let firstAnnivName: string | null = null;
-    for (const slots of teamSlotsList) {
-      const bd = analyzeTeamGoldCost(slots, charMap, wepMap);
-      totalGold += bd.totalGold;
-      limitedSCount += bd.limitedSAgentCount;
-      if (!firstAnnivCid && bd.anniv31UsedCid) {
-        firstAnnivCid = bd.anniv31UsedCid;
-        firstAnnivName = bd.anniv31UsedName;
-      }
-    }
-    return { totalGold, limitedSCount, anniv31GlobalCid: firstAnnivCid, anniv31GlobalName: firstAnnivName };
-  }
-
   // Flatten all deployed slots into one account roster, deduplicated by agent CID
-  // (keeps highest Mindscape & higher-gold W-Engine/Ref so Adversity reuse is never double-charged).
-  // analyzeTeamGoldCost natively picks the single best v3.1 5-pick-1 exemption across any slot list.
+  // (keeps highest Mindscape & highest-gold W-Engine/Ref so Adversity reuse is never double-charged).
   const byCid = new Map<string, SlotConfig>();
   for (const slots of teamSlotsList) {
     for (const s of slots) {
@@ -745,16 +744,37 @@ export function computeAccountGoldAcrossTeams(
         continue;
       }
       prev.m = Math.max(prev.m ?? 0, s.m ?? 0);
+      const prevGold = analyzeTeamGoldCost([prev], charMap, wepMap).totalGold;
+      const candWithCurWep: SlotConfig = { ...prev, wid: s.wid, ref: s.ref };
+      const curGold = analyzeTeamGoldCost([candWithCurWep], charMap, wepMap).totalGold;
       const prevW = prev.wid ? wepMap[prev.wid] : undefined;
       const curW = s.wid ? wepMap[s.wid] : undefined;
-      const prevWScore = (prevW?.r === "S" && prevW.id !== "14155" ? 10 : 0) + (prev.ref || 1);
-      const curWScore = (curW?.r === "S" && curW.id !== "14155" ? 10 : 0) + (s.ref || 1);
-      if (curWScore > prevWScore) {
+      const prevTie = (prevW?.r === "S" ? 10 : 0) + (prev.ref || 1);
+      const curTie = (curW?.r === "S" ? 10 : 0) + (s.ref || 1);
+      if (curGold > prevGold || (curGold === prevGold && curTie > prevTie)) {
         prev.wid = s.wid;
         prev.ref = s.ref;
       }
     }
   }
+
+  if (!enforceSingleAnniv31) {
+    let totalGold = 0;
+    let limitedSCount = 0;
+    let firstAnnivCid: string | null = null;
+    let firstAnnivName: string | null = null;
+    for (const slot of byCid.values()) {
+      const bd = analyzeTeamGoldCost([slot], charMap, wepMap);
+      totalGold += bd.totalGold;
+      limitedSCount += bd.limitedSAgentCount;
+      if (!firstAnnivCid && bd.anniv31UsedCid) {
+        firstAnnivCid = bd.anniv31UsedCid;
+        firstAnnivName = bd.anniv31UsedName;
+      }
+    }
+    return { totalGold, limitedSCount, anniv31GlobalCid: firstAnnivCid, anniv31GlobalName: firstAnnivName };
+  }
+
   const flatSlots = [...byCid.values()];
   const acctBd = analyzeTeamGoldCost(flatSlots, charMap, wepMap);
   return {
@@ -782,11 +802,11 @@ function assignUniqueBangboos(
   const chosenIds: string[] = new Array(rooms.length).fill("none");
   let conflicts = 0;
 
-  // Assign mutually-locked rooms with higher score priority first
+  // Assign mutually-locked rooms with higher score priority first (deterministic room-index tie-breaker)
   const lockedOrder = rooms
     .map((_, idx) => idx)
     .filter((idx) => !isIndependentFlags?.[idx])
-    .sort((a, b) => rooms[b].roomScore - rooms[a].roomScore);
+    .sort((a, b) => rooms[b].roomScore - rooms[a].roomScore || a - b);
   for (const rIdx of lockedOrder) {
     const r = rooms[rIdx];
     const pool = r.rankedBangbooIds.length > 0 ? r.rankedBangbooIds : [r.bangbooId];
@@ -812,9 +832,10 @@ function assignUniqueBangboos(
 }
 
 /**
- * Enforces cross-room W-Engine copy caps across mutually-locked rooms (e.g. Shiyu 5th Frontier).
- * Keeps signature holders, main carries, and higher-scoring rooms first; reassigns overflowed
- * copies to the highest-priority compatible fallback W-Engine within cap.
+ * Enforces cross-room W-Engine copy caps across mutually-locked rooms (e.g. Shiyu 5th Frontier),
+ * and intra-room copy caps within independent rooms. Keeps signature holders, main carries,
+ * and higher-scoring rooms first; reassigns overflowed copies to the highest-priority
+ * compatible fallback W-Engine within cap.
  */
 function assignUniqueWeaponsAcrossRooms(
   rooms: RoomSquadCandidate[],
@@ -847,84 +868,106 @@ function assignUniqueWeaponsAcrossRooms(
     roomScore: number;
   }
 
-  const claims: WepClaim[] = [];
-  for (let rIdx = 0; rIdx < rooms.length; rIdx++) {
-    if (isIndependentFlags[rIdx]) continue;
-    const sls = slotsByRoom[rIdx];
-    for (let sIdx = 0; sIdx < sls.length; sIdx++) {
-      const sl = sls[sIdx];
-      if (!sl?.cid || !sl.wid || !charMap[sl.cid] || !wepMap[sl.wid]) continue;
-      claims.push({
-        rIdx,
-        sIdx,
-        cid: sl.cid,
-        wid: sl.wid,
-        isSig: charMap[sl.cid].sig === sl.wid,
-        isCarry: sIdx === 0,
-        roomScore: rooms[rIdx].roomScore
-      });
-    }
-  }
-
-  // Signature holders > main carries > higher-scoring rooms claim W-Engines first
-  claims.sort((a, b) => {
-    if (a.isSig !== b.isSig) return a.isSig ? -1 : 1;
-    if (a.isCarry !== b.isCarry) return a.isCarry ? -1 : 1;
-    if (b.roomScore !== a.roomScore) return b.roomScore - a.roomScore;
-    if (a.rIdx !== b.rIdx) return a.rIdx - b.rIdx;
-    return a.sIdx - b.sIdx;
-  });
-
-  const usedCounts = new Map<string, number>();
-  const exhausted = new Set<string>();
-  const markUsed = (wid: string) => {
-    const next = (usedCounts.get(wid) || 0) + 1;
-    usedCounts.set(wid, next);
-    if (next >= capOf(wid)) exhausted.add(wid);
-  };
-
-  // Mark weapons with cap 0 as exhausted immediately
-  if (weaponCopyCaps) {
-    for (const [wid, cap] of Object.entries(weaponCopyCaps)) {
-      if (Math.floor(cap) <= 0) exhausted.add(wid);
-    }
-  }
-
-  let conflicts = 0;
-  for (const cl of claims) {
-    const curCount = usedCounts.get(cl.wid) || 0;
-    if (curCount < capOf(cl.wid)) {
-      markUsed(cl.wid);
-      continue;
-    }
-
-    const ch = charMap[cl.cid];
-    const slotRef = slotsByRoom[cl.rIdx][cl.sIdx];
-    const rep = pickBestF2PWeaponForAgent(ch, wepMap, exhausted);
-    let chosenWid = "";
-    let chosenRef = 5;
-
-    if (rep.wid && wepMap[rep.wid] && (usedCounts.get(rep.wid) || 0) < capOf(rep.wid)) {
-      chosenWid = rep.wid;
-      chosenRef = rep.ref;
-    } else {
-      const compat = Object.values(wepMap)
-        .filter((w) => w.wt === ch.wt && (usedCounts.get(w.id) || 0) < capOf(w.id))
-        .sort((a, b) => (a.r === "A" ? 0 : 1) - (b.r === "A" ? 0 : 1));
-      if (compat.length > 0) {
-        chosenWid = compat[0].id;
-        chosenRef = compat[0].r === "S" ? (compat[0].id === "14155" ? 5 : 1) : 5;
+  const resolvePoolClaims = (roomIndices: number[]): number => {
+    const claims: WepClaim[] = [];
+    for (const rIdx of roomIndices) {
+      const sls = slotsByRoom[rIdx];
+      for (let sIdx = 0; sIdx < sls.length; sIdx++) {
+        const sl = sls[sIdx];
+        if (!sl?.cid || !sl.wid || !charMap[sl.cid] || !wepMap[sl.wid]) continue;
+        claims.push({
+          rIdx,
+          sIdx,
+          cid: sl.cid,
+          wid: sl.wid,
+          isSig: charMap[sl.cid].sig === sl.wid,
+          isCarry: sIdx === 0,
+          roomScore: rooms[rIdx].roomScore
+        });
       }
     }
 
-    if (chosenWid) {
-      slotRef.wid = chosenWid;
-      slotRef.ref = chosenRef;
-      changedRooms[cl.rIdx] = true;
-      markUsed(chosenWid);
-    } else {
-      conflicts++;
+    // Signature holders > main carries > higher-scoring rooms claim W-Engines first
+    claims.sort((a, b) => {
+      if (a.isSig !== b.isSig) return a.isSig ? -1 : 1;
+      if (a.isCarry !== b.isCarry) return a.isCarry ? -1 : 1;
+      if (b.roomScore !== a.roomScore) return b.roomScore - a.roomScore;
+      if (a.rIdx !== b.rIdx) return a.rIdx - b.rIdx;
+      return a.sIdx - b.sIdx;
+    });
+
+    const usedCounts = new Map<string, number>();
+    const exhausted = new Set<string>();
+    const markUsed = (wid: string) => {
+      const next = (usedCounts.get(wid) || 0) + 1;
+      usedCounts.set(wid, next);
+      if (next >= capOf(wid)) exhausted.add(wid);
+    };
+
+    if (weaponCopyCaps) {
+      for (const [wid, cap] of Object.entries(weaponCopyCaps)) {
+        if (Math.floor(cap) <= 0) exhausted.add(wid);
+      }
     }
+
+    let poolConflicts = 0;
+    for (const cl of claims) {
+      const curCount = usedCounts.get(cl.wid) || 0;
+      if (curCount < capOf(cl.wid)) {
+        markUsed(cl.wid);
+        continue;
+      }
+
+      const ch = charMap[cl.cid];
+      const slotRef = slotsByRoom[cl.rIdx][cl.sIdx];
+      // Avoid already-used same-room weapon IDs when choosing a replacement
+      const localAvoid = new Set<string>(exhausted);
+      for (let oi = 0; oi < slotsByRoom[cl.rIdx].length; oi++) {
+        if (oi !== cl.sIdx && slotsByRoom[cl.rIdx][oi]?.wid) {
+          localAvoid.add(slotsByRoom[cl.rIdx][oi].wid);
+        }
+      }
+      const rep = pickBestF2PWeaponForAgent(ch, wepMap, localAvoid);
+      let chosenWid = "";
+      let chosenRef = 5;
+
+      if (rep.wid && wepMap[rep.wid] && (usedCounts.get(rep.wid) || 0) < capOf(rep.wid)) {
+        chosenWid = rep.wid;
+        chosenRef = rep.ref;
+      } else {
+        const rep2 = pickBestF2PWeaponForAgent(ch, wepMap, exhausted);
+        if (rep2.wid && wepMap[rep2.wid] && (usedCounts.get(rep2.wid) || 0) < capOf(rep2.wid)) {
+          chosenWid = rep2.wid;
+          chosenRef = rep2.ref;
+        } else {
+          const compat = Object.values(wepMap)
+            .filter((w) => w.wt === ch.wt && (usedCounts.get(w.id) || 0) < capOf(w.id))
+            .sort((a, b) => (a.r === "A" ? 0 : 1) - (b.r === "A" ? 0 : 1) || a.id.localeCompare(b.id));
+          if (compat.length > 0) {
+            chosenWid = compat[0].id;
+            chosenRef = compat[0].r === "S" ? (compat[0].id === "14155" ? 5 : 1) : 5;
+          }
+        }
+      }
+
+      if (chosenWid) {
+        slotRef.wid = chosenWid;
+        slotRef.ref = chosenRef;
+        changedRooms[cl.rIdx] = true;
+        markUsed(chosenWid);
+      } else {
+        poolConflicts++;
+      }
+    }
+    return poolConflicts;
+  };
+
+  // Mutually-locked rooms share one account weapon copy pool
+  const lockedRooms = rooms.map((_, idx) => idx).filter((idx) => !isIndependentFlags[idx]);
+  let conflicts = resolvePoolClaims(lockedRooms);
+  // Each independent room (e.g. DA Adversity) only checks copy caps within itself
+  for (let rIdx = 0; rIdx < rooms.length; rIdx++) {
+    if (isIndependentFlags[rIdx]) conflicts += resolvePoolClaims([rIdx]);
   }
 
   return { slotsByRoom, changedRooms, conflicts };
@@ -932,14 +975,16 @@ function assignUniqueWeaponsAcrossRooms(
 
 function compareSolutionMetrics(
   objective: MultiTeamObjective,
-  a: { totalScore: number; minTargetRatio: number; roomsCleared: number; minMargin: number; totalGold: number },
-  b: { totalScore: number; minTargetRatio: number; roomsCleared: number; minMargin: number; totalGold: number }
+  a: { totalScore: number; minTargetRatio: number; roomsCleared: number; minMargin: number; totalGold: number; signature?: string },
+  b: { totalScore: number; minTargetRatio: number; roomsCleared: number; minMargin: number; totalGold: number; signature?: string }
 ): number {
   if (objective === "max_min") {
     if (Math.abs(a.minTargetRatio - b.minTargetRatio) > 1e-5) {
       return a.minTargetRatio - b.minTargetRatio;
     }
-    return a.totalScore - b.totalScore;
+    if (a.totalScore !== b.totalScore) return a.totalScore - b.totalScore;
+    if (a.totalGold !== b.totalGold) return b.totalGold - a.totalGold;
+    return (b.signature || "").localeCompare(a.signature || "");
   }
   if (objective === "threshold_clear") {
     if (a.roomsCleared !== b.roomsCleared) return a.roomsCleared - b.roomsCleared;
@@ -947,11 +992,14 @@ function compareSolutionMetrics(
       return a.minMargin - b.minMargin;
     }
     if (a.totalScore !== b.totalScore) return a.totalScore - b.totalScore;
-    return b.totalGold - a.totalGold;
+    if (a.totalGold !== b.totalGold) return b.totalGold - a.totalGold;
+    return (b.signature || "").localeCompare(a.signature || "");
   }
-  // Default: max_total
+  // Default: max_total (tie-break by minTargetRatio desc, lower gold asc, deterministic signature)
   if (a.totalScore !== b.totalScore) return a.totalScore - b.totalScore;
-  return a.minTargetRatio - b.minTargetRatio;
+  if (Math.abs(a.minTargetRatio - b.minTargetRatio) > 1e-5) return a.minTargetRatio - b.minTargetRatio;
+  if (a.totalGold !== b.totalGold) return b.totalGold - a.totalGold;
+  return (b.signature || "").localeCompare(a.signature || "");
 }
 
 /**
@@ -1216,9 +1264,19 @@ export async function solveMultiTeamEndgame(
       }
     }
 
-    const lockedCids = (constraint?.lockedCids || []).filter(
-      (id) => Boolean(charMap[id]) && (!ownedSet || ownedSet.has(id)) && !bannedSet.has(id)
-    );
+    const rawLockedCids = [...new Set(constraint?.lockedCids || [])];
+    const lockedCids: string[] = [];
+    for (const id of rawLockedCids) {
+      if (!charMap[id]) {
+        warnings.push(`第 ${rIdx + 1} 路锁定角色 ${id} 不存在，已忽略。`);
+      } else if (ownedSet && !ownedSet.has(id)) {
+        warnings.push(`第 ${rIdx + 1} 路锁定角色 ${charMap[id].n} 不在当前可用角色池中，已忽略。`);
+      } else if (bannedSet.has(id)) {
+        warnings.push(`第 ${rIdx + 1} 路锁定角色 ${charMap[id].n} 同时被禁用或已在其他互斥房间锁定，已忽略。`);
+      } else {
+        lockedCids.push(id);
+      }
+    }
     const roomPool = fullPool.filter((c) => !bannedSet.has(c.id));
 
     if (roomPool.length < 3) {
@@ -1226,6 +1284,9 @@ export async function solveMultiTeamEndgame(
       warnings.push(`第 ${rIdx + 1} 路（${bp.name}）可用角色不足 3 人。`);
       continue;
     }
+
+    const roomHasCarry = roomPool.some((c) => CARRY_ROLES.has(c.wt));
+    const allowNoCarry = !roomHasCarry || lockedCids.length >= 3;
 
     const seenTrioKeys = new Set<string>();
     const rawTrios: Array<{
@@ -1247,7 +1308,7 @@ export async function solveMultiTeamEndgame(
       const ids = agents.map((a) => a.id);
       if (new Set(ids).size !== 3) return;
       if (lockedCids.some((lc) => !ids.includes(lc))) return;
-      if (!agents.some((a) => CARRY_ROLES.has(a.wt))) return;
+      if (!allowNoCarry && !agents.some((a) => CARRY_ROLES.has(a.wt))) return;
       const key = [...ids].sort().join("-");
       if (seenTrioKeys.has(key)) return;
       seenTrioKeys.add(key);
@@ -1288,19 +1349,19 @@ export async function solveMultiTeamEndgame(
           p,
           sc: scorePartnerForAnchorOnBoss(a0, p, bp) + scorePartnerForAnchorOnBoss(a1, p, bp)
         }))
-        .sort((x, y) => y.sc - x.sc)
+        .sort((x, y) => y.sc - x.sc || x.p.id.localeCompare(y.p.id))
         .slice(0, 18);
       for (const { p } of thirdPool) {
         registerTrio([a0, a1, p], CARRY_ROLES.has(a0.wt) ? a0.id : a1.id);
       }
     } else {
       const lockedOnly = lockedCids.length === 1 ? charMap[lockedCids[0]] : null;
-      const anchorPool = lockedOnly && CARRY_ROLES.has(lockedOnly.wt)
+      const anchorCandidates = roomHasCarry ? roomPool.filter((c) => CARRY_ROLES.has(c.wt)) : roomPool;
+      const anchorPool = lockedOnly && (CARRY_ROLES.has(lockedOnly.wt) || !roomHasCarry)
         ? [lockedOnly]
-        : roomPool
-            .filter((c) => CARRY_ROLES.has(c.wt))
+        : anchorCandidates
             .map((c) => ({ c, sc: scoreAnchorAffinityForBoss(c, bp, stageBuffs) }))
-            .sort((a, b) => b.sc - a.sc)
+            .sort((a, b) => b.sc - a.sc || a.c.id.localeCompare(b.c.id))
             .slice(0, lockedOnly ? 8 : 10)
             .map((x) => x.c);
 
@@ -1448,7 +1509,7 @@ export async function solveMultiTeamEndgame(
     // MRV ordering: explore rooms with fewer candidates first for faster branch-and-bound pruning
     const searchOrder = resolvedBosses
       .map((_, i) => i)
-      .sort((a, b) => candidatesByRoom[a].length - candidatesByRoom[b].length);
+      .sort((a, b) => candidatesByRoom[a].length - candidatesByRoom[b].length || a - b);
 
     const indexedRoomCands = searchOrder.map((origIdx) =>
       candidatesByRoom[origIdx].map((cand) => ({
@@ -1504,7 +1565,7 @@ export async function solveMultiTeamEndgame(
 
       const cutoff = getCutoff();
       if (cutoff) {
-        if (objective === "max_total" && accScore + suffixMaxScore[depth] <= cutoff.totalScore) {
+        if (objective === "max_total" && accScore + suffixMaxScore[depth] < cutoff.totalScore) {
           return;
         }
         if (objective === "max_min" && accMinRatio < cutoff.minTargetRatio - 1e-5) {
@@ -1580,7 +1641,6 @@ export async function solveMultiTeamEndgame(
     );
     const {
       slotsByRoom,
-      changedRooms,
       conflicts: weaponConflicts
     } = assignUniqueWeaponsAcrossRooms(
       pick.pickedByOrigRoom,
@@ -1595,9 +1655,10 @@ export async function solveMultiTeamEndgame(
     for (let rIdx = 0; rIdx < pick.pickedByOrigRoom.length; rIdx++) {
       const roomCand = pick.pickedByOrigRoom[rIdx];
       const assignedBbId = chosenIds[rIdx];
-      const overrideSlots = changedRooms[rIdx] ? slotsByRoom[rIdx] : undefined;
-      const wepSig = (overrideSlots || roomCand.slots).map((s) => `${s.wid}:${s.ref}`).join(",");
-      const exactKey = `${rIdx}|${roomCand.cids.join(",")}|${assignedBbId}|${wepSig}`;
+      // Always pass slotsByRoom[rIdx] so curated preset fourPcs (e.g. 赤翼/星碑) & conflict-resolved W-Engines survive exact re-sim!
+      const resolvedSlots = slotsByRoom[rIdx];
+      const gearSig = resolvedSlots.map((s) => `${s.wid}:${s.ref}:${s.fourPc}:${s.twoPc}`).join(",");
+      const exactKey = `${rIdx}|${roomCand.cids.join(",")}|${assignedBbId}|${gearSig}`;
       let exact = exactRoomCache.get(exactKey);
       if (!exact) {
         const bp = resolvedBosses[rIdx];
@@ -1621,7 +1682,7 @@ export async function solveMultiTeamEndgame(
             assignedBbId,
             undefined,
             assignedBbId,
-            overrideSlots
+            resolvedSlots
           );
           if (stProbe) winStage = stProbe.stageId;
         }
@@ -1635,9 +1696,9 @@ export async function solveMultiTeamEndgame(
           assignedBbId,
           undefined,
           assignedBbId,
-          overrideSlots
+          resolvedSlots
         );
-        exact = resim || { ...roomCand, bangbooId: assignedBbId, slots: overrideSlots || roomCand.slots };
+        exact = resim || { ...roomCand, bangbooId: assignedBbId, slots: resolvedSlots };
         exactRoomCache.set(exactKey, exact);
       }
       finalizedRooms.push(exact);
@@ -1687,7 +1748,8 @@ export async function solveMultiTeamEndgame(
     });
   }
 
-  // Re-sort after Bangboo exact re-sim
+  // Re-sort after Bangboo/Weapon exact re-sim (deterministic tie-break via signature)
+  const solSig = (s: MultiTeamSolution) => s.rooms.map((r) => [...r.cids].sort().join("-")).join("|");
   finalSolutions.sort((a, b) =>
     compareSolutionMetrics(
       objective,
@@ -1696,14 +1758,16 @@ export async function solveMultiTeamEndgame(
         minTargetRatio: b.minTargetRatio,
         roomsCleared: b.roomsClearedCount,
         minMargin: Math.min(...b.rooms.map((r) => r.roomScore - r.targetScore)),
-        totalGold: b.accountTotalGold
+        totalGold: b.accountTotalGold,
+        signature: solSig(b)
       },
       {
         totalScore: a.totalScore,
         minTargetRatio: a.minTargetRatio,
         roomsCleared: a.roomsClearedCount,
         minMargin: Math.min(...a.rooms.map((r) => r.roomScore - r.targetScore)),
-        totalGold: a.accountTotalGold
+        totalGold: a.accountTotalGold,
+        signature: solSig(a)
       }
     )
   );
@@ -1893,13 +1957,47 @@ export async function solveMultiTeamDiscAllocation(
     const kernelCache = new Map<string, ReturnType<typeof buildCompiledSlotKernel>["kernel"]>();
     const teamOffsetCache = new Map<string, number>();
 
+    // Live support threshold utility estimator so Astra ATK / Lucia HP / Robin HP / Roxy CR / etc.
+    // never fall into the self-CR/CD trap during Phase 3 multi-team disc borrowing!
+    const teamScaleRef = Math.max(10000, Number(baseSim.teamActualDps) || 100000);
+    const computeSupportThresholdBonus = (out: EvalSubState, fourPc: string): number => {
+      let util = 0;
+      if (ch.id === "1311") {
+        // Astra Yao ATK cap: 3429 (M0) / 2963 (M2)
+        const cap = (baseSr.m ?? 0) >= 2 ? 2963 : 3429;
+        util += (Math.min(cap, out.initAtk) / cap) * 0.24 * teamScaleRef;
+      } else if (ch.id === "1451") {
+        // Lucia HP cap: ~24,000 HP for max Sheer Force buff
+        util += (Math.min(24000, out.initHp) / 24000) * 0.28 * teamScaleRef;
+      } else if (ch.id === "1661") {
+        // Robin HP cap: 26,000 HP for max +1000 DEF buff
+        const hpProg = Math.min(10000, Math.max(0, out.initHp - 16000)) / 10000;
+        util += hpProg * 0.24 * teamScaleRef;
+      } else if (ch.id === "1341") {
+        // Zhao HP cap: 27,000 HP for max +40% DMG
+        const hpProg = Math.min(12000, Math.max(0, out.initHp - 15000)) / 12000;
+        util += hpProg * 0.20 * teamScaleRef;
+      } else if (ch.id === "1131" || ch.id === "1151" || ch.id === "1411" || ch.id === "1421" || ch.id === "1491" || ch.id === "1391") {
+        // ATK-scaling buffers (Soukaku 2500, Lucy 1923, Yuzuha 3000, Pan 3000, Chinatsu 3500, Ju Fufu 3400)
+        const cap = ch.id === "1151" ? 1923 : ch.id === "1131" ? 2500 : ch.id === "1491" ? 3500 : ch.id === "1391" ? 3400 : 3000;
+        util += (Math.min(cap, out.initAtk) / cap) * 0.16 * teamScaleRef;
+      }
+      if (ch.id === "1621" || fourPc === "山大王" || fourPc === "赤翼") {
+        // 50% CR threshold for King of the Summit / Redwing Nocturne / Roxy 100% CR CD scaling
+        const crCap = ch.id === "1621" ? 1.0 : 0.50;
+        util += (Math.min(crCap, out.initCr) / crCap) * 0.12 * teamScaleRef;
+      }
+      return util;
+    };
+
     const opt = optimizeDiscPoolExact({
       discPool: params.discPool,
       ch,
       relevantKeys,
+      subWeights: weights,
       forbiddenUids: roomForbiddenUids,
       fallbackPieces: room.slots[slotIdx].pieces,
-      topKVerifyCount: 16,
+      topKVerifyCount: 24,
       evalCombo: (cand) => {
         const kKey = `${cand.fourPc}|${cand.twoPc}|${cand.d4}|${cand.d5}|${cand.d6}`;
         let kernel = kernelCache.get(kKey);
@@ -1941,6 +2039,7 @@ export async function solveMultiTeamDiscAllocation(
         }
         const rawDmg = evalCompiledKernelVec(kernel, probeVec, probeOut);
         const selfDps = ((rawDmg || 0) * baseRotWeight * 20.0) / baseCycleSec;
+        const threshBonus = isSupportive ? computeSupportThresholdBonus(probeOut, cand.fourPc) : 0;
 
         if (!isSupportive && !SQUAD_AURA_4PC_SETS.has(cand.fourPc) && cand.fourPc !== "自由") {
           return selfDps;
@@ -1954,10 +2053,10 @@ export async function solveMultiTeamDiscAllocation(
           candSlot.d5 = cand.d5;
           candSlot.d6 = cand.d6;
           const sim = simulateTeamV2(workSlots, roomEnv, charMap, wepMap, { skipSoloBaseline: true });
-          offset = (sim.teamActualDps || 0) - selfDps;
+          offset = (sim.teamActualDps || 0) - selfDps - threshBonus;
           teamOffsetCache.set(kKey, offset);
         }
-        return selfDps + offset;
+        return selfDps + threshBonus + offset;
       },
       verifyTopK: (cand) => {
         candSlot.pieces = cand.pieces;

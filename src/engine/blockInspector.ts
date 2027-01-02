@@ -6,7 +6,7 @@
 // using shared pure math primitives from `formulas.ts` (zero drift with simulator.ts).
 // ============================================================================
 
-import { CORE_BUFF_SCALE } from "./constants";
+import { CORE_BUFF_SCALE, DEF_LEVEL_FACTOR_TABLE } from "./constants";
 import {
   calcCritMult,
   calcDirectDmgMult,
@@ -77,14 +77,54 @@ const CAT_LABELS_ZH: Record<string, string> = {
   genesis_flare: "燎源焚爆"
 };
 
+// Matches simulator.ts OFF_FIELD_ASTRAL_CIDS for non-slot-0 off-field Astral Voice weighting
+const OFF_FIELD_ASTRAL_CIDS = new Set<string>([
+  "1171", "1301", "1311", "1331", "1351", "1361", "1391", "1411", "1451", "1501", "1561", "1581", "1661"
+]);
+
 export function getMoveCatLabelZh(cat: string): string {
   return CAT_LABELS_ZH[cat] || cat;
 }
 
 function resolveSlotCoreScale(sr: any): number {
+  const direct = Number(sr?.st?.coreBuffScale);
+  if (Number.isFinite(direct) && direct > 0) return direct;
   const rawLv = Number(sr?.cfg?.coreLv ?? sr?.coreLv ?? 6);
   const clamped = Number.isFinite(rawLv) ? Math.max(0, Math.min(6, Math.round(rawLv))) : 6;
   return CORE_BUFF_SCALE[clamped] ?? 1.0;
+}
+
+function resolveSlotUptime(sr: any): number {
+  const raw = sr?.uptime ?? sr?.cfg?.uptime;
+  if (raw === undefined || raw === null) return 1.0;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.max(0, Math.min(1.0, n)) : 1.0;
+}
+
+function resolveSlotFourPcUptime(sr: any): number {
+  const raw = sr?.cfg?.fourPcUptime ?? sr?.fourPcUptime;
+  if (raw === undefined || raw === null) return 1.0;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.max(0, Math.min(1.0, n)) : 1.0;
+}
+
+function resolveSlotAgentLv(sr: any, bd: any): number {
+  const explicit = Number(sr?.cfg?.agentLv ?? sr?.st?.agentLv);
+  if (Number.isFinite(explicit) && explicit >= 1 && explicit <= 60) return Math.round(explicit);
+  const defLvFactor = Number(bd?.defLvFactor);
+  if (Number.isFinite(defLvFactor) && defLvFactor > 0) {
+    let bestLv = 60;
+    let bestDiff = Infinity;
+    for (let i = 0; i < DEF_LEVEL_FACTOR_TABLE.length; i++) {
+      const diff = Math.abs(DEF_LEVEL_FACTOR_TABLE[i] - defLvFactor);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestLv = i + 1;
+      }
+    }
+    return bestLv;
+  }
+  return 60;
 }
 
 interface AgentBlockContext {
@@ -93,8 +133,13 @@ interface AgentBlockContext {
   ch: any;
   wt: string;
   activeResults: any[];
+  isTimelineCoupled: boolean;
   nicoleSlot: any;
   rinaSlot: any;
+  astralSlot: any;
+  swingSlot: any;
+  moonlightSlot: any;
+  protoSlot: any;
   hasNicole: boolean;
   hasRina: boolean;
   hasHormone: boolean;
@@ -102,17 +147,25 @@ interface AgentBlockContext {
   hasSwing: boolean;
   hasMoonlight: boolean;
   hasProto: boolean;
+  hasDefAssist: boolean;
   hasIceOrFrost: boolean;
+  astralWeight: number;
+  astralUptime: number;
+  swingUptime: number;
+  moonlightUptime: number;
+  protoUptime: number;
   inStunVal: number;
   outStunVal: number;
   miasma: ReturnType<typeof resolveMiasmaParams>;
   miasmaMult: number;
   universalBaseDmg: number;
   avgDirectDmgMult: number;
+  directRoomMult: number;
   windCtx: any;
   lumCtx: any;
   windElemShare: number;
   windElemBonus: number;
+  perActiveWindCoef: number;
   sheerDmgZone: number;
   sharpDmgZone: number;
   anomDmgZone: number;
@@ -123,13 +176,24 @@ interface AgentBlockContext {
   cdSubUptime: number;
   canUseCritForBlock: boolean;
   nicoleShredFull: number;
+  nicoleUptime: number;
+  nicoleAaEtherDmg: number;
+  nicoleM6Cr: number;
   rinaPenFull: number;
+  rinaM: number;
+  rinaUptime: number;
+  rinaAaElecDmg: number;
+  rinaPotAtkFlat: number;
+  rinaPotDefFlat: number;
+  hormoneAvgCov: number;
+  hormoneFullAtkPct: number;
   enemyDef: number;
   penFlat: number;
   agentLv: number;
   directShare: number;
   anomSettleShare: number;
   jinmieShare: number;
+  stageId: string;
 }
 
 interface BlockInstantPhysics {
@@ -168,6 +232,9 @@ interface AgentNormCacheEntry {
   pctByBlock: Map<any, number>;
   pctById: Map<string | number, number>;
   pctByFallbackKey: Map<string, number>;
+  sumJinmieRaw: number;
+  sumTotalizeRaw: number;
+  polarityCount: number;
 }
 
 const _AGENT_NORM_CACHE = new WeakMap<object, Map<string, AgentNormCacheEntry>>();
@@ -178,50 +245,78 @@ function buildAgentBlockContext(sr: any, sim: any, env: any): AgentBlockContext 
   const ch = sr.ch;
   const wt = ch.wt;
   const activeResults: any[] = sim.slotResults || [];
+  const isTimelineCoupled = sim?.qaSwap?.mode === "timeline_exact";
 
   const nicoleSlot = activeResults.find((r) => r.ch?.id === "1031") || null;
   const rinaSlot = activeResults.find((r) => r.ch?.id === "1211") || null;
+  const astralSlot = activeResults.find((r) => r.fourPc === "静听") || null;
+  const swingSlot = activeResults.find((r) => r.fourPc === "摇摆") || null;
+  // Moonlight Lullaby 4pc strictly requires Support specialty (matches simulator.ts roleReq)
+  const moonlightSlot = activeResults.find((r) => r.fourPc === "月光" && r.ch?.wt === "Support") || null;
+  const protoSlot = activeResults.find((r) => r.fourPc === "原始") || null;
+
   const hasNicole = Boolean(nicoleSlot);
   const hasRina = Boolean(rinaSlot);
   const hasHormone = sr.fourPc === "激素";
-  const hasAstral = activeResults.some((r) => r.fourPc === "静听");
-  const hasSwing = activeResults.some((r) => r.fourPc === "摇摆");
-  const hasMoonlight = activeResults.some((r) => r.fourPc === "月光");
-  const hasProto = activeResults.some((r) => r.fourPc === "原始");
+  const hasAstral = Boolean(astralSlot);
+  const hasSwing = Boolean(swingSlot);
+  const hasMoonlight = Boolean(moonlightSlot);
+  const hasProto = Boolean(protoSlot);
+  const hasDefAssist = activeResults.some((r) => Boolean(r.ch?.defAssist));
   const hasIceOrFrost = activeResults.some((r) => r.ch?.eb === "Ice");
+
+  const astralWeight = sr.slotIdx === 0 || !OFF_FIELD_ASTRAL_CIDS.has(ch.id) ? 1.0 : 0.35;
+  const astralUptime = astralSlot ? resolveSlotUptime(astralSlot) * resolveSlotFourPcUptime(astralSlot) : 0;
+  const swingUptime = swingSlot ? resolveSlotUptime(swingSlot) * resolveSlotFourPcUptime(swingSlot) : 0;
+  const moonlightUptime = moonlightSlot
+    ? resolveSlotUptime(moonlightSlot) * resolveSlotFourPcUptime(moonlightSlot)
+    : 0;
+  const protoUptime = protoSlot ? resolveSlotUptime(protoSlot) * resolveSlotFourPcUptime(protoSlot) : 0;
 
   const inStunVal = Number(bd.inStunVal ?? env?.stunMultBase ?? 1.5);
   const outStunVal = Number(bd.outStunVal ?? 1.0);
-  const miasma = resolveMiasmaParams(env, env?.bossRoomMods);
-  const miasmaMult = calcMiasmaDmgTakenMult(miasma);
+  const miasma = bd.miasma || resolveMiasmaParams(env, env?.bossRoomMods);
+  const miasmaMult = Number(bd.miasmaMult ?? calcMiasmaDmgTakenMult(miasma));
 
   const avgSkillWeighted = Number(ledger?.dmg?.skillCatWeighted || 0);
-  const universalBaseDmg = Number(bd.universalDmgBonus ?? bd.baseDmgBonus ?? 0);
-  const avgDirectDmgMult = Number(bd.directDmgMult ?? ledger?.dmg?.directDmgMult ?? 1.0);
+  const universalBaseDmg = Number(bd.dmgZones?.universalDmgBonus ?? bd.universalDmgBonus ?? bd.baseDmgBonus ?? 0);
+  const avgDirectDmgMult = Number(bd.directDmgMult ?? bd.dmgZones?.directDmgMult ?? ledger?.dmg?.directDmgMult ?? 1.0);
   const windCtx = sim.ctx?.anomCtx?.windContext;
   const lumCtx = sim.ctx?.anomCtx?.luminizeContext;
   const windElemShare =
-    windCtx?.active
+    windCtx?.active && ch.eb !== "Lumiflux"
       ? Number(
           windCtx.contaminatedShareByElem?.[ch.eb] ??
             (ch.eb === "Wind"
               ? windCtx.windUptime
-              : ch.eb !== "Lumiflux" && windCtx.contaminatedElems?.includes(ch.eb)
+              : windCtx.contaminatedElems?.includes(ch.eb)
               ? windCtx.windUptime
               : 0)
         )
       : 0;
   const windElemBonus =
-    windCtx?.active
+    windCtx?.active && ch.eb !== "Lumiflux"
       ? Number(
           windCtx.directDmgBonusByElem?.[ch.eb] ??
-            (windElemShare > 0 ? windElemShare * (windCtx.tempestCoef || 0.10) : Math.max(0, avgDirectDmgMult - 1.0))
+            (windElemShare > 0 ? windElemShare * (windCtx.tempestCoef || 0.10) : 0)
         )
       : 0;
+  const perActiveWindCoef =
+    windElemShare > 1e-6
+      ? windElemBonus / windElemShare
+      : windCtx?.active && ch.eb !== "Lumiflux" && windElemBonus > 0
+      ? Number(windCtx.tempestCoef || 0.10)
+      : 0;
+  // Preserve any boss/stage directRoomMult folded into avgDirectDmgMult
+  const directRoomMult = avgDirectDmgMult / Math.max(1e-6, 1.0 + windElemBonus);
 
-  const sheerDmgZone = Number(bd.sheerDmgZone ?? (wt === "Rupture" ? Math.max(0, Number(ledger?.dmg?.indepMult ?? 1) - 1) : 0));
-  const sharpDmgZone = Number(bd.sharpDmgZone ?? (wt === "Armorer" ? Math.max(0, Number(ledger?.dmg?.indepMult ?? 1) - 1) : 0));
-  const anomDmgZone = Number(bd.anomDmgZone ?? bd.dmgZones?.anomDmgZone ?? 0);
+  const sheerDmgZone = Number(
+    bd.dmgZones?.sheerDmgZone ?? bd.sheerDmgZone ?? (wt === "Rupture" ? Math.max(0, Number(ledger?.dmg?.indepMult ?? 1) - 1) : 0)
+  );
+  const sharpDmgZone = Number(
+    bd.dmgZones?.sharpDmgZone ?? bd.sharpDmgZone ?? (wt === "Armorer" ? Math.max(0, Number(ledger?.dmg?.indepMult ?? 1) - 1) : 0)
+  );
+  const anomDmgZone = Number(bd.dmgZones?.anomDmgZone ?? bd.anomDmgZone ?? 0);
 
   // Reference cycle-average Direct/Skill DMG multiplier for direct channel ratio comparison
   const refAvgDmgM =
@@ -241,24 +336,62 @@ function buildAgentBlockContext(sr: any, sim: any, env: any): AgentBlockContext 
   const cdResMult = Number(bd.critDmgResMult ?? 1.0);
   const cdSub = Number(bd.critDmgSub ?? 0);
   const cdSubUptime = Number(bd.critDmgSubUptime ?? 0);
-  const canUseCritForBlock = wt !== "Armorer" && (!ch.prof?.anom_split || ch.id === "1091");
+  // Every non-Armorer specialty (including Anomaly's direct-hit channel) uses standard CRIT for Direct DMG
+  const canUseCritForBlock = wt !== "Armorer";
 
+  const nicoleUptime = nicoleSlot ? resolveSlotUptime(nicoleSlot) : 1.0;
   const nicoleShredFull = nicoleSlot
-    ? calcNicoleShredBuff(resolveSlotCoreScale(nicoleSlot), Number(nicoleSlot.cfg?.uptime ?? 1.0), 1.0)
+    ? calcNicoleShredBuff(resolveSlotCoreScale(nicoleSlot), nicoleUptime, 1.0)
     : 0.40;
+  const nicoleAaEtherDmg = nicoleSlot && nicoleSlot.aa?.active && ch.eb === "Ether" ? 0.25 * nicoleUptime : 0;
+  const nicoleM6Cr = nicoleSlot && Number(nicoleSlot.m ?? nicoleSlot.cfg?.m ?? 0) >= 6 ? 0.15 * nicoleUptime : 0;
+
+  const rinaM = rinaSlot ? Number(rinaSlot.m ?? rinaSlot.cfg?.m ?? 0) : 0;
+  const rinaUptime = rinaSlot ? resolveSlotUptime(rinaSlot) : 1.0;
+  const rinaInitPen = Number(rinaSlot?.st?.init_pen ?? 0.70);
   const rinaPenFull = rinaSlot
     ? calcRinaPenBuff(
-        Number(rinaSlot.st?.init_pen ?? 0.70),
+        rinaInitPen,
         resolveSlotCoreScale(rinaSlot),
-        Number(rinaSlot.m ?? rinaSlot.cfg?.m ?? 0) >= 1 ? 1.3 : 1.0,
-        Number(rinaSlot.cfg?.uptime ?? 1.0),
+        rinaM >= 1 ? 1.3 : 1.0,
+        rinaUptime,
         1.0
       )
     : 0.30;
+  const rinaAaElecDmg = rinaSlot && rinaSlot.aa?.active && ch.eb === "Electric" ? 0.10 * rinaUptime : 0;
+  const potOnGlobal = env?.potAwakening !== false;
+  const rinaPotOn =
+    rinaSlot?.cfg?.potOverride === "on"
+      ? true
+      : rinaSlot?.cfg?.potOverride === "off"
+      ? false
+      : potOnGlobal;
+  const rinaPotAtkFlat = rinaSlot && rinaPotOn ? Math.min(576, rinaInitPen * 800) * rinaUptime : 0;
+  const rinaPotDefFlat = rinaSlot && rinaPotOn ? Math.min(468, rinaInitPen * 650) * rinaUptime : 0;
+
+  // Match simulator.ts exact Hormone Punk baseline coverage (coupled vs uncoupled & manual fourPcUptime)
+  const rawFourPcUp = sr.cfg?.fourPcUptime;
+  const fUptimeVal = resolveSlotFourPcUptime(sr);
+  let hormoneAvgCov = 1.0;
+  if (hasHormone) {
+    if (rawFourPcUp === undefined || rawFourPcUp === 1.0) {
+      const exactHCov = sim?.qaSwap?.hormoneCovByCid?.[ch.id];
+      if (exactHCov !== undefined) {
+        hormoneAvgCov = Number(exactHCov);
+      } else {
+        const baseCov = ch.id === "1291" ? 0.90 : 0.65;
+        const swapMod = sim?.qaSwap?.hormoneCov !== undefined ? 0.85 + 0.15 * Number(sim.qaSwap.hormoneCov) : 1.0;
+        hormoneAvgCov = Math.min(1.0, baseCov * swapMod);
+      }
+    } else {
+      hormoneAvgCov = 1.0;
+    }
+  }
+  const hormoneFullAtkPct = calcHormoneAtkPct(fUptimeVal);
 
   const enemyDef = Math.max(0, Number(env?.enemyDef ?? 953));
   const penFlat = Number(bd.s_pen_flat || 0);
-  const agentLv = Number(sr.cfg?.agentLv ?? 60);
+  const agentLv = resolveSlotAgentLv(sr, bd);
 
   // Separate Direct vs Anomaly/Settlement vs Jinmie damage shares from simulator subParts
   const sp = bd.subParts || {};
@@ -297,8 +430,13 @@ function buildAgentBlockContext(sr: any, sim: any, env: any): AgentBlockContext 
     ch,
     wt,
     activeResults,
+    isTimelineCoupled,
     nicoleSlot,
     rinaSlot,
+    astralSlot,
+    swingSlot,
+    moonlightSlot,
+    protoSlot,
     hasNicole,
     hasRina,
     hasHormone,
@@ -306,17 +444,25 @@ function buildAgentBlockContext(sr: any, sim: any, env: any): AgentBlockContext 
     hasSwing,
     hasMoonlight,
     hasProto,
+    hasDefAssist,
     hasIceOrFrost,
+    astralWeight,
+    astralUptime,
+    swingUptime,
+    moonlightUptime,
+    protoUptime,
     inStunVal,
     outStunVal,
     miasma,
     miasmaMult,
     universalBaseDmg,
     avgDirectDmgMult,
+    directRoomMult,
     windCtx,
     lumCtx,
     windElemShare,
     windElemBonus,
+    perActiveWindCoef,
     sheerDmgZone,
     sharpDmgZone,
     anomDmgZone,
@@ -327,13 +473,24 @@ function buildAgentBlockContext(sr: any, sim: any, env: any): AgentBlockContext 
     cdSubUptime,
     canUseCritForBlock,
     nicoleShredFull,
+    nicoleUptime,
+    nicoleAaEtherDmg,
+    nicoleM6Cr,
     rinaPenFull,
+    rinaM,
+    rinaUptime,
+    rinaAaElecDmg,
+    rinaPotAtkFlat,
+    rinaPotDefFlat,
+    hormoneAvgCov,
+    hormoneFullAtkPct,
     enemyDef,
     penFlat,
     agentLv,
     directShare,
     anomSettleShare,
-    jinmieShare
+    jinmieShare,
+    stageId: String(env?.stageId || "none")
   };
 }
 
@@ -363,31 +520,46 @@ function computeBlockInstantPhysics(
   const catKey = b.cat === "qa" || b.cat === "parry" ? "dash" : b.cat;
   const catSpecBonus = Number(bd.catSpecBonus?.[catKey] || 0);
 
+  // Instantaneous Wind Contamination direct DMG multiplier (exact per-active coef + preserved directRoomMult)
   const covWindContam =
     b._covWindContam !== undefined
       ? Math.max(0, Math.min(1, Number(b._covWindContam)))
       : actx.windElemShare;
   const instDirectDmgMult =
-    b._covWindContam !== undefined && actx.windCtx?.active && ch.eb !== "Lumiflux" && actx.windCtx.windUptime > 1e-6
-      ? 1.0 + covWindContam * (actx.windElemBonus / Math.max(1e-6, actx.windCtx.windUptime))
+    b._covWindContam !== undefined && actx.windCtx?.active && ch.eb !== "Lumiflux" && actx.perActiveWindCoef > 0
+      ? (1.0 + covWindContam * actx.perActiveWindCoef) * actx.directRoomMult
       : actx.avgDirectDmgMult;
 
+  // Match simulator.ts exact baseline coverages (never double-count when timelineCoupled === false!)
   let shortBuffDelta = 0;
   if (actx.hasAstral && tl) {
-    const avgStacks = Number(tl.astralStacksAvg ?? sim.qaSwap?.astralStacks ?? 0);
-    shortBuffDelta += (avgAstral - avgStacks) * 0.08;
+    const avgStacks = Number(sim?.qaSwap?.astralStacks ?? tl.astralStacksAvg ?? 0);
+    shortBuffDelta += (avgAstral - avgStacks) * 0.08 * actx.astralUptime * actx.astralWeight;
   }
   if (actx.hasSwing && tl) {
-    const avgSwing = Number(tl.swingCov ?? 1.0);
-    shortBuffDelta += (covSwing - avgSwing) * 0.15;
+    const avgSwing = actx.isTimelineCoupled ? Number(sim?.qaSwap?.swingCov ?? tl.swingCov ?? 1.0) : 1.0;
+    shortBuffDelta += (covSwing - avgSwing) * 0.15 * actx.swingUptime;
   }
   if (actx.hasMoonlight && tl) {
-    const avgMl = Number(tl.moonlightCov ?? 1.0);
-    shortBuffDelta += (covMoonlight - avgMl) * 0.18;
+    const avgMl = actx.isTimelineCoupled ? Number(sim?.qaSwap?.moonlightCov ?? tl.moonlightCov ?? 1.0) : 1.0;
+    shortBuffDelta += (covMoonlight - avgMl) * 0.18 * actx.moonlightUptime;
   }
   if (actx.hasProto && tl) {
-    const avgProto = Number(tl.protoCov ?? 0.7);
-    shortBuffDelta += (covProto - avgProto) * 0.15;
+    const protoRate = actx.hasDefAssist ? 0.15 : 0.08;
+    const avgProtoEff = Math.min(1.0, 0.45 + 0.55 * Number(sim?.qaSwap?.protoCov ?? tl.protoCov ?? 0.7));
+    shortBuffDelta += (covProto - avgProtoEff) * protoRate * actx.protoUptime;
+  }
+
+  // Nicole & Rina baseline coverages matching simulator.ts:1280 & 1287
+  const avgNic = Number(sim?.qaSwap?.nicoleCovByCid?.[ch.id] ?? sim?.qaSwap?.nicoleCov ?? 1.0);
+  const avgRin = Number(
+    sim?.qaSwap?.rinaCovByCid?.[ch.id] ?? (actx.rinaM === 0 ? (sim?.qaSwap?.rinaCovM0 ?? 1.0) : 1.0)
+  );
+  if (actx.hasNicole && ch.id !== "1031" && actx.nicoleAaEtherDmg > 0) {
+    shortBuffDelta += (covNicole - avgNic) * actx.nicoleAaEtherDmg;
+  }
+  if (actx.hasRina && ch.id !== "1211" && actx.rinaAaElecDmg > 0) {
+    shortBuffDelta += (covRina - avgRin) * actx.rinaAaElecDmg;
   }
 
   const instUniversalDmg = actx.universalBaseDmg + shortBuffDelta;
@@ -403,29 +575,54 @@ function computeBlockInstantPhysics(
 
   let blockBaseVal = Number(bd.baseVal || 0);
   if (actx.hasHormone && wt !== "Armorer") {
-    const avgHorm = Number(tl?.hormoneCovByCid?.[ch.id] ?? 0.55);
-    const fUptime = Number(sr.cfg?.fourPcUptime ?? 1.0);
-    const hormAtkPct = calcHormoneAtkPct(fUptime);
-    const hormAtkDelta = (covHormone - avgHorm) * hormAtkPct * Number(sr.st?.init_atk || 0);
+    const hormAtkDelta = (covHormone - actx.hormoneAvgCov) * actx.hormoneFullAtkPct * Number(sr.st?.init_atk || 0);
     if (wt === "Rupture") {
+      blockBaseVal = Math.max(100, blockBaseVal + 0.3 * hormAtkDelta);
+    } else if (ch.id === "1661") {
       blockBaseVal = Math.max(100, blockBaseVal + 0.3 * hormAtkDelta);
     } else {
       blockBaseVal = Math.max(100, blockBaseVal + hormAtkDelta);
     }
   }
+  if (actx.hasRina && ch.id !== "1211") {
+    const rinaDelta = covRina - avgRin;
+    if (wt === "Armorer" && actx.rinaPotDefFlat > 0) {
+      blockBaseVal = Math.max(100, blockBaseVal + rinaDelta * actx.rinaPotDefFlat);
+    } else if (wt === "Rupture" && actx.rinaPotAtkFlat > 0) {
+      blockBaseVal = Math.max(100, blockBaseVal + 0.3 * rinaDelta * actx.rinaPotAtkFlat);
+    } else if (ch.id === "1661" && actx.rinaPotAtkFlat > 0) {
+      blockBaseVal = Math.max(100, blockBaseVal + 0.3 * rinaDelta * actx.rinaPotAtkFlat);
+    } else if (actx.rinaPotAtkFlat > 0) {
+      blockBaseVal = Math.max(100, blockBaseVal + rinaDelta * actx.rinaPotAtkFlat);
+    }
+  }
 
   let blockCritM = Number(bd.critM || 1.0);
-  if (actx.hasIceOrFrost && actx.canUseCritForBlock) {
-    const avgFb = Number(tl?.frostbiteCovByCid?.[ch.id] ?? sim.ctx?.anomCtx?.frostbiteUptime ?? 0);
-    const cdDelta = (covFrostbite - avgFb) * 0.10;
-    blockCritM = calcCritMult(
-      Number(bd.c_cr || 0),
-      Math.max(0, Number(bd.c_cd || 0) + cdDelta),
-      false,
-      actx.cdResMult,
-      actx.cdSub,
-      actx.cdSubUptime
-    );
+  if (actx.canUseCritForBlock) {
+    let crDelta = 0;
+    let cdDelta = 0;
+    if (actx.hasIceOrFrost) {
+      const avgFb = Number(sim?.qaSwap?.frostbiteCovByCid?.[ch.id] ?? sim?.ctx?.anomCtx?.frostbiteUptime ?? 0);
+      cdDelta += (covFrostbite - avgFb) * 0.10;
+    }
+    if (actx.hasNicole && ch.id !== "1031" && actx.nicoleM6Cr > 0) {
+      crDelta += (covNicole - avgNic) * actx.nicoleM6Cr;
+    }
+    if (ch.id === "1481" && sr.aa?.active) {
+      // Dialyn AA grants +50% CRIT DMG specifically on EX Special
+      const exSh = Number(bd.shares?.ex || 0);
+      cdDelta += (b.cat === "ex" ? 0.50 : 0) - exSh * 0.50;
+    }
+    if (Math.abs(crDelta) > 1e-6 || Math.abs(cdDelta) > 1e-6) {
+      blockCritM = calcCritMult(
+        Math.max(0, Number(bd.c_cr || 0) + crDelta),
+        Math.max(0, Number(bd.c_cd || 0) + cdDelta),
+        false,
+        actx.cdResMult,
+        actx.cdSub,
+        actx.cdSubUptime
+      );
+    }
   }
 
   let blockDefM = Number(bd.defM || 1.0);
@@ -434,22 +631,25 @@ function computeBlockInstantPhysics(
     const avgPen = Number(bd.rawTotalPen ?? bd.totalPen ?? 0);
     let instShred = avgShred;
     let instPen = avgPen;
+    let defChanged = false;
     if (actx.hasNicole && ch.id !== "1031") {
-      const avgNic = Number(tl?.nicoleCovByCid?.[ch.id] ?? sim.qaSwap?.nicoleCov ?? 0.7);
       instShred = Math.max(0, avgShred + (covNicole - avgNic) * actx.nicoleShredFull);
+      defChanged = true;
     }
     if (actx.hasRina && ch.id !== "1211") {
-      const avgRin = Number(tl?.rinaCovByCid?.[ch.id] ?? sim.qaSwap?.rinaCovM0 ?? 0.7);
       instPen = Math.max(0, avgPen + (covRina - avgRin) * actx.rinaPenFull);
+      defChanged = true;
     }
-    blockDefM = calcMiasmaAwareDefMult({
-      enemyDef: actx.enemyDef,
-      defShred: instShred,
-      penRatio: instPen,
-      penFlat: actx.penFlat,
-      agentLv: actx.agentLv,
-      miasma: actx.miasma
-    });
+    if (defChanged) {
+      blockDefM = calcMiasmaAwareDefMult({
+        enemyDef: actx.enemyDef,
+        defShred: instShred,
+        penRatio: instPen,
+        penFlat: actx.penFlat,
+        agentLv: actx.agentLv,
+        miasma: actx.miasma
+      });
+    }
   } else {
     blockDefM = 1.0;
   }
@@ -474,9 +674,22 @@ function computeBlockInstantPhysics(
   const anomMultRatio = Math.max(0.05, anomBaseRatio * anomDmgRatio * anomDefRatio * anomStunRatio);
 
   const mvShare = Math.max(0, Number(b._mvShareOfAgent ?? 0));
-  const rawMv = Math.max(10, Number(b.mv) || 1000);
+  const parsedMv = Number(b.mv);
+  const rawMv =
+    b._rawMv !== undefined && Number.isFinite(Number(b._rawMv))
+      ? Math.max(0, Number(b._rawMv))
+      : b.mv !== undefined && b.mv !== null && Number.isFinite(parsedMv)
+      ? Math.max(0, parsedMv)
+      : 1000;
   const effMv = Number(b._effMv ?? rawMv * truncFactor * resourceFactor);
-  const anomRaw = Math.max(0, Number(b.anom ?? 140)) * truncFactor * resourceFactor;
+  const parsedAnom = Number(b.anom);
+  const rawAnom =
+    b._rawAnom !== undefined && Number.isFinite(Number(b._rawAnom))
+      ? Math.max(0, Number(b._rawAnom))
+      : b.anom !== undefined && b.anom !== null && Number.isFinite(parsedAnom)
+      ? Math.max(0, parsedAnom)
+      : 140;
+  const anomRaw = rawAnom * truncFactor * resourceFactor;
   const jinmieRaw = Math.max(0, Number(b._jinmieSettledMv) || 0);
 
   return {
@@ -511,20 +724,20 @@ function computeBlockInstantPhysics(
 }
 
 function makeBlockFallbackKey(b: any): string {
-  return `${Number(b.startSec ?? 0).toFixed(3)}|${String(b.cat || "")}|${String(b.label || "")}`;
+  return `${Number(b.startSec ?? 0).toFixed(3)}|${Number(b.totalDur ?? 0).toFixed(3)}|${Number(b.swapDur ?? 0).toFixed(3)}|${String(b.cat || "")}|${String(b.label || "")}|${Number(b.mv ?? -1)}`;
 }
 
 function getOrComputeAgentNormTable(
   actx: AgentBlockContext,
   sim: any,
-  env: any,
+  _env: any,
   tl: any
 ): AgentNormCacheEntry | null {
   if (!tl || typeof tl !== "object" || !Array.isArray(tl.annotatedBlocks) || tl.annotatedBlocks.length === 0) {
     return null;
   }
   const cid = String(actx.ch.id);
-  const envSig = `${actx.enemyDef}|${actx.inStunVal}|${actx.miasma.uptime}|${actx.miasma.dmgRed}|${actx.miasma.defBonus}`;
+  const envSig = `${actx.enemyDef}|${actx.inStunVal}|${actx.outStunVal}|${actx.miasma.uptime}|${actx.miasma.dmgRed}|${actx.miasma.defBonus}|${actx.stageId}`;
   let byCid = _AGENT_NORM_CACHE.get(tl);
   if (!byCid) {
     byCid = new Map<string, AgentNormCacheEntry>();
@@ -541,6 +754,8 @@ function getOrComputeAgentNormTable(
   const physList = agentBlocks.map((ab) => computeBlockInstantPhysics(ab, actx, sim, tl));
   const sumAnomRaw = physList.reduce((s, p) => s + p.anomRaw, 0);
   const sumJinmieRaw = physList.reduce((s, p) => s + p.jinmieRaw, 0);
+  const sumTotalizeRaw = agentBlocks.reduce((s, ab) => s + Math.max(0, Number(ab._totalizeMvPct) || 0), 0);
+  const polarityCount = agentBlocks.reduce((s, ab) => s + (ab._polarityEvent ? 1 : 0), 0);
 
   // If Jinmie has explicit detonation blocks, route Jinmie DPR strictly to those blocks; else fold into settlement pool
   const jinmieShareEff = sumJinmieRaw > 1e-6 ? actx.jinmieShare : 0;
@@ -556,7 +771,8 @@ function getOrComputeAgentNormTable(
   for (let i = 0; i < agentBlocks.length; i++) {
     const p = physList[i];
     const anomBaseShare = sumAnomRaw > 1e-6 ? p.anomRaw / sumAnomRaw : p.mvShare;
-    const wd = Math.max(0, p.mvShare * p.directMultRatio);
+    // Include p.resourceFactor so Energy/Decibel-starved blocks properly scale down direct damage share!
+    const wd = Math.max(0, p.mvShare * p.resourceFactor * p.directMultRatio);
     const wa = Math.max(0, anomBaseShare * p.anomMultRatio);
     const wj = sumJinmieRaw > 1e-6 ? p.jinmieRaw : 0;
     wDirectList[i] = wd;
@@ -599,7 +815,10 @@ function getOrComputeAgentNormTable(
     envSig,
     pctByBlock,
     pctById,
-    pctByFallbackKey
+    pctByFallbackKey,
+    sumJinmieRaw,
+    sumTotalizeRaw,
+    polarityCount
   };
   byCid.set(cid, entry);
   return entry;
@@ -619,20 +838,43 @@ export function evaluateTimelineBlockDetail(
   tl: any
 ): TimelineBlockDamageDetail | null {
   if (!blk || !sim?.slotResults?.length) return null;
-  const tele =
+  const rawTele =
     (blk.id !== undefined ? tl?.blockTelemetryById?.[blk.id] : null) ??
     (blk.uid !== undefined ? tl?.blockTelemetryById?.[blk.uid] : null) ??
     tl?.annotatedBlocks?.find(
       (ab: any) => (blk.id !== undefined && ab.id === blk.id) || (blk.uid !== undefined && ab.uid === blk.uid)
     ) ??
     null;
+  const tele = rawTele && (!blk.cid || !rawTele.cid || rawTele.cid === blk.cid) ? rawTele : null;
   const b = tele ? { ...blk, ...tele } : blk;
 
-  const sr = sim.slotResults.find((r: any) => r.ch?.id === b.cid) || sim.slotResults[0];
+  const sr = b.cid
+    ? sim.slotResults.find((r: any) => r.ch?.id === b.cid) || null
+    : sim.slotResults[0];
   if (!sr || !sr.bd) return null;
 
   const actx = buildAgentBlockContext(sr, sim, env);
-  const { bd, ch, wt, activeResults, hasNicole, hasRina, hasHormone, hasAstral, hasSwing, hasMoonlight, hasProto, hasIceOrFrost, miasmaMult, windCtx, lumCtx, windElemShare, windElemBonus, nicoleShredFull, rinaPenFull } = actx;
+  const {
+    bd,
+    ch,
+    wt,
+    activeResults,
+    hasNicole,
+    hasRina,
+    hasHormone,
+    hasAstral,
+    hasSwing,
+    hasMoonlight,
+    hasProto,
+    hasIceOrFrost,
+    miasmaMult,
+    windCtx,
+    lumCtx,
+    windElemShare,
+    windElemBonus,
+    nicoleShredFull,
+    rinaPenFull
+  } = actx;
 
   const phys = computeBlockInstantPhysics(b, actx, sim, tl);
   const {
@@ -680,12 +922,14 @@ export function evaluateTimelineBlockDetail(
       pctOfAgent = matchedPct;
     } else {
       const combinedRatio =
-        actx.directShare * directMultRatio + (actx.anomSettleShare + actx.jinmieShare) * anomMultRatio;
+        actx.directShare * directMultRatio * resourceFactor +
+        (actx.anomSettleShare + actx.jinmieShare) * anomMultRatio;
       pctOfAgent = Math.max(0, mvShare * combinedRatio);
     }
   } else {
     const combinedRatio =
-      actx.directShare * directMultRatio + (actx.anomSettleShare + actx.jinmieShare) * anomMultRatio;
+      actx.directShare * directMultRatio * resourceFactor +
+      (actx.anomSettleShare + actx.jinmieShare) * anomMultRatio;
     pctOfAgent = Math.max(0, mvShare * combinedRatio);
   }
 
@@ -707,7 +951,10 @@ export function evaluateTimelineBlockDetail(
     buffs.push({
       id: "nicole",
       label: "妮可减防",
-      effectText: wt === "Rupture" ? "命破无视防御(0收益)" : `-${Math.round(nicoleShredFull * 100)}%防 · ${Math.round(covNicole * 100)}%`,
+      effectText:
+        wt === "Rupture"
+          ? "命破无视防御(0收益)"
+          : `-${Math.round(nicoleShredFull * 100)}%防 · ${Math.round(covNicole * 100)}%`,
       coverage: covNicole,
       active: covNicole >= 0.25 && wt !== "Rupture"
     });
@@ -716,7 +963,10 @@ export function evaluateTimelineBlockDetail(
     buffs.push({
       id: "rina",
       label: "丽娜穿透",
-      effectText: wt === "Rupture" ? "命破无视防御(0收益)" : `+${(rinaPenFull * 100).toFixed(1)}%穿 · ${Math.round(covRina * 100)}%`,
+      effectText:
+        wt === "Rupture"
+          ? "命破无视防御(0收益)"
+          : `+${(rinaPenFull * 100).toFixed(1)}%穿 · ${Math.round(covRina * 100)}%`,
       coverage: covRina,
       active: covRina >= 0.25 && wt !== "Rupture"
     });
@@ -725,16 +975,19 @@ export function evaluateTimelineBlockDetail(
     buffs.push({
       id: "hormone",
       label: "激素朋克4",
-      effectText: `+${Math.round(calcHormoneAtkPct(sr.cfg?.fourPcUptime ?? 1.0) * 100)}%攻 · ${Math.round(covHormone * 100)}%`,
+      effectText:
+        wt === "Armorer"
+          ? "锋御按防御结算(0收益)"
+          : `+${Math.round(actx.hormoneFullAtkPct * 100)}%攻 · ${Math.round(covHormone * 100)}%`,
       coverage: covHormone,
-      active: covHormone >= 0.25
+      active: covHormone >= 0.25 && wt !== "Armorer"
     });
   }
   if (hasAstral) {
     buffs.push({
       id: "astral",
       label: "静听嘉音4",
-      effectText: `${avgAstral.toFixed(1)}层 (+${(avgAstral * 8).toFixed(0)}%伤)`,
+      effectText: `${avgAstral.toFixed(1)}层 (+${(avgAstral * 8 * actx.astralUptime * actx.astralWeight).toFixed(0)}%伤)`,
       coverage: Math.min(1, avgAstral / 3),
       active: avgAstral >= 0.5
     });
@@ -743,7 +996,7 @@ export function evaluateTimelineBlockDetail(
     buffs.push({
       id: "moonlight",
       label: "月光骑士颂4",
-      effectText: `+18%伤 · ${Math.round(covMoonlight * 100)}%`,
+      effectText: `+${Math.round(18 * actx.moonlightUptime)}%伤 · ${Math.round(covMoonlight * 100)}%`,
       coverage: covMoonlight,
       active: covMoonlight >= 0.25
     });
@@ -752,7 +1005,7 @@ export function evaluateTimelineBlockDetail(
     buffs.push({
       id: "swing",
       label: "摇摆爵士4",
-      effectText: `+15%伤 · ${Math.round(covSwing * 100)}%`,
+      effectText: `+${Math.round(15 * actx.swingUptime)}%伤 · ${Math.round(covSwing * 100)}%`,
       coverage: covSwing,
       active: covSwing >= 0.25
     });
@@ -761,7 +1014,7 @@ export function evaluateTimelineBlockDetail(
     buffs.push({
       id: "proto",
       label: "原始朋克4",
-      effectText: `+15%伤 · ${Math.round(covProto * 100)}%`,
+      effectText: `+${Math.round((actx.hasDefAssist ? 15 : 8) * actx.protoUptime)}%伤 · ${Math.round(covProto * 100)}%`,
       coverage: covProto,
       active: covProto >= 0.25
     });
@@ -815,8 +1068,12 @@ export function evaluateTimelineBlockDetail(
     (ch.id === "1601" && (b.cat === "ult" || b.cat === "ex") && Number(bd.subParts?.jinmie || 0) > 0)
   ) {
     const jinmieShare = Number(bd.subParts?.jinmie || 0) / Math.max(1, Number(sr.rawDmg || 1));
-    const estJinmieDmg = Math.max(0, agentCycleDpr * jinmieShare);
     const settledMv = Math.round(Number(b._jinmieSettledMv) || 0);
+    const jinmieSplit =
+      settledMv > 0 && normTable && normTable.sumJinmieRaw > 1e-6
+        ? Math.min(1.0, settledMv / normTable.sumJinmieRaw)
+        : 1.0;
+    const estJinmieDmg = Math.max(0, agentCycleDpr * jinmieShare * jinmieSplit);
     const m6Mv = Math.round(Number(b._jinmieExtraM6Mv) || 0);
     const mateMv = Math.round(Number(b._jinmieTeammateMv) || 0);
     const extSec = Number(b._appliedStunExtSec) || 0;
@@ -843,9 +1100,13 @@ export function evaluateTimelineBlockDetail(
     };
   } else if (Number(b._totalizeRemSec) > 0) {
     const totShare = Number(bd.subParts?.totalize || 0) / Math.max(1, Number(sr.rawDmg || 1));
-    const estTotDmg = Math.max(0, agentCycleDpr * totShare);
-    const rem = Number(b._totalizeRemSec).toFixed(1);
     const mvPct = Math.round(Number(b._totalizeMvPct) || 0);
+    const totSplit =
+      mvPct > 0 && normTable && normTable.sumTotalizeRaw > 1e-6
+        ? Math.min(1.0, mvPct / normTable.sumTotalizeRaw)
+        : 1.0;
+    const estTotDmg = Math.max(0, agentCycleDpr * totShare * totSplit);
+    const rem = Number(b._totalizeRemSec).toFixed(1);
     const refundPct = Math.round(Number(b._totalizeDazeRefundPct) || 0);
     settlementInfo = {
       kind: "totalize",
@@ -859,7 +1120,8 @@ export function evaluateTimelineBlockDetail(
   } else if (b._polarityEvent) {
     const pe = b._polarityEvent;
     const disShare = Number(bd.subParts?.disorder || 0) / Math.max(1, Number(sr.rawDmg || 1));
-    const estPolDmg = Math.max(0, agentCycleDpr * disShare * 0.35);
+    const polCount = Math.max(1, normTable?.polarityCount || Number(tl?.polarityDisorderCount || 1));
+    const estPolDmg = Math.max(0, agentCycleDpr * disShare * Math.min(0.65, 1.0 / polCount));
     settlementInfo = {
       kind: "polarity",
       label: `${pe.ratioLabel || "极性紊乱"} (${pe.mvPct}%)`,
@@ -914,8 +1176,6 @@ export function evaluateTimelineBlockDetail(
     const ownVortexShare = Number(bd.subParts?.vortex || 0) / Math.max(1, Number(sr.rawDmg || 1));
     const vEventCount = Math.max(1, Number(tl?.vortexEvents?.length || 1));
     const shareScale = ve ? Math.min(1.0, 1.0 / vEventCount) : Math.max(0.28, mvShare);
-    // If a non-Velina teammate triggers a Vortex event on the timeline while Velina holds the squad's Vortex DPR,
-    // attribute the per-event Vortex bonus from the squad's Vortex DPR pool so bonusDmg is accurate & non-zero!
     let estVortexDmg = Math.max(0, agentCycleDpr * ownVortexShare * shareScale);
     if (estVortexDmg <= 1e-3 && ve) {
       const squadVortexDpr = activeResults.reduce((sum: number, r: any) => {
@@ -938,7 +1198,7 @@ export function evaluateTimelineBlockDetail(
     ];
     if (windCtx?.velinaInSquad && (windCtx.velinaMLevel || 0) >= 1) parts.push("维琳娜M1 无视20%全抗");
     if (
-      (eventUnderlaySnap?.hasJaneCrit || (!eventUnderlaySnap && (vUnder?.underlayJaneCritMult || 1) > 1.02))
+      eventUnderlaySnap?.hasJaneCrit || (!eventUnderlaySnap && (vUnder?.underlayJaneCritMult || 1) > 1.02)
     ) {
       parts.push("继承简「啃咬」物理强击暴击");
     }

@@ -6,6 +6,8 @@ const store = await importRepoModule("src/data/store.ts");
 const constMod = await importRepoModule("src/engine/constants.ts");
 const formMod = await importRepoModule("src/engine/formulas.ts");
 const simMod = await importRepoModule("src/engine/simulator.ts");
+const subMod = await importRepoModule("src/engine/substatOptimizer.ts");
+const discEvalMod = await importRepoModule("src/engine/discEvaluator.ts");
 const settMod = await importRepoModule("src/engine/settlements.ts");
 const dilMod = await importRepoModule("src/engine/dilutionEngine.ts");
 const gmMod = await importRepoModule("src/engine/goldMatrix.ts");
@@ -369,3 +371,181 @@ test("Gold matrix includes 1+0 and 2+0 carry breakpoints and preserves determini
     assert.equal(r1.cycleSec, r2.cycleSec, `Non-deterministic cycleSec on preset ${p.id}`);
   }
 });
+
+test("Oracle vs CompiledSlotKernel parity (<1e-6) across +100% RES, Robin Big Cylinder, Miyabi coreLv<6, Anton PEN & Anomaly defIgnExtra", () => {
+  const res100Map = Object.fromEntries(Object.keys(makeDefaultElemResMap()).map((k) => [k, 1.0]));
+  const scenarios = [
+    {
+      name: "Remielle M2 + Vivian + Burnice @ +100% RES",
+      slots: [makeDefaultSlot("1581", 2), makeDefaultSlot("1331"), makeDefaultSlot("1171")],
+      env: makeBaseEnv({ enemyRes: 1.0, elemResMap: res100Map }),
+      targetIdx: 0,
+      sub: { AP: 10, "ATK%": 10, CR: 8 }
+    },
+    {
+      name: "Jane M2 + Alice + Velina M1 @ +100% RES",
+      slots: [makeDefaultSlot("1261", 2), makeDefaultSlot("1401"), makeDefaultSlot("1561", 1)],
+      env: makeBaseEnv({ enemyRes: 1.0, elemResMap: res100Map }),
+      targetIdx: 0,
+      sub: { AP: 12, "ATK%": 10, PEN: 6 }
+    },
+    {
+      name: "Robin + Big Cylinder (13112) dynamic HP->DEF_flat",
+      slots: [{ ...makeDefaultSlot("1661"), wid: "13112", ref: 5 }, makeDefaultSlot("1601"), makeDefaultSlot("1621")],
+      env: makeBaseEnv({ miasmaUptime: 0.48, miasmaDefBonus: 0.80, miasmaDmgRed: 0.25 }),
+      targetIdx: 0,
+      sub: { "HP%": 18, HP_FLAT: 4, CD: 6 }
+    },
+    {
+      name: "Miyabi coreLv=3 @ +100% RES (no coreScale on CR->Buildup, resMult>=0.05)",
+      slots: [{ ...makeDefaultSlot("1091"), coreLv: 3 }, makeDefaultSlot("1171"), makeDefaultSlot("1311")],
+      env: makeBaseEnv({ enemyRes: 1.0, elemResMap: res100Map }),
+      targetIdx: 0,
+      sub: { CR: 10, CD: 10, "ATK%": 8 }
+    },
+    {
+      name: "Anton + Grace + Rina teammate Shock DEF invariance to Flat PEN",
+      slots: [makeDefaultSlot("1111"), makeDefaultSlot("1181"), makeDefaultSlot("1211")],
+      env: makeBaseEnv(),
+      targetIdx: 0,
+      sub: { CR: 8, CD: 10, PEN: 10 }
+    },
+    {
+      name: "Yanagi cross-wep 14146 pure Anomaly DEF mult excludes direct-only def_ign_bu",
+      slots: [{ ...makeDefaultSlot("1221"), wid: "14146", allowCrossWep: true }, makeDefaultSlot("1331"), null],
+      env: makeBaseEnv({ enemyDef: 1588 }),
+      targetIdx: 0,
+      sub: { AP: 14, "ATK%": 14 }
+    }
+  ];
+
+  for (const sc of scenarios) {
+    const sim = simulateTeamV2(deepClone(sc.slots), deepClone(sc.env), CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
+    const sr = sim.slotResults[sc.targetIdx];
+    const cfg = sc.slots[sr.slotIdx];
+    const selfCtx = {
+      idx: sc.targetIdx, slotIdx: sr.slotIdx, ch: sr.ch, w: sr.w, m: sr.m, ref: sr.ref,
+      fourPc: sr.fourPc, twoPc: sr.twoPc, uptime: sr.uptime, aa: sr.aa, cfg, sheet: sr.st
+    };
+    const vec = new Int32Array(10);
+    for (const [k, v] of Object.entries(sc.sub)) {
+      const idx = subMod.SUB_KEY_INDEX[k];
+      if (idx !== undefined) vec[idx] = v;
+    }
+    for (const [tbArg, smCtx] of [[sr.tb, null], [simMod.emptyTeamBuffs(), selfCtx]]) {
+      const { kernel } = simMod.buildCompiledSlotKernel(
+        sr.ch, sr.m, sr.w, sr.ref, sr.fourPc, sr.twoPc, sr.st.d4, sr.st.d5, sr.st.d6,
+        sr.aa.active, tbArg, sc.env, sim.ctx, cfg, sc.targetIdx, smCtx
+      );
+      const oracle = simMod.evalSlotDamage(
+        sr.ch, sr.m, sr.w, sr.ref, sr.fourPc, sr.twoPc, sr.st.d4, sr.st.d5, sr.st.d6,
+        sc.sub, sr.aa.active, tbArg, sc.env, sim.ctx, cfg, sc.targetIdx, smCtx
+      ).rawDmg;
+      const fast = subMod.evalCompiledKernelVec(kernel, vec);
+      const relErr = Math.abs(fast - oracle) / Math.max(1e-6, Math.abs(oracle));
+      assert.ok(
+        relErr < 1e-6,
+        `${sc.name} kernel drift ${(relErr * 100).toFixed(4)}% (oracle=${oracle.toFixed(2)}, fast=${fast.toFixed(2)})`
+      );
+    }
+  }
+});
+
+test("DB-verified W-Engine passives (14125 R1..R5 20%->32% & B-rank 12001/12006/12016 exact R1..R5)", () => {
+  const qy = CHAR_MAP["1251"];
+  const w14125R1 = simMod.getWeaponEffects(qy, { ...SC_WEPS["14125"], sv: 0 }, 1, {});
+  const w14125R5 = simMod.getWeaponEffects(qy, { ...SC_WEPS["14125"], sv: 0 }, 5, {});
+  assert.ok(Math.abs(w14125R1.t_dmg - 0.20) < 1e-6, `14125 R1 t_dmg expected 0.20, got ${w14125R1.t_dmg}`);
+  assert.ok(Math.abs(w14125R5.t_dmg - 0.32) < 1e-6, `14125 R5 t_dmg expected 0.32, got ${w14125R5.t_dmg}`);
+  assert.ok(Math.abs(w14125R5.c_imp_pct - 0.42) < 1e-6, `14125 R5 c_imp_pct expected 0.42, got ${w14125R5.c_imp_pct}`);
+
+  const atkCh = CHAR_MAP["1041"];
+  const w12001R1 = simMod.getWeaponEffects(atkCh, { ...SC_WEPS["12001"], sv: 0 }, 1, {});
+  const w12001R5 = simMod.getWeaponEffects(atkCh, { ...SC_WEPS["12001"], sv: 0 }, 5, {});
+  assert.ok(Math.abs(w12001R1.dmg_basic - 0.12) < 1e-6, `12001 R1 dmg_basic expected 0.12, got ${w12001R1.dmg_basic}`);
+  assert.ok(Math.abs(w12001R5.dmg_basic - 0.20) < 1e-6, `12001 R5 dmg_basic expected 0.20, got ${w12001R5.dmg_basic}`);
+
+  const armCh = CHAR_MAP["1601"];
+  const w12016R1 = simMod.getWeaponEffects(armCh, { ...SC_WEPS["12016"], sv: 0 }, 1, {});
+  const w12016R5 = simMod.getWeaponEffects(armCh, { ...SC_WEPS["12016"], sv: 0 }, 5, {});
+  assert.ok(Math.abs(w12016R1.dmg_basic - 0.18) < 1e-6, `12016 R1 dmg_basic expected 0.18, got ${w12016R1.dmg_basic}`);
+  assert.ok(Math.abs(w12016R5.dmg_basic - 0.30) < 1e-6, `12016 R5 dmg_basic expected 0.30, got ${w12016R5.dmg_basic}`);
+});
+
+test("discEvaluator honors non-default SlotConfig (Lv/Core/Skill) & Robin HP threshold (>16k HP) without returning null teamUtilFn", () => {
+  const env = makeBaseEnv();
+  // 1) Non-default agentLv=50, coreLv=2, skillLv=8 on Yixuan
+  const pcsY = simMod.buildDefaultSixPieces(CHAR_MAP["1371"], "云岿", "啄木", "CD", "ELEM", "HP%", { CR: 8, CD: 8, "HP%": 8 });
+  const sY0 = { ...makeDefaultSlot("1371"), agentLv: 50, wepLv: 50, coreLv: 2, skillLv: 8, buildMode: "pieces", discAuto: false, subAuto: false, pieces: pcsY };
+  const sY1 = { ...makeDefaultSlot("1391"), agentLv: 50, coreLv: 2 };
+  const sY2 = { ...makeDefaultSlot("1451"), agentLv: 50, coreLv: 2 };
+  const simY0 = simulateTeamV2([deepClone(sY0), deepClone(sY1), deepClone(sY2)], env, CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
+  const candY = deepClone(pcsY[0]);
+  candY.level = 15;
+  candY.subs.CR = (candY.subs.CR || 0) + 1;
+  const modSY0 = deepClone(sY0);
+  modSY0.pieces[0] = deepClone(candY);
+  const simY1 = simulateTeamV2([modSY0, deepClone(sY1), deepClone(sY2)], env, CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
+  const trueDeltaY = simY1.teamActualDps / simY0.teamActualDps - 1;
+  const evY = discEvalMod.evaluateDiscRollupEV(candY, [deepClone(sY0), deepClone(sY1), deepClone(sY2)], 0, env);
+  assert.ok(
+    Math.abs(evY.expectedDeltaPct - trueDeltaY) < 0.001,
+    `discEvaluator Lv50/Core2 mismatch: eval=${(evY.expectedDeltaPct * 100).toFixed(3)}% vs true=${(trueDeltaY * 100).toFixed(3)}%`
+  );
+
+  // 2) Robin (1661) HP% buff utility (>16,000 HP threshold must NOT be dropped by zero-anchored vProbe!)
+  const pcsR = simMod.buildDefaultSixPieces(CHAR_MAP["1661"], "雪兔", "云岿", "HP%", "HP%", "HP%", { "HP%": 2, CR: 2, CD: 2 });
+  const rSlots = [makeDefaultSlot("1601"), makeDefaultSlot("1611"), { ...makeDefaultSlot("1661"), buildMode: "pieces", discAuto: false, subAuto: false, pieces: pcsR }];
+  const simR0 = simulateTeamV2(deepClone(rSlots), env, CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
+  const candR = deepClone(pcsR[0]);
+  candR.level = 15;
+  candR.subs["HP%"] = (candR.subs["HP%"] || 0) + 2;
+  const modRSlots = deepClone(rSlots);
+  modRSlots[2].pieces[0] = deepClone(candR);
+  const simR1 = simulateTeamV2(modRSlots, env, CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
+  const trueDeltaR = simR1.teamActualDps / simR0.teamActualDps - 1;
+  const evR = discEvalMod.evaluateDiscRollupEV(candR, deepClone(rSlots), 2, env);
+  assert.ok(
+    Math.abs(evR.expectedDeltaPct - trueDeltaR) < 0.0025,
+    `discEvaluator Robin +2 HP% mismatch: eval=${(evR.expectedDeltaPct * 100).toFixed(3)}% vs true=${(trueDeltaR * 100).toFixed(3)}%`
+  );
+});
+
+test("rankWeaponsForSlot preserves timelineCoupled in fastMode screening & dilutionEngine honors bossRoomMods Miasma", () => {
+  // 1) Coupled weapon ladder consistency on Hugo + Lighter + Lycaon (>12 Attack weapons)
+  const hugoSlots = [makeDefaultSlot("1291"), makeDefaultSlot("1161"), makeDefaultSlot("1141")];
+  const tlEnv = makeBaseEnv({ timelineCoupled: true });
+  const active = hugoSlots.map((s, i) => ({ slotIdx: i, ch: CHAR_MAP[s.cid], m: s.m, w: SC_WEPS[s.wid], ref: s.ref, cfg: s }));
+  tlEnv.timelineBlocks = swapMod.generateSmartTimeline(active, tlEnv.swapConfig, tlEnv);
+  tlEnv.timelineCids = active.map((a) => a.ch.id);
+  const ladder = simMod.rankWeaponsForSlot(hugoSlots, 0, tlEnv, CHAR_MAP, SC_WEPS);
+  assert.ok(ladder.length > 15, "Attack weapon ladder must have >15 candidates");
+  const rank15 = ladder[14];
+  const exact15 = simulateTeamV2(
+    hugoSlots.map((s, i) => (i === 0 ? { ...s, wid: rank15.wid, ref: rank15.ref } : s)),
+    tlEnv,
+    CHAR_MAP,
+    SC_WEPS,
+    { skipSoloBaseline: true }
+  );
+  const relGap = Math.abs(rank15.teamDps - exact15.teamDps) / Math.max(1, exact15.teamDps);
+  assert.ok(relGap < 0.015, `Coupled rankWeaponsForSlot #15 fast vs exact gap too large: ${(relGap * 100).toFixed(2)}%`);
+
+  // 2) dilutionEngine pen24BreakEvenDmgBonus reflects env.bossRoomMods Miasma
+  const evSlots = [makeDefaultSlot("1321"), makeDefaultSlot("1311"), makeDefaultSlot("1481")];
+  const cleanEnv = makeBaseEnv();
+  const miasmaRoomEnv = makeBaseEnv({
+    bossRoomMods: { miasmaUptime: 0.65, miasmaDefBonus: 0.80, miasmaDmgRed: 0.25 }
+  });
+  const simClean = simulateTeamV2(deepClone(evSlots), cleanEnv, CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
+  const simMias = simulateTeamV2(deepClone(evSlots), miasmaRoomEnv, CHAR_MAP, SC_WEPS, { skipSoloBaseline: true });
+  const dilClean = dilMod.analyzeTeamDilution(deepClone(evSlots), cleanEnv, simClean, 0, CHAR_MAP, SC_WEPS);
+  const dilMias = dilMod.analyzeTeamDilution(deepClone(evSlots), miasmaRoomEnv, simMias, 0, CHAR_MAP, SC_WEPS);
+  assert.ok(
+    dilMias.pen24BreakEvenDmgBonus !== null &&
+      dilClean.pen24BreakEvenDmgBonus !== null &&
+      dilMias.pen24BreakEvenDmgBonus < dilClean.pen24BreakEvenDmgBonus - 0.05,
+    `bossRoomMods Miasma (+80% DEF) must lower pen24BreakEvenDmgBonus (clean=${dilClean.pen24BreakEvenDmgBonus}, miasma=${dilMias.pen24BreakEvenDmgBonus})`
+  );
+});
+

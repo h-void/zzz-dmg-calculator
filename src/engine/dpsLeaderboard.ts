@@ -171,10 +171,10 @@ const EXTRA_ARCHETYPES: ArchetypeTemplate[] = [
   { id: "low_miyabi_pip_lucy", name: "【雅派露】雅 + 派派 + 露西", cat: "低金入门·异常", cids: ["1091", "1281", "1151"], bangboo: "b_sharkboo" },
   { id: "low_yx_pan_luc", name: "【仪潘卢】仪玄 + 潘引壶 + 卢西娅", cat: "低金入门·命破", cids: ["1371", "1421", "1451"], bangboo: "b_belion" },
   { id: "low_ysg_trig_zhao", name: "【叶扳照】叶瞬光 + 「扳机」 + 照", cat: "低金入门·强攻", cids: ["1431", "1361", "1341"], bangboo: "b_belion" },
-  { id: "low_rem_jane_rob", name: "【蕾简知】蕾米埃尔 + 简 + 知更鸟", cat: "低金入门·异常", cids: ["1581", "1261", "1661"], bangboo: "b_prism" },
+  { id: "low_rem_jane_rob", name: "【蕾简知】蕾米埃尔 + 简 + 知更鸟", cat: "低金入门·异常", cids: ["1581", "1261", "1661"], bangboo: "b_ariel" },
   { id: "low_kfk_grace_rob", name: "【卡格知】卡芙卡 + 格莉丝 + 知更鸟", cat: "低金入门·异常", cids: ["1651", "1181", "1661"], bangboo: "b_pompom" },
   { id: "low_kfk_jane_rob", name: "【卡简知】卡芙卡 + 简 + 知更鸟", cat: "低金入门·异常", cids: ["1651", "1261", "1661"], bangboo: "b_pompom" },
-  { id: "low_sev_trig_rob", name: "【赛扳知】赛维里安 + 「扳机」 + 知更鸟", cat: "低金入门·强攻", cids: ["1631", "1361", "1661"], bangboo: "b_zephyr" },
+  { id: "low_sev_trig_rob", name: "【赛扳知】赛维里安 + 「扳机」 + 知更鸟", cat: "低金入门·强攻", cids: ["1631", "1361", "1661"], bangboo: "b_ultrajake" },
   { id: "low_sig_lyc_zhao", name: "【希狼照】希格莉德 + 莱卡恩 + 照", cat: "低金入门·强攻", cids: ["1591", "1141", "1341"], bangboo: "b_sharkboo" },
   { id: "low_sbilly_pan_luc", name: "【星潘卢】星徽·比利 + 潘引壶 + 卢西娅", cat: "低金入门·命破", cids: ["1531", "1421", "1451"], bangboo: "b_belion" },
   { id: "low_eve_kol_lucy", name: "【伊珂露】伊芙琳 + 珂蕾妲 + 露西", cat: "低金入门·强攻", cids: ["1321", "1101", "1151"], bangboo: "b_rocketboo" },
@@ -392,7 +392,9 @@ function expandTemplateCandidates(
   const dedupedBase = deduplicateSquadAuraSetsShared(baseTemplateSlots, charMap) as SlotConfig[];
   if (dedupedBase[1]?.cid === "1311" && dedupedBase[2]?.cid && charMap[dedupedBase[2].cid]?.wt === "Support") {
     dedupedBase[1].fourPc = "静听";
+    if (dedupedBase[1].twoPc === "静听") dedupedBase[1].twoPc = "摇摆";
     dedupedBase[2].fourPc = "月光";
+    if (dedupedBase[2].twoPc === "月光") dedupedBase[2].twoPc = "摇摆";
   }
 
   const makeSlotWithMode = (
@@ -669,9 +671,14 @@ export function computeDpsLeaderboard(
   };
 }
 
+function parseOptionalGold(raw: unknown): number {
+  if (raw === undefined || raw === null || raw === "") return Number.NaN;
+  return Number(raw);
+}
+
 export function normalizeGoldRange(minRaw?: number, maxRaw?: number): { min: number; max: number } {
-  const rawMin = Number(minRaw);
-  const rawMax = Number(maxRaw);
+  const rawMin = parseOptionalGold(minRaw);
+  const rawMax = parseOptionalGold(maxRaw);
   const min = Number.isFinite(rawMin)
     ? Math.max(LEADERBOARD_GOLD_MIN, Math.min(LEADERBOARD_GOLD_MAX, Math.round(rawMin)))
     : LEADERBOARD_GOLD_MIN;
@@ -682,6 +689,7 @@ export function normalizeGoldRange(minRaw?: number, maxRaw?: number): { min: num
 }
 
 export function matchesGoldRange(totalGold: number, minGold?: number, maxGold?: number): boolean {
+  if (!Number.isFinite(totalGold) || totalGold < 0) return false;
   const { min, max } = normalizeGoldRange(minGold, maxGold);
   if (min <= LEADERBOARD_GOLD_MIN && max >= LEADERBOARD_GOLD_MAX) return true;
   if (max >= LEADERBOARD_GOLD_MAX) return totalGold >= min;
@@ -702,9 +710,13 @@ export function bucketToGoldRange(bucketId?: GoldBucketId, mode: GoldMatchMode =
 }
 
 export function matchesGoldBucket(totalGold: number, bucketId: GoldBucketId, mode: GoldMatchMode): boolean {
+  if (!Number.isFinite(totalGold) || totalGold < 0) return false;
   if (bucketId === "all") return true;
   const b = GOLD_BUCKETS.find((x) => x.id === bucketId);
   if (!b) return true;
+  if (b.id === "13+") {
+    return mode === "max" ? true : totalGold >= b.min;
+  }
   if (mode === "max") {
     return totalGold <= b.max;
   }
@@ -712,16 +724,35 @@ export function matchesGoldBucket(totalGold: number, bucketId: GoldBucketId, mod
 }
 
 function matchesFilterGold(totalGold: number, filter: LeaderboardFilter): boolean {
-  if (typeof filter.goldMin === "number" || typeof filter.goldMax === "number") {
+  if (Number.isFinite(filter.goldMin) || Number.isFinite(filter.goldMax)) {
     return matchesGoldRange(totalGold, filter.goldMin, filter.goldMax);
   }
   return matchesGoldBucket(totalGold, filter.goldBucket ?? "all", filter.goldMode ?? "exact");
 }
 
 export function getEntrySortMetric(entry: LeaderboardEntry, sortBy: LeaderboardSortBy): number {
-  if (sortBy === "dpr") return entry.teamDpr;
-  if (sortBy === "efficiency") return entry.goldEfficiency;
-  return entry.teamActualDps;
+  const raw =
+    sortBy === "dpr"
+      ? entry.teamDpr
+      : sortBy === "efficiency"
+      ? entry.goldEfficiency
+      : entry.teamActualDps;
+  return Number.isFinite(raw) ? raw : 0;
+}
+
+function compareLeaderboardEntries(
+  a: LeaderboardEntry,
+  b: LeaderboardEntry,
+  sortBy: LeaderboardSortBy
+): number {
+  const va = getEntrySortMetric(a, sortBy);
+  const vb = getEntrySortMetric(b, sortBy);
+  if (vb !== va) return vb - va;
+  if (a.totalGold !== b.totalGold) return a.totalGold - b.totalGold;
+  const da = Number.isFinite(a.teamActualDps) ? a.teamActualDps : 0;
+  const db = Number.isFinite(b.teamActualDps) ? b.teamActualDps : 0;
+  if (db !== da) return db - da;
+  return a.id.localeCompare(b.id);
 }
 
 function passesNonGoldFilters(entry: LeaderboardEntry, filter: LeaderboardFilter): boolean {
@@ -759,13 +790,7 @@ export function filterAndRankLeaderboard(
   );
   if (matched.length === 0) return [];
 
-  matched.sort((a, b) => {
-    const va = getEntrySortMetric(a, filter.sortBy);
-    const vb = getEntrySortMetric(b, filter.sortBy);
-    if (vb !== va) return vb - va;
-    if (a.totalGold !== b.totalGold) return a.totalGold - b.totalGold;
-    return b.teamActualDps - a.teamActualDps;
-  });
+  matched.sort((a, b) => compareLeaderboardEntries(a, b, filter.sortBy));
 
   if (filter.viewMode === "perCarry") {
     const byCarry = new Map<string, LeaderboardEntry[]>();
@@ -778,10 +803,11 @@ export function filterAndRankLeaderboard(
     for (const list of byCarry.values()) {
       carryBest.push({ best: list[0], alts: list.slice(1, 7) });
     }
-    carryBest.sort((a, b) => getEntrySortMetric(b.best, filter.sortBy) - getEntrySortMetric(a.best, filter.sortBy));
-    const topVal = Math.max(1, getEntrySortMetric(carryBest[0].best, filter.sortBy));
+    carryBest.sort((a, b) => compareLeaderboardEntries(a.best, b.best, filter.sortBy));
+    const rawTop = getEntrySortMetric(carryBest[0].best, filter.sortBy);
+    const topVal = rawTop > 0 ? rawTop : 1;
     return carryBest.map((item, idx) => {
-      const pct = (getEntrySortMetric(item.best, filter.sortBy) / topVal) * 100;
+      const pct = rawTop > 0 ? (getEntrySortMetric(item.best, filter.sortBy) / topVal) * 100 : 0;
       return {
         rank: idx + 1,
         tier: classifyTier(pct),
@@ -792,9 +818,10 @@ export function filterAndRankLeaderboard(
     });
   }
 
-  const topVal = Math.max(1, getEntrySortMetric(matched[0], filter.sortBy));
+  const rawTop = getEntrySortMetric(matched[0], filter.sortBy);
+  const topVal = rawTop > 0 ? rawTop : 1;
   return matched.map((entry, idx) => {
-    const pct = (getEntrySortMetric(entry, filter.sortBy) / topVal) * 100;
+    const pct = rawTop > 0 ? (getEntrySortMetric(entry, filter.sortBy) / topVal) * 100 : 0;
     return {
       rank: idx + 1,
       tier: classifyTier(pct),
@@ -806,11 +833,12 @@ export function filterAndRankLeaderboard(
 }
 
 function getExactGoldBucketIdx(totalGold: number): number {
-  if (totalGold < 0 || totalGold > 99) return -1;
-  if (totalGold <= 6) return totalGold + 1; // 1..7 ("0".."6")
-  if (totalGold <= 8) return 8;             // "7-8"
-  if (totalGold <= 12) return 9;            // "9-12"
-  return 10;                                // "13+"
+  if (!Number.isFinite(totalGold) || totalGold < 0) return -1;
+  const g = Math.round(totalGold);
+  if (g <= 6) return g + 1; // 1..7 ("0".."6")
+  if (g <= 8) return 8;     // "7-8"
+  if (g <= 12) return 9;    // "9-12"
+  return 10;                // "13+"
 }
 
 /**
@@ -831,12 +859,11 @@ export function computeGoldBucketCounts(
       const e = entries[i];
       if (!passesNonGoldFilters(e, filter)) continue;
       const bIdx = getExactGoldBucketIdx(e.totalGold);
+      if (bIdx < 1) continue;
       const prevMask = carryMask.get(e.carryCid) || 0;
-      carryMask.set(e.carryCid, bIdx >= 1 ? prevMask | (1 << bIdx) : prevMask);
-      if (bIdx >= 1) {
-        const prevMin = carryMinIdx.get(e.carryCid);
-        if (prevMin === undefined || bIdx < prevMin) carryMinIdx.set(e.carryCid, bIdx);
-      }
+      carryMask.set(e.carryCid, prevMask | (1 << bIdx));
+      const prevMin = carryMinIdx.get(e.carryCid);
+      if (prevMin === undefined || bIdx < prevMin) carryMinIdx.set(e.carryCid, bIdx);
     }
     counts.all = carryMask.size;
     if (filter.goldMode === "max") {
@@ -865,9 +892,10 @@ export function computeGoldBucketCounts(
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
     if (!passesNonGoldFilters(e, filter)) continue;
-    totalAll++;
     const bIdx = getExactGoldBucketIdx(e.totalGold);
-    if (bIdx >= 1) exactCounts[bIdx]++;
+    if (bIdx < 1) continue;
+    totalAll++;
+    exactCounts[bIdx]++;
   }
   counts.all = totalAll;
   if (filter.goldMode === "max") {

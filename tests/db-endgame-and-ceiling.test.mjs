@@ -348,13 +348,13 @@ test("CorruptiveBarrier (Purple Shield) 0-score absorption, full 5k Ops Score & 
     girtablu,
     [["1651", 0, "14165", 1], ["1331", 0, "14133", 1], ["1581", 0, "14158", 1]],
     "da_342_surge",
-    "b_prism"
+    "b_ariel"
   );
   const kafkaVivRemRuin = runDa(
     girtablu,
     [["1651", 0, "14165", 1], ["1331", 0, "14133", 1], ["1581", 0, "14158", 1]],
     "da_342_ruinveil",
-    "b_prism"
+    "b_ariel"
   );
   const miyYanYuz = runBestDa(girtablu, [["1091", 0, "14109", 1], ["1221", 0, "14122", 1], ["1411", 0, "14141", 1]], "b_gulliver").est;
   const miyNanYuz = runBestDa(girtablu, [["1091", 0, "14109", 1], ["1511", 0, "14151", 1], ["1411", 0, "14141", 1]], "b_sharkboo").est;
@@ -379,7 +379,7 @@ test("CorruptiveBarrier (Purple Shield) 0-score absorption, full 5k Ops Score & 
 
   // S52 Adversity GirReborn (da_v34_next_1): synced P1 shield + Maim/Dazzle buffs
   const advSun = runBestDa(girReborn, [["1601", 0, "14160", 1, "星碑"], ["1621", 0, "14162", 1, "赤翼"], ["1661", 0, "14166", 1, "雪兔"]], "b_sleepwalker").est;
-  const advKaf = runBestDa(girReborn, [["1651", 0, "14165", 1], ["1331", 0, "14133", 1], ["1581", 0, "14158", 1]], "b_prism").est;
+  const advKaf = runBestDa(girReborn, [["1651", 0, "14165", 1], ["1331", 0, "14133", 1], ["1581", 0, "14158", 1]], "b_ariel").est;
   const advYsg = runBestDa(girReborn, [["1431", 0, "14143", 1], ["1481", 0, "14148", 1], ["1491", 0, "14149", 1]], "b_belion").est;
   assert.ok(advSun.daTotalScore >= 24000, `Expected Sunbringer+Roxy+Robin >= 24k on GirReborn, got ${advSun.daTotalScore}`);
   assert.ok(advKaf.daTotalScore >= 24000, `Expected Kafka+Vivian+Remielle >= 24k on GirReborn, got ${advKaf.daTotalScore}`);

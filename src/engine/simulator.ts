@@ -90,6 +90,7 @@ import {
   buildExactTeamUtilityEvaluator,
   buildLegalDefaultSixPieces,
   compileSlotKernel,
+  computeWeightedBaseDefM0,
   evalCompiledKernelVec,
   optimizeSubstatsCompiled
 } from "./substatOptimizer";
@@ -194,7 +195,7 @@ export const SQUAD_UNIQUE_TEAM_WEPS = new Set<string>([
   "13002", "13103", "13113", "13115", "14002",
   "14107", "14116", "14121", "14125", "14131", "14134",
   "14136", "14139", "14141", "14145", "14148", "14149",
-  "14151", "14156", "14157", "14162", "14166"
+  "14151", "14156", "14157", "14158", "14162", "14166"
 ]);
 
 export function isSquadUniqueTeamWep(w?: WEngineDef | null): boolean {
@@ -505,12 +506,12 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (wid === "13017") { eff.c_def += lerpR(0.08, 0.12, false) + lerpR(0.08, 0.12); }
   else if (wid === "13021") { eff.bloodmarrow_rate = lerpR(0.48, 0.80); }
   else if (wid === "13022") { eff.c_cr += s(0.128); eff.dmg_all += s(0.12); }
-  else if (wid === "12016") { eff.dmg_basic += s(0.30); }
+  else if (wid === "12016") { eff.dmg_basic += lerpR(0.18, 0.30); }
   // --- Stun S-rank ---
   else if (wid === "14110") { eff.c_er_flat += s2x(0.60); eff.c_imp_pct += s2x(0.20); }
   else if (wid === "14114") { eff.dmg_basic += s2x(0.30); eff.daze_pct += s2x(0.30 * (sh.basic || 0.3)); }
   else if (wid === "14116") { eff.c_imp_pct += lerpR(0.25, 0.40); if (auraActive) { eff.t_ice_fire_cd += lerpR(0.30, 0.48); if (elem === "Ice" || elem === "Fire") eff.c_cd += lerpR(0.30, 0.48); } }
-  else if (wid === "14125") { eff.c_imp_pct += s2x(0.21); if (auraActive) { eff.t_dmg += s2x(0.20); eff.dmg_all += s2x(0.20); } }
+  else if (wid === "14125") { eff.c_imp_pct += s2x(0.21); if (auraActive) { eff.t_dmg += lerpR(0.20, 0.32); eff.dmg_all += lerpR(0.20, 0.32); } }
   else if (wid === "14136") { if (elem === "Electric" && hasAs) { eff.c_imp_pct += lerpR(0.20, 0.32); if (auraActive) { eff.t_def_shred += lerpR(0.25, 0.40); eff.def_ign += lerpR(0.25, 0.40); } } }
   else if (wid === "14139") { eff.daze_pct += lerpR(0.28, 0.448) * ((sh.ex || 0.3) + (sh.chain || 0.1) + (sh.ult || 0.15)); if (elem === "Fire" && auraActive) { eff.t_dmg += lerpR(0.20, 0.32); eff.dmg_all += lerpR(0.20, 0.32); } }
   else if (wid === "14148") { eff.c_er_flat += lerpR(1.50, 2.30); if (elem === "Physical") { eff.daze_pct += lerpR(0.27, 0.42); if (auraActive) { eff.t_cd += lerpR(0.30, 0.48); eff.c_cd += lerpR(0.30, 0.48); } } }
@@ -549,22 +550,22 @@ export function getWeaponEffects(ch, w, refLevel = 1, ctx: any = {}, slotCfg = n
   else if (wid === "13112") { eff.big_cylinder_mult = lerpR(6.0, 9.6) / 6.0; }
   else if (wid === "13127") { eff.c_er_flat += s(0.64); }
   else if (wid === "13142") { eff.dmg_ex += s(0.40); eff.dmg_ult += s(0.40); }
-  // --- B-rank ---
-  else if (wid === "12001") { eff.dmg_basic += s(0.12); eff.dmg_dash += s(0.12); }
-  else if (wid === "12002") { eff.dmg_ult += s(0.15); eff.dmg_all += s(0.15 * (sh.chain || 0.10)); }
-  else if (wid === "12003") { eff.c_er_flat += s(0.25); eff.dmg_ex += s(0.10); }
-  else if (wid === "12004") { eff.c_imp_pct += s(0.08); if (auraActive) eff.t_daze += s(0.06); }
-  else if (wid === "12005") { eff.c_am_flat += s(10); if (auraActive) { eff.t_ap += s(10); eff.c_ap += s(10); } }
-  else if (wid === "12006") { if (auraActive) { eff.t_atk_pct += s(0.08); eff.c_atk += s(0.08); } }
-  else if (wid === "12007") { eff.daze_pct += s(0.10 * (sh.ex || 0.35)); }
-  else if (wid === "12008") { eff.daze_pct += s(0.08); }
-  else if (wid === "12009") { eff.c_imp_pct += s(0.08); }
-  else if (wid === "12010") { eff.c_am_flat += s(25); }
-  else if (wid === "12011") { eff.c_ap += s(25); }
-  else if (wid === "12012") { eff.c_er_flat += s(0.30); eff.buildup += s(0.08); }
-  else if (wid === "12013") { eff.c_def += s(0.20); }
-  else if (wid === "12014") { eff.daze_pct += s(0.04); }
-  else if (wid === "12015") { eff.c_atk += s(0.072); }
+  // --- B-rank (exact DB R1..R5 values via AbilityConfigTemplateTb 81200101..81201605) ---
+  else if (wid === "12001") { eff.dmg_basic += lerpR(0.12, 0.20); eff.dmg_dash += lerpR(0.12, 0.20); }
+  else if (wid === "12002") { eff.dmg_ult += lerpR(0.15, 0.25); eff.dmg_all += lerpR(0.15, 0.25) * (sh.chain || 0.10); }
+  else if (wid === "12003") { eff.c_er_flat += lerpR(0.25, 0.417); }
+  else if (wid === "12004") { eff.c_imp_pct += lerpR(0.08, 0.12); if (auraActive) eff.t_daze += lerpR(0.06, 0.09); }
+  else if (wid === "12005") { eff.c_am_flat += lerpR(10, 16); if (auraActive) { eff.t_ap += lerpR(10, 16); eff.c_ap += lerpR(10, 16); } }
+  else if (wid === "12006") { if (auraActive) { eff.t_atk_pct += lerpR(0.08, 0.12); eff.c_atk += lerpR(0.08, 0.12); } }
+  else if (wid === "12007") { eff.daze_pct += lerpR(0.10, 0.16) * (sh.ex || 0.35); }
+  else if (wid === "12008") { eff.daze_pct += lerpR(0.08, 0.12); }
+  else if (wid === "12009") { eff.c_imp_pct += lerpR(0.09, 0.13); }
+  else if (wid === "12010") { eff.c_am_flat += lerpR(25, 40); }
+  else if (wid === "12011") { eff.c_ap += lerpR(25, 40); }
+  else if (wid === "12012") { eff.c_er_flat += lerpR(0.292, 0.458); }
+  else if (wid === "12013") { eff.c_def += lerpR(0.20, 0.32); }
+  else if (wid === "12014") { eff.daze_pct += lerpR(0.04, 0.065); }
+  else if (wid === "12015") { eff.c_atk += lerpR(0.072, 0.115); }
 
   return eff;
 }
@@ -3041,9 +3042,14 @@ export function getDiscCandidates(ch) {
   return [["CR","CD","ATK%"], ["ELEM","PEN","ATK%"], (cid === "1301" || cid === "1521") ? ["ER","ATK%"] : ["ATK%"]];
 }
 
+const _SUB_ALLOC_CACHE = new Map<string, Array<Record<string, number>>>();
+
 export function getSubAllocs(ch, rollBudget = 28, maxSingleCap = 18) {
   const b = Math.max(0, Math.min(45, Math.round(rollBudget)));
   const cap = Math.max(4, Math.min(36, Math.round(maxSingleCap || 18)));
+  const cacheKey = `${ch.id}|${ch.wt}|${ch.prof?.anom_split ? 1 : 0}|${b}|${cap}`;
+  const cached = _SUB_ALLOC_CACHE.get(cacheKey);
+  if (cached) return cached;
   const half = Math.min(cap, Math.max(4, Math.ceil(b * 0.52)));
   const highCap = Math.min(cap, Math.max(half, Math.ceil(b * 0.65)));
   const out = [];
@@ -3164,6 +3170,11 @@ export function getSubAllocs(ch, rollBudget = 28, maxSingleCap = 18) {
     for (const g of grid) pushUniq(g);
   }
   if (out.length === 0) out.push({ CR: Math.floor(b / 3), CD: Math.floor(b / 3), "ATK%": b - 2 * Math.floor(b / 3) });
+  if (_SUB_ALLOC_CACHE.size >= 512) {
+    const oldest = _SUB_ALLOC_CACHE.keys().next().value;
+    if (oldest !== undefined) _SUB_ALLOC_CACHE.delete(oldest);
+  }
+  _SUB_ALLOC_CACHE.set(cacheKey, out);
   return out;
 }
 
@@ -3480,7 +3491,12 @@ export function buildCompiledSlotKernel(
   const cAtkFlat0 = (bd.combat_atk ?? (st.init_atk * cAtkMult)) - st.init_atk * cAtkMult - selfAtkConv0 - severian0;
   const cHpMult = 1.0 + (eff.c_hp_pct || 0) + tb.hp_pct + (stage.hp_pct || 0);
   const cDefMult = 1.0 + eff.c_def + tb.def_pct + (stage.def_pct || 0);
-  const cDefFlat0 = (wt === "Armorer" ? 250.0 * coreScale : 0.0) + tb.def_flat;
+  const robinHpToDefFlatScale = selfMemberCtx && cid === "1661" ? 1.25 * coreScale * selfUptime : 0;
+  const robinDef0 =
+    robinHpToDefFlatScale > 0 && st.init_hp > 16000
+      ? Math.min(800, (st.init_hp - 16000) * 0.08) * robinHpToDefFlatScale
+      : 0;
+  const cDefFlat0 = (wt === "Armorer" ? 250.0 * coreScale : 0.0) + tb.def_flat - robinDef0;
 
   const cCrOffset = bd.c_cr - st.init_cr - thornCr0;
   const cCdOffset = (wt === "Armorer" ? 0 : (bd.c_cd - st.init_cd)) - selfCdConv0 - kotsDelta0;
@@ -3495,13 +3511,15 @@ export function buildCompiledSlotKernel(
   let sheerFlat = 0;
   let armorerDirectFactor = 0, armorerMaimFactor = 0, armorerJinmieMult = 1.0;
   let directExtraMult = 1.0, bigCylinderDefScale = 0, hugoTotShare = 0, hugoTotScale = 1.0;
-  let antonShockActive = false, antonShockUptime = 0, antonSnapAtk = 0, antonSnapAp = 0, antonShockDmgM = 0;
+  let antonShockActive = false, antonShockUptime = 0, antonSnapAtk = 0, antonSnapAp = 0, antonSnapDefM = 0, antonShockDmgM = 0;
   let nicoleCorrActive = false, nicoleCorrFactor = 0;
 
   let spDirect = 0, spAnom = 0, spDisorder = 0, spAbloom = 0;
   let baseAmFactor = 1.0, miyabiCrToBuildup = false, miyabiAmBaseTerm = 0, miyabiBaseBuildup = 0;
   let anomRateIcdK = 0.24 / 1.24, anomBuildupResMult = 1.0;
   let anomConstMult = 0, disConstMult = 0, disStunMult = bd.stunMult;
+  let anomResM: number | undefined = undefined;
+  let disResM: number | undefined = undefined;
   let abUsesUnderlay = false, abUnderlayBaseDmg = 0, abScalesWithAp = false, abApDivisor = 620, abSelfBlendShare = 0, abOwnConstMult = 0;
   let abMateDefIgn = 0, abMateDefRatio0 = 1.0;
   let janeApToCrit = false, janeCritCd = 0.5, fixedAnomCrit = 1.0, fixedDisorderCrit = 1.0, fixedAbloomCrit = 1.0;
@@ -3537,7 +3555,8 @@ export function buildCompiledSlotKernel(
     const graceM2ResShred = (cid === "1181" && m >= 2) ? 0.085 : 0;
     const freeResShred = ctx.freedomBluesElems.has(ch.eb) ? 0.20 : 0;
     const buildupResShred = freeResShred + (tb.buildup_res_shred || 0) + (eff.buildup_res_shred || 0) + ariaM1ResShred + graceM2ResShred;
-    anomBuildupResMult = calcBuildupResMult(bd.enemyElemRes, buildupResShred);
+    const rawBuildupResMult = calcBuildupResMult(bd.enemyElemRes, buildupResShred);
+    anomBuildupResMult = Math.max(0.05, rawBuildupResMult);
     const bbBuildup = ctx.bangboo?.elemBuildup?.[ch.eb] || 0;
     const effBuildupClean = Math.max(0, eff.buildup - ariaM1ResShred - graceM2ResShred);
     let aaBuildup = 0;
@@ -3555,7 +3574,7 @@ export function buildCompiledSlotKernel(
     const combatAm = bd.combat_am ?? st.init_am;
     miyabiCrToBuildup = !!prof.cr_to_buildup;
     miyabiAmBaseTerm = (Math.max(40, Math.floor(combatAm)) / 130.0) * 1.24 / Math.max(0.3, anomResScale * Math.max(1.0, avgTaxMult));
-    baseAmFactor = calcAnomalyRateFactor(combatAm, miyabiBaseBuildup, anomBuildupResMult, anomResScale, avgTaxMult);
+    baseAmFactor = calcAnomalyRateFactor(combatAm, miyabiBaseBuildup, rawBuildupResMult, anomResScale, avgTaxMult);
 
     const phxCritM = tb.phoenix_crit ? (1.0 + tb.phoenix_crit.cr * tb.phoenix_crit.cd) : 1.0;
     const ownBar = resolveAgentAnomalyBar(ch);
@@ -3598,16 +3617,15 @@ export function buildCompiledSlotKernel(
       remielleApPolyC2 = lumProfile.apPolyC2;
       anomConstMult = 1.0;
     } else if (cid === "1581") {
-      const soloResM = calcResMult(
+      anomResM = calcResMult(
         bd.enemyElemRes,
         (bd.totalResIgn ?? 0) + (m >= 1 ? Math.max(0, 0.50 - (mods.res_ign || 0)) : 0)
       );
-      const soloResRatio = bd.resM > 1e-9 ? soloResM / bd.resM : 1.0;
       const soloM4Mult = m >= 4 ? 1.12 : 1.0;
       const soloCleanAnomZone = Math.max(0, (dz.anomDmgZone || 0) - (m >= 4 ? 0.12 : 0));
       const soloZoneRatio = (1.0 + soloCleanAnomZone) / Math.max(1e-9, 1.0 + (dz.anomDmgZone || 0));
       anomConstMult =
-        (0.45 * 0.55 * (mods.rem_lum_mult || 1.0) * soloM4Mult * anomTakenM * soloResRatio * soloZoneRatio) /
+        (0.45 * 0.55 * (mods.rem_lum_mult || 1.0) * soloM4Mult * anomTakenM * soloZoneRatio) /
         (1.0 + 0.002 * 350);
       remielleSoloApSlope = 0.002 * coreScale;
     } else if (cid === "1561" && vortexProfile) {
@@ -3615,13 +3633,12 @@ export function buildCompiledSlotKernel(
       const windsweptZoneRatio =
         (1.0 + (dz.anomDmgZone || 0) + vortexProfile.windsweptAnomZoneBonus) /
         Math.max(1e-9, 1.0 + (dz.anomDmgZone || 0));
-      const windsweptResRatio = bd.resM > 1e-9 ? (bd._windsweptResM ?? bd.resM) / bd.resM : 1.0;
+      anomResM = bd._windsweptResM ?? bd.resM;
       anomConstMult =
         0.45 *
         ownRealMult *
         dilutionMult *
         windsweptZoneRatio *
-        windsweptResRatio *
         vortexProfile.windsweptRefreshMult *
         vortexProfile.soloWindPenalty *
         anomTakenM *
@@ -3649,8 +3666,8 @@ export function buildCompiledSlotKernel(
     } else if (isVortexReaction && vortexProfile?.vortexActive) {
       isVortexDisorder = true;
       kernelDisorderZone = vortexProfile.vortexTotalAnomZone;
-      const vortexResRatio = bd.resM > 1e-9 && vortexSettleRes ? vortexSettleRes.vortexResM / bd.resM : 1.0;
-      disConstMult = 0.45 * dilutionMult * vortexProfile.vortexMvScale * vortexResRatio * kafkaErLoop * anomTakenM * refringeM;
+      disResM = vortexSettleRes ? vortexSettleRes.vortexResM : bd.resM;
+      disConstMult = 0.45 * dilutionMult * vortexProfile.vortexMvScale * kafkaErLoop * anomTakenM * refringeM;
       if (bd._nonWindVortexSplit) {
         spAnom = (anomSplit.anom || 0) * 0.80;
         spDisorder = (anomSplit.anom || 0) * 0.20;
@@ -3785,10 +3802,10 @@ export function buildCompiledSlotKernel(
       antonShockUptime = shockSnap?.shockUptime ?? (ctx.elecAnomCov || 0.35);
       antonSnapAtk = shockSnap?.shockAtk ?? 0;
       antonSnapAp = shockSnap?.shockAp ?? 0;
+      antonSnapDefM = shockSnap?.shockDefM || 0;
       const phxCritM = tb.phoenix_crit ? (1.0 + tb.phoenix_crit.cr * tb.phoenix_crit.cd) : 1.0;
       const shockDmgM = calcAnomDmgMult(shockSnap?.shockDmgBonus ?? (dz.universalDmgBonus || 0), dz.anomDmgZone || 0, dmgTakenMult);
-      const shockDefRatio = shockSnap?.shockDefM && bd.defM > 1e-6 ? shockSnap.shockDefM / bd.defM : 1.0;
-      antonShockDmgM = shockDmgM * shockDefRatio * phxCritM * (bd.anomTakenMult ?? 1.0) * 0.18;
+      antonShockDmgM = shockDmgM * phxCritM * (bd.anomTakenMult ?? 1.0) * 0.18;
     } else if (cid === "1031") {
       nicoleCorrActive = true;
       const freeResShred = ctx.freedomBluesElems.has(ch.eb) ? 0.20 : 0;
@@ -3952,12 +3969,16 @@ export function buildCompiledSlotKernel(
     fixedVortexPreProc,
     isVortexDisorder,
     anomExtraDefIgn,
+    anomResM,
+    disResM,
+    robinHpToDefFlatScale,
     yanagiPolBase,
     yanagiPolApSlope,
     antonShockActive,
     antonShockUptime,
     antonSnapAtk,
     antonSnapAp,
+    antonSnapDefM,
     antonShockDmgM,
     nicoleCorrActive,
     nicoleCorrFactor,
@@ -3987,7 +4008,7 @@ export function buildCompiledSlotKernel(
       if (miyabiCrToBuildup) {
         const effCr = cCr > 1.0 ? 1.0 : cCr < 0 ? 0 : cCr;
         const crB = effCr > 0.80 ? 0.80 : effCr;
-        const effBuildup = miyabiBaseBuildup + crB * coreScale;
+        const effBuildup = miyabiBaseBuildup + crB;
         const rate = miyabiAmBaseTerm * (1 + (effBuildup > 0 ? effBuildup : 0)) * anomBuildupResMult;
         amF = rate / (1 + anomRateIcdK * rate);
       }
@@ -4108,6 +4129,7 @@ interface Disc45Delta {
   dPen: number;
   newTotalPen: number;
   newBaseDefM0: number;
+  newAnomBaseDefM0: number;
 }
 
 function computeDisc45Delta(
@@ -4125,7 +4147,7 @@ function computeDisc45Delta(
     return {
       delta: {
         dAtk: 0, dHp: 0, dDef: 0, dCr: 0, dCd: 0, dAp: 0, dElem: 0, dPen: 0,
-        newTotalPen: refK.totalPen, newBaseDefM0: refK.baseDefM0
+        newTotalPen: refK.totalPen, newBaseDefM0: refK.baseDefM0, newAnomBaseDefM0: refK.anomBaseDefM0 ?? refK.baseDefM0
       },
       baseSt: refSt
     };
@@ -4148,18 +4170,14 @@ function computeDisc45Delta(
 
   let newTotalPen = refK.totalPen;
   let newBaseDefM0 = refK.baseDefM0;
+  let newAnomBaseDefM0 = refK.anomBaseDefM0 ?? refK.baseDefM0;
   if (dPen !== 0) {
     const rawPen0 = refBd.rawTotalPen ?? refK.totalPen;
     newTotalPen = Math.min(1.0, rawPen0 + dPen);
     if (refK.formulaKind !== "rupture") {
-      newBaseDefM0 = calcMiasmaAwareDefMult({
-        enemyDef: refK.enemyDef,
-        defShred: refK.baseShred,
-        penRatio: newTotalPen,
-        penFlat: refK.basePenFlat,
-        agentLv: refK.agentLv,
-        miasma: refK.miasma
-      });
+      const defM0Pair = computeWeightedBaseDefM0(refK, newTotalPen);
+      newBaseDefM0 = defM0Pair.baseDefM0;
+      newAnomBaseDefM0 = defM0Pair.anomBaseDefM0;
     }
   }
 
@@ -4200,7 +4218,7 @@ function computeDisc45Delta(
     d6
   };
   return {
-    delta: { dAtk, dHp, dDef, dCr, dCd, dAp, dElem, dPen, newTotalPen, newBaseDefM0 },
+    delta: { dAtk, dHp, dDef, dCr, dCd, dAp, dElem, dPen, newTotalPen, newBaseDefM0, newAnomBaseDefM0 },
     baseSt
   };
 }
@@ -4295,7 +4313,7 @@ function buildPureKernelOptKey(
     `${q4(k.spDirect)}|${q4(k.spAnom)}|${q4(k.spDisorder)}|${q4(k.spAbloom)}|${q4(k.baseAmFactor)}|${q4(k.miyabiBaseBuildup)}|${q4(k.anomConstMult)}|${q4(k.disConstMult)}|${q4(k.disStunMult)}|` +
     `${q1(k.abUnderlayBaseDmg)}|${q4(k.abSelfBlendShare || 0)}|${q4(k.abOwnConstMult)}|${k.abScalesWithAp ? 1 : 0}|${q1(k.abApDivisor)}|${q4(k.abMateDefIgn || 0)}|${q4(k.fixedAnomCrit)}|${q4(k.fixedDisorderCrit)}|${q4(k.fixedAbloomCrit)}|` +
     `${q1(k.remielleUnderlayPower)}|${q1(k.remielleApPolyC0 || 0)}|${q4(k.remielleApPolyC1 || 0)}|${q4((k.remielleApPolyC2 || 0) * 100)}|${q4(k.remielleSoloApSlope || 0)}|${q4(k.velinaMechMult)}|${q1(k.fixedVortexPreProc || 0)}|${k.isVortexDisorder ? 1 : 0}|${q4(k.anomExtraDefIgn || 0)}|` +
-    `${q4(k.yanagiPolApSlope || 0)}|${q4(k.kotsOldCr)}|${q4(k.kotsUptime)}|${q4(k.selfAtkConvRate)}|${q4(k.selfAtkConvScale)}|${k.selfCdConvKind}|${q4(k.selfCdConvScale)}|${q4(k.defIgnExtraWeight)}|${q4(k.asShare)}|${q4(k.dialynExShare)}|${q4(k.hugoTotShare)}|${k.evelynCr80Proc ? 1 : 0}|${q1(k.antonSnapAtk)}|${q1(k.antonSnapAp)}|${q4(k.nicoleCorrFactor)}|MD:${q1((k as any)._mateDisKernelConst || 0)}`;
+    `${q4(k.yanagiPolApSlope || 0)}|${q4(k.kotsOldCr)}|${q4(k.kotsUptime)}|${q4(k.selfAtkConvRate)}|${q4(k.selfAtkConvScale)}|${k.selfCdConvKind}|${q4(k.selfCdConvScale)}|${q4(k.defIgnExtraWeight)}|${q4(k.asShare)}|${q4(k.dialynExShare)}|${q4(k.hugoTotShare)}|${k.evelynCr80Proc ? 1 : 0}|${q1(k.antonSnapAtk)}|${q1(k.antonSnapAp)}|${q4(k.antonSnapDefM || 0)}|${q4(k.anomResM ?? k.resM)}|${q4(k.disResM ?? k.resM)}|${q4(k.robinHpToDefFlatScale || 0)}|${q4(k.nicoleCorrFactor)}|MD:${q1((k as any)._mateDisKernelConst || 0)}`;
   if (!hasUtil) return core;
   const f4Up = m.cfg?.fourPcUptime !== undefined ? Number(m.cfg.fourPcUptime) : 1.0;
   const kotsOk = (!ctx.kotsOwnerCid || ctx.kotsOwnerCid === k.cid) ? 1 : 0;
@@ -4510,7 +4528,7 @@ export function optimizeSlotDiscsCompiled(
   type RefOrigin = {
     refK: CompiledSlotKernel;
     atk: number; hp: number; def: number; cr: number; sheetCd: number; cd: number;
-    ap: number; univDmg: number; totalPen: number; baseDefM0: number;
+    ap: number; univDmg: number; totalPen: number; baseDefM0: number; anomBaseDefM0: number;
   };
   type DiscPrep = {
     d4: string;
@@ -4542,6 +4560,7 @@ export function optimizeSlotDiscsCompiled(
     k.universalDmgBonus = o.univDmg + d.dElem;
     k.totalPen = d.newTotalPen;
     k.baseDefM0 = d.newBaseDefM0;
+    k.anomBaseDefM0 = d.newAnomBaseDefM0;
     return k;
   };
 
@@ -4581,7 +4600,8 @@ export function optimizeSlotDiscsCompiled(
       ap: refK.baseInitAp,
       univDmg: refK.universalDmgBonus,
       totalPen: refK.totalPen,
-      baseDefM0: refK.baseDefM0
+      baseDefM0: refK.baseDefM0,
+      anomBaseDefM0: refK.anomBaseDefM0 ?? refK.baseDefM0
     };
     const grp: DiscPrep[] = [];
 
@@ -4592,7 +4612,7 @@ export function optimizeSlotDiscsCompiled(
           item = {
             d4, d5, d6,
             origin,
-            delta: { dAtk: 0, dHp: 0, dDef: 0, dCr: 0, dCd: 0, dAp: 0, dElem: 0, dPen: 0, newTotalPen: origin.totalPen, newBaseDefM0: origin.baseDefM0 },
+            delta: { dAtk: 0, dHp: 0, dDef: 0, dCr: 0, dCd: 0, dAp: 0, dElem: 0, dPen: 0, newTotalPen: origin.totalPen, newBaseDefM0: origin.baseDefM0, newAnomBaseDefM0: origin.anomBaseDefM0 },
             ownKernel: null,
             teamUtilFn: d6TeamUtilFn,
             baseUtilForDisc: d6BaseUtil,
@@ -4602,7 +4622,7 @@ export function optimizeSlotDiscsCompiled(
           refK.baseInitAtk = origin.atk; refK.baseInitHp = origin.hp; refK.baseInitDef = origin.def;
           refK.baseInitCr = origin.cr; refK.baseSheetCd = origin.sheetCd; refK.baseInitCd = origin.cd;
           refK.baseInitAp = origin.ap; refK.universalDmgBonus = origin.univDmg;
-          refK.totalPen = origin.totalPen; refK.baseDefM0 = origin.baseDefM0;
+          refK.totalPen = origin.totalPen; refK.baseDefM0 = origin.baseDefM0; refK.anomBaseDefM0 = origin.anomBaseDefM0;
           const shifted = computeDisc45Delta(refK, refCompiled.baseEval, d4_0, d5_0, d4, d5, d6);
           item = {
             d4, d5, d6,
@@ -6639,7 +6659,7 @@ export function optimizeTeamDiscsGlobal(
   });
 
   const buildCandidateSlots = (fps: string[], tps: string[], weps: WepChoice[] = curWeps) => {
-    const cand = deepClone(workBase);
+    const cand = workBase.map((s) => (s ? { ...s } : s));
     for (let k = 0; k < activeIndices.length; k++) {
       const idx = activeIndices[k];
       const sl = cand[idx];
@@ -6706,6 +6726,29 @@ export function optimizeTeamDiscsGlobal(
     return hormoneAltEnv;
   };
 
+  // Lossless per-invocation fastMode memo keyed by exact resolved (wid:ref, fourPc, twoPc) tuple
+  const fastScoreCache = new Map<string, number>();
+  const evalFastScore = (fps: string[], tps: string[], weps: WepChoice[] = curWeps): number => {
+    let key = "";
+    for (let k = 0; k < activeIndices.length; k++) {
+      const idx = activeIndices[k];
+      const effTp =
+        workBase[idx].buildMode === "panel"
+          ? tps[k]
+          : pickNonCollidingTwoPc(activeChars[k], fps[k], tps[k], discSets);
+      if (k > 0) key += "|";
+      key += `${weps[k].wid}:${weps[k].ref}:${fps[k]}:${effTp}`;
+    }
+    const hit = fastScoreCache.get(key);
+    if (hit !== undefined) return hit;
+    const cand = buildCandidateSlots(fps, tps, weps);
+    const r = simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts);
+    evaluatedCount++;
+    const sc = getMetricScore(r, env);
+    fastScoreCache.set(key, sc);
+    return sc;
+  };
+
   // ========================================================================
   // PHASE 0 (Optional): Joint W-Engine Screening & Non-Colliding Search (fastMode)
   // ========================================================================
@@ -6752,10 +6795,8 @@ export function optimizeTeamDiscsGlobal(
       const rankedW: Array<{ wid: string; ref: number; score: number }> = [];
       for (const wc of cands) {
         const testWeps = baseWepsForScreen.map((x, j) => (j === k ? wc : x));
-        const cand = buildCandidateSlots(origFourPcs, baseTps, testWeps);
-        const r = simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts);
-        evaluatedCount++;
-        rankedW.push({ wid: wc.wid, ref: wc.ref, score: getMetricScore(r, env) });
+        const sc = evalFastScore(origFourPcs, baseTps, testWeps);
+        rankedW.push({ wid: wc.wid, ref: wc.ref, score: sc });
       }
       rankedW.sort((a, b) => {
         if (Math.abs(b.score - a.score) > Math.max(1, a.score) * 0.0002) return b.score - a.score;
@@ -6797,12 +6838,7 @@ export function optimizeTeamDiscsGlobal(
       const enumJointWeps = (depth: number, picked: WepChoice[]) => {
         if (depth === activeIndices.length) {
           if (hasSquadWepCollision(picked)) return;
-          const cand = buildCandidateSlots(origFourPcs, baseTps, picked);
-          const sc = getMetricScore(
-            simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts),
-            env
-          );
-          evaluatedCount++;
+          const sc = evalFastScore(origFourPcs, baseTps, picked);
           if (
             !bestJointWeps ||
             sc > bestJointScore + Math.max(1, bestJointScore) * 0.00015 ||
@@ -6830,24 +6866,13 @@ export function optimizeTeamDiscsGlobal(
 
     // Pass 2: Coordinate re-check on top contenders to capture Carry x Support/Stun weapon synergies (collision-free)
     if (activeIndices.length > 1) {
-      let curTeamFast = 0;
-      const candInit = buildCandidateSlots(origFourPcs, baseTps, curWeps);
-      curTeamFast = getMetricScore(
-        simulateTeamV2(candInit, getEnvForCand(candInit), charMap, wepMap, fastSimOpts),
-        env
-      );
-      evaluatedCount++;
+      let curTeamFast = evalFastScore(origFourPcs, baseTps, curWeps);
       for (let k = 0; k < activeIndices.length; k++) {
         for (const wc of topWepsBySlot[k]) {
           if (wc.wid === curWeps[k].wid && wc.ref === curWeps[k].ref) continue;
           const testWeps = curWeps.map((x, j) => (j === k ? { wid: wc.wid, ref: wc.ref } : x));
           if (hasSquadWepCollision(testWeps)) continue;
-          const cand = buildCandidateSlots(origFourPcs, baseTps, testWeps);
-          const sc = getMetricScore(
-            simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts),
-            env
-          );
-          evaluatedCount++;
+          const sc = evalFastScore(origFourPcs, baseTps, testWeps);
           if (sc > curTeamFast * 1.0001) {
             curWeps[k] = { wid: wc.wid, ref: wc.ref };
             curTeamFast = sc;
@@ -6874,10 +6899,8 @@ export function optimizeTeamDiscsGlobal(
       const testFps = [...baseFpsForScreen];
       testFps[k] = fp;
       const testTps = activeChars.map((c, j) => pickNonCollidingTwoPc(c, testFps[j], origTwoPcs[j], discSets));
-      const cand = buildCandidateSlots(testFps, testTps, curWeps);
-      const r = simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts);
-      evaluatedCount++;
-      scored.push({ fp, score: getMetricScore(r, env), isAura: isSquadAura4Pc(fp, discSets) || fp === "自由" });
+      const sc = evalFastScore(testFps, testTps, curWeps);
+      scored.push({ fp, score: sc, isAura: isSquadAura4Pc(fp, discSets) || fp === "自由" });
     }
     scored.sort((a, b) => b.score - a.score);
 
@@ -6907,10 +6930,7 @@ export function optimizeTeamDiscsGlobal(
     if (depth === activeIndices.length) {
       if (hasSquadAuraCollision(curFps, activeChars, discSets)) return;
       const tps = activeChars.map((ch, j) => pickNonCollidingTwoPc(ch, curFps[j], origTwoPcs[j], discSets));
-      const cand = buildCandidateSlots(curFps, tps, curWeps);
-      const r = simulateTeamV2(cand, getEnvForCand(cand), charMap, wepMap, fastSimOpts);
-      evaluatedCount++;
-      const score = getMetricScore(r, env);
+      const score = evalFastScore(curFps, tps, curWeps);
       beam.push({ fps: [...curFps], tps, score });
       return;
     }
@@ -6927,10 +6947,8 @@ export function optimizeTeamDiscsGlobal(
     const keyOrig = origFourPcs.join("|");
     if (!beam.some((b) => b.fps.join("|") === keyOrig)) {
       const tps = activeChars.map((ch, j) => pickNonCollidingTwoPc(ch, origFourPcs[j], origTwoPcs[j], discSets));
-      const candOrig = buildCandidateSlots(origFourPcs, tps, curWeps);
-      const r = simulateTeamV2(candOrig, getEnvForCand(candOrig), charMap, wepMap, fastSimOpts);
-      evaluatedCount++;
-      beam.push({ fps: [...origFourPcs], tps, score: getMetricScore(r, env) });
+      const score = evalFastScore(origFourPcs, tps, curWeps);
+      beam.push({ fps: [...origFourPcs], tps, score });
     }
   }
 
@@ -6967,10 +6985,8 @@ export function optimizeTeamDiscsGlobal(
         for (const tp of twoCands) {
           const testTps = [...curTps];
           testTps[k] = tp;
-          const cand2 = buildCandidateSlots(entry.fps, testTps, entryWeps);
-          const r = simulateTeamV2(cand2, getEnvForCand(cand2), charMap, wepMap, fastSimOpts);
-          evaluatedCount++;
-          ranked2.push({ tp, score: getMetricScore(r, env) });
+          const sc = evalFastScore(entry.fps, testTps, entryWeps);
+          ranked2.push({ tp, score: sc });
         }
         ranked2.sort((a, b) => {
           if (Math.abs(b.score - a.score) > Math.max(1, a.score) * 0.0002) return b.score - a.score;
@@ -6996,12 +7012,7 @@ export function optimizeTeamDiscsGlobal(
           if (wc.wid === entryWeps[k].wid && wc.ref === entryWeps[k].ref) continue;
           const testWeps = entryWeps.map((x, j) => (j === k ? { wid: wc.wid, ref: wc.ref } : x));
           if (hasSquadWepCollision(testWeps)) continue;
-          const candW = buildCandidateSlots(entry.fps, curTps, testWeps);
-          const sc = getMetricScore(
-            simulateTeamV2(candW, getEnvForCand(candW), charMap, wepMap, fastSimOpts),
-            env
-          );
-          evaluatedCount++;
+          const sc = evalFastScore(entry.fps, curTps, testWeps);
           if (sc > curScore * 1.0001) {
             entryWeps[k] = { wid: wc.wid, ref: wc.ref };
             curScore = sc;
@@ -7403,7 +7414,7 @@ export function rankWeaponsForSlot(
             env,
             charMap,
             wepMap,
-            { fastMode: true, skipSoloBaseline: true }
+            { fastMode: true, skipSoloBaseline: true, keepTimeline: Boolean(env?.timelineCoupled) }
           );
       fastMap.set(wid, r);
       fastRanked.push({ wid, score: r.teamDps || 0 });

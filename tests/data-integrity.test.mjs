@@ -86,11 +86,12 @@ test("Core database referential integrity (chars, weapons, disc sets, bangboos, 
     "b_cui",
     "b_revolver",
     "b_pompom",
-    "b_prism",
-    "b_zephyr"
+    "b_ariel",
+    "b_ultrajake"
   ]) {
     assert.ok(BANGBOO_MAP[legacyId], `Missing backwards-compatible bangboo ID: ${legacyId}`);
   }
+  assert.ok(!BANGBOO_MAP["b_prism"] && !BANGBOO_MAP["b_zephyr"], "Synthetic non-in-game Bangboos b_prism/b_zephyr must not be in DEFAULT_BANGBOOS");
   assert.ok(BANGBOOS.length >= 28, `Expected >= 28 bangboos after v3.4.1 roster expansion, got ${BANGBOOS.length}`);
 
   const issues = [];

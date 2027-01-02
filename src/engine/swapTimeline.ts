@@ -244,9 +244,89 @@ export function evalSwapCancelEngine(
 
   if (n === 1) {
     const p0 = profiles[0];
+    const m0 = activeMembers[0];
+    const cid0 = m0.ch.id;
     const cancelBonus = (p0.cancelGain || 0.06) * ((sc.cancelDensity ?? 0.6) - 0.55);
     const soloCycle = Math.max(12.0, 20.0 * (1.0 - 0.06 * (sc.cancelDensity ?? 0.6)));
-    const soloBossStun = Math.max(7.0, Number(env.stunDurationBase) || 12.0);
+    const soloStunExt =
+      (p0.stunExtSec || 0) +
+      (cid0 === "1471" || (["1511", "1571", "1621"].includes(cid0) && (m0.aa ? m0.aa.active : true)) ? 1.5 : 0) +
+      (cid0 === "1601" ? 1.0 : 0);
+    const soloBossStun = Math.max(7.0, (Number(env.stunDurationBase) || 12.0) + soloStunExt);
+    const soloHugoRem =
+      cid0 === "1291" ? Number(Math.max(1.0, Math.min(15.0, soloBossStun - 2.8)).toFixed(2)) : REF_HUGO_TOTALIZE_REM_SEC;
+    const soloHugoMvPct = Math.round(calcHugoTotalizeMvPct(soloHugoRem));
+
+    if (timelineOverride && timelineOverride.active && timelineOverride.cycleSec > 4) {
+      const tlCycle = timelineOverride.cycleSec;
+      const mvVol0 =
+        timelineOverride.mvVolumeByCid?.[cid0] !== undefined
+          ? timelineOverride.mvVolumeByCid[cid0]
+          : (1 - (timelineOverride.truncLoss?.[0] || 0)) * (timelineOverride.resourceScaleByCid?.[cid0] ?? 1.0);
+      const tlDiags = Array.isArray(timelineOverride.tlDiagnostics) ? timelineOverride.tlDiagnostics : [];
+      return {
+        mode: "timeline_exact",
+        config: sc,
+        totalQA: timelineOverride.totalQA ?? 0,
+        astralStacks: timelineOverride.astralStacksAvg ?? 0,
+        astralDmg: ((timelineOverride.astralStacksAvg ?? 0) / 3.0) * 0.24,
+        pingPong: false,
+        nicoleCov: timelineOverride.nicoleCov ?? 1.0,
+        rinaCovM0: timelineOverride.rinaCov ?? 1.0,
+        hormoneCov: timelineOverride.hormoneCov ?? 0.75,
+        protoCov: timelineOverride.protoCov ?? 0,
+        swingCov: timelineOverride.swingCov ?? 0.85,
+        moonlightCov: timelineOverride.moonlightCov ?? 1.0,
+        nicoleCovByCid: timelineOverride.nicoleCovByCid || null,
+        rinaCovByCid: timelineOverride.rinaCovByCid || null,
+        hormoneCovByCid: timelineOverride.hormoneCovByCid || null,
+        frostbiteCovByCid: timelineOverride.frostbiteCovByCid || null,
+        windContamCovByCid: timelineOverride.windContamCovByCid || null,
+        chainCountCarry: timelineOverride.chainCountCarry ?? 1,
+        chainShareMult: [1.0],
+        ultShareMult: [1.0],
+        parryCount: timelineOverride.parryCount ?? 0,
+        assistEarned: timelineOverride.assistEarned ?? 3,
+        assistSpent: timelineOverride.assistSpent ?? 0,
+        assistNet: timelineOverride.assistNet ?? 3,
+        seqCycleSec: timelineOverride.seqCycleSec || soloCycle,
+        outStunSec: timelineOverride.outStunSec || tlCycle * 0.65,
+        inStunSec: timelineOverride.inStunSec || tlCycle * 0.35,
+        bossStunIntervalSec: timelineOverride.bossStunIntervalSec || Math.max(tlCycle, 24.0),
+        rawBossStunDur: soloBossStun,
+        effectiveBossInStunSec: Math.min(soloBossStun, timelineOverride.inStunSec || soloBossStun),
+        savedOverlapSec: timelineOverride.savedSec ?? 0,
+        cycleSec: tlCycle,
+        cycleSpeedup: Math.max(0.65, Math.min(1.60, soloCycle / tlCycle)),
+        exposedSec: timelineOverride.exposedSec ?? 0,
+        interruptPenalty: 1.0,
+        channelTruncLoss: timelineOverride.truncLoss || [0],
+        disorderBonusSec: 0,
+        disorderIcdWarning: (timelineOverride.disorderIcdHits || 0) > 0,
+        timelineDisorderCount: timelineOverride.disorderCount || 0,
+        timelinePolarityDisorderCount: timelineOverride.polarityDisorderCount || 0,
+        timelineDisorderAvgMv: timelineOverride.disorderAvgMv || null,
+        timelineDisorderAvgRemSec: timelineOverride.disorderAvgRemSec || null,
+        timelineDisorderIcdHits: timelineOverride.disorderIcdHits || 0,
+        timelineVortexCount: timelineOverride.vortexCount || 0,
+        timelineVortexAvgMv: timelineOverride.vortexAvgMv || null,
+        timelineRefringeCount: timelineOverride.refringeCount || 0,
+        timelineLuminizeCount: timelineOverride.luminizeCount || 0,
+        hugoTotalizeRemSec: timelineOverride.hugoTotalizeRemSec ?? soloHugoRem,
+        hugoTotalizeMvPct: timelineOverride.hugoTotalizeMvPct ?? soloHugoMvPct,
+        timelineSettlementEvents: timelineOverride.settlementEvents || [],
+        ultsPerCycle: timelineOverride.ultsPerCycle || [1.0],
+        realStunShare: timelineOverride.stunShareByCid || { [cid0]: 0.35 },
+        slotActionMult: [Math.max(0.12, mvVol0)],
+        weightMult: [1.0],
+        timelineSharesByCid: timelineOverride.sharesByCid || null,
+        diagnostics: [
+          "单人站场基准：已按实轴状态机耦合驱动能量/喧响/失衡与动作占比",
+          ...tlDiags
+        ]
+      };
+    }
+
     return {
       mode: sc.preset || "standard",
       config: sc,
@@ -260,7 +340,8 @@ export function evalSwapCancelEngine(
       savedOverlapSec: 20.0 - soloCycle, cycleSec: soloCycle,
       cycleSpeedup: 20.0 / soloCycle, exposedSec: 0, interruptPenalty: 1.0, channelTruncLoss: [0],
       disorderBonusSec: 0, disorderIcdWarning: false, ultsPerCycle: [1.0],
-      realStunShare: { [activeMembers[0].ch.id]: 0.35 },
+      hugoTotalizeRemSec: soloHugoRem, hugoTotalizeMvPct: soloHugoMvPct,
+      realStunShare: { [cid0]: 0.35 },
       slotActionMult: [Math.max(0.88, 1.0 + cancelBonus)],
       weightMult: [1.0],
       diagnostics: ["单人站场基准：无队友切人合轴与快速支援，仅受角色自身预输入/后摇取消影响"]
@@ -943,8 +1024,11 @@ function getOrBuildMovePoolEntry(ch: any, mLevel = 0, skillLv = 12): { list: any
 
   const commit = sp.commitSec || 1.25;
   const isChan = sp.archetype === "channeled_lock";
+  const isStun = ch.wt === "Stun";
+  const isAnom = ch.wt === "Anomaly";
   const hasVeil = !!ch.prof?.has_ether_veil;
   const dbBacked = Boolean(dbSum);
+  const clampNum = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
   const generic = [
     {
@@ -953,12 +1037,19 @@ function getOrBuildMovePoolEntry(ch: any, mLevel = 0, skillLv = 12): { list: any
       cat: "ex",
       totalDur: isChan ? 2.65 : Math.max(1.30, commit + 0.45),
       minSwap: isChan ? 2.10 : 0.48,
-      mv: dbSum && dbSum.ex.mv > 0 ? Math.round(dbSum.ex.mv) : (isChan ? 2350 : 1850),
-      daze: dbSum && dbSum.ex.daze > 0 ? Math.round(Math.min(720, dbSum.ex.daze)) : (ch.wt === "Stun" ? 480 : 165),
-      anom: dbSum && dbSum.ex.anom > 0 ? Math.round(Math.min(560, dbSum.ex.anom)) : (ch.wt === "Anomaly" ? 390 : 165),
-      energyCost: ch.wt === "Stun" ? 45 : 50,
+      mv: dbSum && dbSum.ex.mv > 0 ? Math.round(clampNum(dbSum.ex.mv, 450, 3600)) : (isChan ? 2350 : 1850),
+      daze:
+        dbSum && dbSum.ex.daze > 0
+          ? Math.round(isStun ? clampNum(dbSum.ex.daze * 0.78, 360, 680) : clampNum(dbSum.ex.daze * 0.30, 120, 260))
+          : (isStun ? 480 : 165),
+      anom:
+        dbSum && dbSum.ex.anom > 0
+          ? Math.round(clampNum(dbSum.ex.anom * (isAnom ? 0.90 : 0.65), 100, 540))
+          : (isAnom ? 390 : 165),
+      energyCost: isStun ? 45 : 50,
       energyGen: dbSum && dbSum.ex.energyGen > 0 ? Math.round(dbSum.ex.energyGen * 10) / 10 : 0,
-      decibelGen: dbSum && dbSum.ex.decibelGen > 0 ? Math.round(dbSum.ex.decibelGen) : 340,
+      decibelGen:
+        dbSum && dbSum.ex.decibelGen > 0 ? Math.round(clampNum(dbSum.ex.decibelGen * 2.35, 240, 420)) : 340,
       dbBacked,
       safety: isChan ? "unsafe_exposed" : "safe_iframe",
       triggersQA: (sp.qaOut || 0) >= 0.75,
@@ -977,14 +1068,46 @@ function getOrBuildMovePoolEntry(ch: any, mLevel = 0, skillLv = 12): { list: any
       cat: "basic",
       totalDur: Math.max(1.55, commit + 0.65),
       minSwap: isChan ? 1.80 : Math.max(0.55, 1.85 - commit * 0.65),
-      mv: dbSum && dbSum.basic.mv > 0 ? Math.round(dbSum.basic.mv) : 2100,
-      daze: dbSum && dbSum.basic.daze > 0 ? Math.round(Math.min(540, dbSum.basic.daze)) : (ch.wt === "Stun" ? 410 : 140),
-      anom: dbSum && dbSum.basic.anom > 0 ? Math.round(Math.min(480, dbSum.basic.anom)) : (ch.wt === "Anomaly" ? 310 : 140),
+      mv: dbSum && dbSum.basic.mv > 0 ? Math.round(clampNum(dbSum.basic.mv, 600, 4200)) : 2100,
+      daze:
+        dbSum && dbSum.basic.daze > 0
+          ? Math.round(isStun ? clampNum(dbSum.basic.daze * 0.68, 300, 560) : clampNum(dbSum.basic.daze * 0.24, 100, 220))
+          : (isStun ? 410 : 140),
+      anom:
+        dbSum && dbSum.basic.anom > 0
+          ? Math.round(clampNum(dbSum.basic.anom * (isAnom ? 0.85 : 0.62), 90, 480))
+          : (isAnom ? 310 : 140),
       energyCost: 0,
-      energyGen: dbSum && dbSum.basic.energyGen > 0 ? Math.round(dbSum.basic.energyGen * 10) / 10 : 15,
-      decibelGen: dbSum && dbSum.basic.decibelGen > 0 ? Math.round(dbSum.basic.decibelGen) : 270,
+      energyGen:
+        dbSum && dbSum.basic.energyGen > 0
+          ? Math.round(clampNum(dbSum.basic.energyGen * 1.25, 10, 22) * 10) / 10
+          : 15,
+      decibelGen:
+        dbSum && dbSum.basic.decibelGen > 0 ? Math.round(clampNum(dbSum.basic.decibelGen * 2.35, 210, 340)) : 270,
       dbBacked,
       safety: sp.safety || "assist_protected"
+    },
+    {
+      key: "gen_qa",
+      label: `${ch.n}·快速支援入场`,
+      cat: "qa",
+      totalDur: 1.05,
+      minSwap: 0.35,
+      mv: dbSum && dbSum.parry.mv > 0 ? Math.round(clampNum(dbSum.parry.mv * 0.72, 420, 1400)) : 720,
+      daze:
+        dbSum && dbSum.parry.daze > 0
+          ? Math.round(clampNum(dbSum.parry.daze * (isStun ? 0.30 : 0.18), 90, 280))
+          : (isStun ? 210 : 110),
+      anom:
+        dbSum && dbSum.parry.anom > 0
+          ? Math.round(clampNum(dbSum.parry.anom * 0.55, 90, 280))
+          : (isAnom ? 220 : 140),
+      energyCost: 0,
+      energyGen: 10,
+      decibelGen:
+        dbSum && dbSum.parry.decibelGen > 0 ? Math.round(clampNum(dbSum.parry.decibelGen * 1.7, 150, 250)) : 185,
+      dbBacked,
+      safety: "assist_protected"
     },
     {
       key: "gen_parry",
@@ -992,12 +1115,16 @@ function getOrBuildMovePoolEntry(ch: any, mLevel = 0, skillLv = 12): { list: any
       cat: "dash",
       totalDur: 1.35,
       minSwap: 0.42,
-      mv: dbSum && dbSum.parry.mv > 0 ? Math.round(dbSum.parry.mv) : 1380,
-      daze: dbSum && dbSum.parry.daze > 0 ? Math.round(Math.min(900, dbSum.parry.daze)) : (ch.wt === "Stun" ? 540 : 360),
-      anom: dbSum && dbSum.parry.anom > 0 ? Math.round(Math.min(400, dbSum.parry.anom)) : 165,
+      mv: dbSum && dbSum.parry.mv > 0 ? Math.round(clampNum(dbSum.parry.mv, 500, 2600)) : 1380,
+      daze:
+        dbSum && dbSum.parry.daze > 0
+          ? Math.round(clampNum(dbSum.parry.daze * (isStun ? 0.62 : 0.44), isStun ? 460 : 300, 720))
+          : (isStun ? 540 : 360),
+      anom: dbSum && dbSum.parry.anom > 0 ? Math.round(clampNum(dbSum.parry.anom * 0.75, 110, 400)) : 165,
       energyCost: 0,
-      energyGen: dbSum && dbSum.parry.energyGen > 0 ? Math.round(dbSum.parry.energyGen * 10) / 10 : 10,
-      decibelGen: dbSum && dbSum.parry.decibelGen > 0 ? Math.round(dbSum.parry.decibelGen) : 290,
+      energyGen: dbSum && dbSum.parry.energyGen > 0 ? Math.round(clampNum(dbSum.parry.energyGen * 1.5, 8, 16) * 10) / 10 : 10,
+      decibelGen:
+        dbSum && dbSum.parry.decibelGen > 0 ? Math.round(clampNum(dbSum.parry.decibelGen * 2.35, 220, 360)) : 290,
       dbBacked,
       safety: "assist_protected"
     },
@@ -1007,12 +1134,13 @@ function getOrBuildMovePoolEntry(ch: any, mLevel = 0, skillLv = 12): { list: any
       cat: "chain",
       totalDur: 1.55,
       minSwap: 0.95,
-      mv: dbSum && dbSum.chain.mv > 0 ? Math.round(dbSum.chain.mv) : 2450,
-      daze: dbSum && dbSum.chain.daze > 0 ? Math.round(Math.min(420, dbSum.chain.daze)) : 120,
-      anom: dbSum && dbSum.chain.anom > 0 ? Math.round(Math.min(480, dbSum.chain.anom)) : (ch.wt === "Anomaly" ? 280 : 210),
+      mv: dbSum && dbSum.chain.mv > 0 ? Math.round(clampNum(dbSum.chain.mv, 900, 3600)) : 2450,
+      daze: dbSum && dbSum.chain.daze > 0 ? Math.round(clampNum(dbSum.chain.daze * 0.70, 80, 320)) : 120,
+      anom: dbSum && dbSum.chain.anom > 0 ? Math.round(clampNum(dbSum.chain.anom * 0.85, 140, 480)) : (isAnom ? 280 : 210),
       energyCost: 0,
       energyGen: 10,
-      decibelGen: dbSum && dbSum.chain.decibelGen > 0 ? Math.round(dbSum.chain.decibelGen) : 360,
+      decibelGen:
+        dbSum && dbSum.chain.decibelGen > 0 ? Math.round(clampNum(dbSum.chain.decibelGen * 1.45, 280, 420)) : 360,
       dbBacked,
       safety: "safe_iframe",
       buffTag:
@@ -1048,9 +1176,15 @@ function getOrBuildMovePoolEntry(ch: any, mLevel = 0, skillLv = 12): { list: any
       cat: "ult",
       totalDur: 2.25,
       minSwap: 1.55,
-      mv: dbSum && dbSum.ult.mv > 0 ? Math.round(dbSum.ult.mv) : 4250,
-      daze: dbSum && dbSum.ult.daze > 0 ? Math.round(Math.min(820, dbSum.ult.daze)) : (ch.wt === "Stun" ? 660 : 260),
-      anom: dbSum && dbSum.ult.anom > 0 ? Math.round(Math.min(600, dbSum.ult.anom)) : (ch.wt === "Anomaly" ? 440 : 220),
+      mv: dbSum && dbSum.ult.mv > 0 ? Math.round(clampNum(dbSum.ult.mv, 1800, 6000)) : 4250,
+      daze:
+        dbSum && dbSum.ult.daze > 0
+          ? Math.round(isStun ? clampNum(dbSum.ult.daze * 0.48, 520, 820) : clampNum(dbSum.ult.daze * 0.65, 160, 360))
+          : (isStun ? 660 : 260),
+      anom:
+        dbSum && dbSum.ult.anom > 0
+          ? Math.round(clampNum(dbSum.ult.anom * (isAnom ? 0.65 : 0.85), 140, 620))
+          : (isAnom ? 440 : 220),
       energyCost: 0,
       energyGen: 14,
       decibelGen: 0,
@@ -1178,6 +1312,13 @@ export function generateSmartTimeline(activeMembers: any[], swapCfg: any, env: a
   const carryFourPc = activeMembers[0]?.cfg?.fourPc || activeMembers[0]?.ch?.def4pc;
   const holdCarryForHormone = carryFourPc === "激素" && stunIdx >= 0;
 
+  const CORE_CYCLE_ULT_CIDS = new Set(["1311", "1481", "1411", "1171", "1031", "1211", "1601", "1611"]);
+  const shouldCastPartnerUlt = (m: any): boolean => {
+    if (!m?.ch) return false;
+    if (CORE_CYCLE_ULT_CIDS.has(m.ch.id)) return true;
+    return m.ch.wt === "Anomaly" || m.ch.wt === "Attack" || m.ch.wt === "Rupture" || m.ch.wt === "Armorer";
+  };
+
   // ARCHETYPE 1: 0-Stunner Dual/Triple Anomaly Disorder Weave (2 clean Disorder waves respecting 3.0s ICD)
   if (stunIdx < 0 && anomCount >= 2) {
     const supIdx = n >= 3 ? 2 : 1;
@@ -1197,9 +1338,13 @@ export function generateSmartTimeline(activeMembers: any[], swapCfg: any, env: a
       pushBlock(0, pick(0, "basic"), "out");
     }
 
-    // Wave 2 (5.5s~11.0s): Support Ult/Refresh + Sub-Anomaly Ult + EX + Basic (builds Underlay Anomaly #2)
+    // Wave 2 (5.5s~11.0s): Support Refresh/Ult + Sub-Anomaly Ult + EX + Basic (builds Underlay Anomaly #2)
     if (n >= 3) {
-      pushBlock(supIdx, pick(supIdx, "ult"), "out");
+      pushBlock(
+        supIdx,
+        shouldCastPartnerUlt(activeMembers[supIdx]) ? pick(supIdx, "ult") : pick(supIdx, "ex"),
+        "out"
+      );
     }
     pushBlock(subAnomIdx, pick(subAnomIdx, "ult"), "out");
     pushBlock(subAnomIdx, pick(subAnomIdx, "ex"), "out");
@@ -1250,6 +1395,7 @@ export function generateSmartTimeline(activeMembers: any[], swapCfg: any, env: a
       pushBlock(parryActor, pickKey(parryActor, "gen_parry", "dash"), "out");
     }
   }
+  let phase2UltIdx = -1;
   if (stunIdx >= 0) {
     pushBlock(stunIdx, pick(stunIdx, "ex"), "out");
     pushBlock(stunIdx, pick(stunIdx, "basic"), "out");
@@ -1257,13 +1403,19 @@ export function generateSmartTimeline(activeMembers: any[], swapCfg: any, env: a
     if (secondStunIdx >= 0) {
       pushBlock(secondStunIdx, pick(secondStunIdx, "ex"), "out");
       pushBlock(secondStunIdx, pick(secondStunIdx, "basic"), "out");
+    } else if ((sc.parryCount || 0) < 3.0) {
+      // Single-stunner squads finish daze bar cleanly right before Phase 3 Chain #1
+      pushBlock(stunIdx, pick(stunIdx, "basic"), "out");
     }
   } else if (!holdCarryForHormone) {
     pushBlock(0, pick(0, "basic"), "out");
     if (nicIdx >= 0) {
       pushBlock(nicIdx, pickKey(nicIdx, "nic_qa", "qa"), "out");
-    } else if (n >= 2 && activeMembers[1].ch.id !== "1311") {
+    } else if (n >= 2 && activeMembers[1].ch.id !== "1311" && shouldCastPartnerUlt(activeMembers[1])) {
       pushBlock(1, pick(1, "ult"), "out");
+      phase2UltIdx = 1;
+    } else if (n >= 2 && activeMembers[1].ch.id !== "1311") {
+      pushBlock(1, pick(1, "ex"), "out");
     }
   }
 
@@ -1319,10 +1471,30 @@ export function generateSmartTimeline(activeMembers: any[], swapCfg: any, env: a
   if (stunIdx >= 0 && activeMembers[stunIdx].ch.id === "1481") {
     // Dialyn Ult in Stun grants huge daze/team value + Free Ult token
     pushBlock(stunIdx, pick(stunIdx, "ult"), "stun");
-  } else if (n >= 3 && !(stunIdx < 0 && astraIdx >= 0 && suppIdx === astraIdx) && !(cTech === "triple_carry" && stunIdx >= 0 && activeMembers[suppIdx].ch.id === "1311")) {
-    pushBlock(suppIdx, pick(suppIdx, "ult"), "stun");
-  } else if (astraIdx > 0 && stunIdx >= 0 && cTech !== "triple_carry") {
+  } else if (
+    n >= 3 &&
+    suppIdx !== phase2UltIdx &&
+    !(stunIdx < 0 && astraIdx >= 0 && suppIdx === astraIdx) &&
+    !(cTech === "triple_carry" && stunIdx >= 0 && activeMembers[suppIdx].ch.id === "1311")
+  ) {
+    if (shouldCastPartnerUlt(activeMembers[suppIdx])) {
+      pushBlock(suppIdx, pick(suppIdx, "ult"), "stun");
+    } else {
+      pushBlock(suppIdx, pick(suppIdx, "ex"), "stun");
+    }
+  } else if (astraIdx > 0 && stunIdx >= 0 && cTech !== "triple_carry" && astraIdx !== phase2UltIdx) {
     pushBlock(astraIdx, pick(astraIdx, "ult"), "stun");
+  } else if (n >= 3 && phase2UltIdx >= 0) {
+    const altIdx = activeMembers.findIndex(
+      (m, idx) => idx > 0 && idx !== phase2UltIdx && !(stunIdx < 0 && idx === astraIdx)
+    );
+    if (altIdx > 0) {
+      pushBlock(
+        altIdx,
+        shouldCastPartnerUlt(activeMembers[altIdx]) ? pick(altIdx, "ult") : pick(altIdx, "ex"),
+        "stun"
+      );
+    }
   }
 
   const sunIdx = activeMembers.findIndex((m) => m.ch.id === "1601");
@@ -1395,7 +1567,7 @@ const REF_MV_CACHE_MAX = 128;
 
 function getCachedRefMvByCid(activeMembers: any[], env: any): Record<string, number> {
   const key =
-    activeMembers.map((m) => `${m.ch.id}:${m.m ?? m.cfg?.m ?? 0}`).join(",") +
+    activeMembers.map((m) => `${m.ch.id}:${m.m ?? m.cfg?.m ?? 0}:${m.cfg?.skillLv ?? 12}`).join(",") +
     `|${Number(env?.dazeThreshold) || 4200}`;
   const hit = REF_MV_CACHE.get(key);
   if (hit) return hit;
@@ -1408,7 +1580,9 @@ function getCachedRefMvByCid(activeMembers: any[], env: any): Record<string, num
   const refMvByCid: Record<string, number> = {};
   for (let i = 0; i < refStdBlocks.length; i++) {
     const rb = refStdBlocks[i];
-    refMvByCid[rb.cid] = (refMvByCid[rb.cid] || 0) + Math.max(10, Number(rb.mv) || 1000);
+    const mvNum = Number(rb.mv);
+    const safeMv = rb.mv !== undefined && rb.mv !== null && Number.isFinite(mvNum) ? Math.max(0, mvNum) : 1000;
+    refMvByCid[rb.cid] = (refMvByCid[rb.cid] || 0) + safeMv;
   }
   if (REF_MV_CACHE.size >= REF_MV_CACHE_MAX) {
     const firstKey = REF_MV_CACHE.keys().next().value;
@@ -1418,25 +1592,39 @@ function getCachedRefMvByCid(activeMembers: any[], env: any): Record<string, num
   return refMvByCid;
 }
 
+function numOrFallback(val: any, fallback: number): number {
+  if (val === undefined || val === null || val === "") return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = {}, bangboo: any = null) {
+  const makeEmptyResult = () => ({
+    active: false, blockCount: 0, seqCycleSec: 0, cycleSec: 0, savedSec: 0, overlapPct: 0,
+    safeSwaps: 0, exposedSwaps: 0, exposedSec: 0, stunStartSec: 0, stunEndSec: 0,
+    outStunSec: 0, inStunSec: 0, nicoleCov: null, rinaCov: null, hormoneCov: null,
+    protoCov: null, swingCov: null, moonlightCov: null, astralStacksAvg: null,
+    nicoleCovByCid: {}, rinaCovByCid: {}, hormoneCovByCid: {}, frostbiteCovByCid: {}, windContamCovByCid: {},
+    totalQA: 0, parryCount: 0, chainCountCarry: 1, truncLoss: [], buffWindows: [],
+    sharesByCid: {}, stunShareByCid: {}, slotWeightMult: [],
+    agentTelemetry: [], dazeCurve: [], anomEvents: [], disorderEvents: [],
+    disorderCount: 0, polarityDisorderCount: 0, disorderAvgMv: null, disorderAvgRemSec: null, disorderIcdHits: 0,
+    vortexEvents: [], vortexCount: 0, vortexAvgMv: null,
+    refringeEvents: [], refringeCount: 0, voidflareCount: 0,
+    luminizeEvents: [], luminizeCount: 0,
+    settlementEvents: [], hugoTotalizeRemSec: null, hugoTotalizeMvPct: null, jinmieTotalMv: 0,
+    autoStunTriggered: false, dazeFillRatio: 0, resourceScaleByCid: {}, tlDiagnostics: [],
+    annotatedBlocks: [], blockTelemetryById: {}
+  });
+
   if (!blocks || blocks.length === 0 || !activeMembers || activeMembers.length === 0) {
-    return {
-      active: false, blockCount: 0, seqCycleSec: 0, cycleSec: 0, savedSec: 0, overlapPct: 0,
-      safeSwaps: 0, exposedSwaps: 0, exposedSec: 0, stunStartSec: 0, stunEndSec: 0,
-      outStunSec: 0, inStunSec: 0, nicoleCov: null, rinaCov: null, hormoneCov: null,
-      protoCov: null, swingCov: null, moonlightCov: null, astralStacksAvg: null,
-      nicoleCovByCid: {}, rinaCovByCid: {}, hormoneCovByCid: {}, frostbiteCovByCid: {}, windContamCovByCid: {},
-      totalQA: 0, parryCount: 0, chainCountCarry: 1, truncLoss: [], buffWindows: [],
-      sharesByCid: {}, stunShareByCid: {}, slotWeightMult: [],
-      agentTelemetry: [], dazeCurve: [], anomEvents: [], disorderEvents: [],
-      disorderCount: 0, polarityDisorderCount: 0, disorderAvgMv: null, disorderAvgRemSec: null, disorderIcdHits: 0,
-      vortexEvents: [], vortexCount: 0, vortexAvgMv: null,
-      refringeEvents: [], refringeCount: 0, voidflareCount: 0,
-      luminizeEvents: [], luminizeCount: 0,
-      settlementEvents: [], hugoTotalizeRemSec: null, hugoTotalizeMvPct: null, jinmieTotalMv: 0,
-      autoStunTriggered: false, dazeFillRatio: 0, resourceScaleByCid: {}, tlDiagnostics: [],
-      annotatedBlocks: [], blockTelemetryById: {}
-    };
+    return makeEmptyResult();
+  }
+
+  const activeCidSet = new Set(activeMembers.map((m) => m?.ch?.id).filter(Boolean));
+  const validRawBlocks = blocks.filter((raw) => raw && activeCidSet.has(raw.cid));
+  if (validRawBlocks.length === 0) {
+    return makeEmptyResult();
   }
 
   const tlDiagnostics: string[] = [];
@@ -1465,19 +1653,44 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
   let tagStunStartSec = Infinity;
   let tagStunEndSec = 0;
 
-  const sortedBlocks = blocks
+  const sortedBlocks = validRawBlocks
     .map((raw) => ({
       ...raw,
       ...(raw.buffTag ? { buffTag: { ...raw.buffTag } } : {})
     }))
-    .sort((a, b) => (Number(a.startSec) || 0) - (Number(b.startSec) || 0));
+    .sort((a, b) => Math.max(0, numOrFallback(a.startSec, 0)) - Math.max(0, numOrFallback(b.startSec, 0)));
+
+  const lastBlockByCid = new Map<string, any>();
 
   sortedBlocks.forEach((b, idx) => {
-    const start = Math.max(0, Number(b.startSec) || 0);
-    const total = Math.max(0.2, Number(b.totalDur) || 1.0);
-    const swapD = Math.max(0.15, Math.min(total, Number(b.swapDur) || total));
-    const minS = Math.max(0.15, Number(b.minSwap) || total * 0.5);
+    const start = Math.max(0, numOrFallback(b.startSec, 0));
+    const rawTotal = numOrFallback(b.totalDur, 1.0);
+    const total = Math.max(0.05, rawTotal);
+    const rawSwap = numOrFallback(b.swapDur, total);
+    const swapD = Math.max(0.05, Math.min(total, rawSwap));
+    const minS = Math.max(0.05, numOrFallback(b.minSwap, total * 0.5));
     const end = start + total;
+
+    // Resolve impossible same-agent animation overlap: a single agent starting a new action
+    // cancels their own prior overlapping action rather than double-acting simultaneously.
+    const prevSame = lastBlockByCid.get(b.cid);
+    if (prevSame && start < prevSame._endSec - 1e-4) {
+      const clampedEnd = Math.max(prevSame._startSec + 0.05, start);
+      const prevOrigDur = Math.max(0.05, prevSame._endSec - prevSame._startSec);
+      const keptFrac = Math.max(0.25, Math.min(1.0, (clampedEnd - prevSame._startSec) / prevOrigDur));
+      prevSame._endSec = clampedEnd;
+      prevSame._swapEndSec = Math.min(prevSame._swapEndSec, clampedEnd);
+      prevSame._dur = Math.max(0.05, clampedEnd - prevSame._startSec);
+      prevSame._lingerSec = Math.max(0, prevSame._endSec - prevSame._swapEndSec);
+      prevSame._genDenom = Math.max(0.05, (prevSame._swapEndSec - prevSame._startSec) + 0.35 * prevSame._lingerSec);
+      if (prevSame._buffStartSec >= 0) prevSame._buffStartSec = Math.min(clampedEnd, prevSame._buffStartSec);
+      if (prevSame._polTriggerSec >= 0) prevSame._polTriggerSec = Math.min(clampedEnd, prevSame._polTriggerSec);
+      if (clampedEnd < prevSame._startSec + prevSame._minSwap - 0.05) {
+        prevSame._effFactor = Math.min(prevSame._effFactor, Math.max(0.35, keptFrac));
+        prevSame._truncPct = 1.0 - prevSame._effFactor;
+      }
+    }
+    lastBlockByCid.set(b.cid, b);
 
     seqCycleSec += total;
     if (end > maxEndSec) maxEndSec = end;
@@ -1503,12 +1716,16 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     }
     b._truncPct = 1.0 - effFactor;
     b._effFactor = effFactor;
+    b._minSwap = minS;
     b._startSec = start;
     b._swapEndSec = start + swapD;
     b._endSec = end;
     b._lingerSec = linger;
     b._dur = Math.max(0.05, end - start);
     b._genDenom = Math.max(0.05, swapD + 0.35 * linger);
+    b._rawMv = Math.max(0, numOrFallback(b.mv, 1000));
+    b._rawDaze = Math.max(0, numOrFallback(b.daze, 120));
+    b._rawAnom = Math.max(0, numOrFallback(b.anom, 140));
 
     const mvDef = moveLookupByCid.get(b.cid)?.get(b.moveKey);
     const isHeavyTap = b.moveKey === "gen_heavy" || String(b.label || "").includes("手动取消重击");
@@ -1798,10 +2015,14 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
         : Number(env?.enemyRes) || 0;
     const dazeResM = calcDazeResMult(elemRes);
 
-    const impVal = st ? st.init_imp : (ch.imp || 100) * (fp === "震星" ? 1.06 : 1.0);
+    const impPctEst =
+      (fp === "震星" || twoPc === "震星" ? 0.06 : 0) +
+      (m.cfg?.d6 === "IMP" || (ch.wt === "Stun" && (!m.cfg?.d6 || m.cfg?.discAuto !== false)) ? 0.18 : 0) +
+      (m.w?.sn === "Impact" ? Number(m.w.sv) || 0.18 : 0);
+    const impVal = st ? st.init_imp : (ch.imp || 100) * (1 + impPctEst);
     const dazeBonus =
       (st?.eff?.daze_pct || 0) +
-      (st?.f4?.daze_pct || (fp === "震星" ? 0.20 : 0)) +
+      (st?.f4?.daze_pct || (fp === "震星" ? 0.20 : 0) + (fp === "赤翼" ? 0.05 : 0)) +
       (bangboo?.dazeBonus || 0) +
       (ch.wt === "Stun" ? 0.18 : 0);
     const dazeMult = Math.max(0.25, (impVal / 118.0) * (1 + dazeBonus) * dazeResM);
@@ -1810,7 +2031,10 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     const coreLv = Number.isFinite(rawCoreLv) ? Math.max(0, Math.min(6, Math.round(rawCoreLv))) : 6;
     const coreScale = CORE_BUFF_SCALE[coreLv] ?? 1.0;
     const initErForAm = st?.init_er ?? erPerSec;
-    let amVal = st ? st.init_am + (st.eff?.c_am_flat || 0) : ch.am || 100;
+    const amPctEst =
+      (fp === "法厄同" || twoPc === "法厄同" ? 0.08 : 0) +
+      (m.cfg?.d6 === "AM" || (ch.wt === "Anomaly" && (!m.cfg?.d6 || m.cfg?.discAuto !== false)) ? 0.30 : 0);
+    let amVal = st ? st.init_am + (st.eff?.c_am_flat || 0) : (ch.am || 100) * (1 + amPctEst);
     if (ch.id === "1561" && initErForAm > 1.2) {
       amVal += Math.min(84, (initErForAm - 1.2) * 50) * coreScale;
     } else if (ch.id === "1651" && m.aa?.active && initErForAm > 1.2) {
@@ -1940,6 +2164,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
   let prismUntil = -1;
   let astralStacks = 0;
   let astralUntil = -1;
+  let lastOnFieldCid: string | null = null;
 
   let dazeGauge = 0;
   let peakDaze = 0;
@@ -2364,8 +2589,10 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
           b._energyAtCast = st.energy;
           b._decibelAtCast = st.decibel;
 
-          // Hormone Punk 4pc: +25% ATK for 10s upon entering field (20s CD)
-          if (st.fourPc === "激素" && tEv + EPS >= st.hormoneReadyAt) {
+          // Hormone Punk 4pc: +25% ATK for 10s upon entering field / switching in (20s CD)
+          const switchedIn = lastOnFieldCid === null || lastOnFieldCid !== st.cid;
+          lastOnFieldCid = st.cid;
+          if (st.fourPc === "激素" && switchedIn && tEv + EPS >= st.hormoneReadyAt) {
             st.hormoneUntil = tEv + 10.0;
             st.hormoneReadyAt = tEv + 20.0;
             if (record) {
@@ -2606,7 +2833,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
           const invDur = 1.0 / b._dur;
 
           if (!inStun) {
-            const dRate = Math.max(0, Number(b.daze) || 120) * effScale * st.dazeMult * flinchMult * invDur * 1.42;
+            const dRate = b._rawDaze * effScale * st.dazeMult * flinchMult * invDur * 1.42;
             totalDazeRate += dRate;
             if (dRate > maxBlockDazeRate) {
               maxBlockDazeRate = dRate;
@@ -2614,7 +2841,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
             }
           }
 
-          const aRate = Math.max(0, Number(b.anom) || 140) * effScale * st.anomMult * icefireMult * invDur;
+          const aRate = b._rawAnom * effScale * st.anomMult * icefireMult * invDur;
           if (aRate > 0) {
             barRates[st.bar] = (barRates[st.bar] || 0) + aRate;
             if (aRate > (barLeadRate[st.bar] || -1)) {
@@ -2654,16 +2881,17 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
           considerBreak(tCur + (dazeThreshold - dazeGauge) / totalDazeRate);
         }
 
-        // Anomaly gauge threshold breakpoints (with per-proc Anomaly Tax!)
+        // Anomaly gauge threshold breakpoints (calibrated to Boss anomaly bar ~2050 / Physical ~2460 + Anomaly Tax!)
+        const BOSS_ANOM_GAUGE_SCALE = 2.05;
         for (const barStr in barRates) {
           const bar = barStr as AnomalyBarCode;
           const spec = ANOMALY_BAR_SPECS[bar];
           if (!spec || spec.isRefringePool) continue;
           const rate = barRates[bar];
           if (rate <= 1e-9) continue;
-          const thresh = spec.baseGauge * anomResScale * calcAnomalyTaxThresholdMult(barProcCounts[bar] || 0);
+          const thresh = spec.baseGauge * BOSS_ANOM_GAUGE_SCALE * anomResScale * calcAnomalyTaxThresholdMult(barProcCounts[bar] || 0);
           const rem = thresh - (anomGauges[bar] || 0);
-          considerBreak(rem <= EPS ? tCur + EPS : tCur + rem / rate);
+          considerBreak(rem <= EPS ? tCur + 2 * EPS : tCur + rem / rate);
         }
 
         const segDt = Math.max(0, tNext - tCur);
@@ -2716,7 +2944,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
           }
 
           // Anomaly buildup attribution
-          const deltaAnom = Math.max(0, Number(b.anom) || 140) * effScale * st.anomMult * icefireMult * fracDt;
+          const deltaAnom = b._rawAnom * effScale * st.anomMult * icefireMult * fracDt;
           if (deltaAnom > 0 && !ANOMALY_BAR_SPECS[st.bar]?.isRefringePool) {
             anomGauges[st.bar] = (anomGauges[st.bar] || 0) + deltaAnom;
             if (!st.nonDiluting) {
@@ -2725,7 +2953,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
             }
           }
 
-          const rawMvSlice = Math.max(10, Number(b.mv) || 1000) * b._effFactor * fracDt;
+          const rawMvSlice = b._rawMv * b._effFactor * fracDt;
           const isBlockInRealStun = inStun || !!b._forceFullStun;
 
           // Sunbringer Jinhen snapshot recording (tracked in both cycles for clean carry-over)
@@ -2751,7 +2979,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
           if (record) {
             st.mvTotal += rawMvSlice;
             st.mvWeightedScaleSum += rawMvSlice * b._resourceScale;
-            st.mvTruncLost += Math.max(10, Number(b.mv) || 1000) * (1 - b._effFactor) * fracDt;
+            st.mvTruncLost += b._rawMv * (1 - b._effFactor) * fracDt;
 
             b._totalTime += segDt;
             if (isBlockInRealStun) {
@@ -2843,12 +3071,16 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
         }
 
         // 4. Resolve Anomaly Bar Procs & Authentic Disorder / Wind Vortex / Lumiflux Refringe at tNext
-        for (const barStr in barRates) {
+        // Sort deterministically with Wind first so simultaneous Wind+Elemental procs always route via Vortex (never dual Disorder+Vortex).
+        const orderedBars = Object.keys(barRates).sort((a, b) =>
+          a === "Wind" ? -1 : b === "Wind" ? 1 : a.localeCompare(b)
+        );
+        for (const barStr of orderedBars) {
           const bar = barStr as AnomalyBarCode;
           const barSpec = ANOMALY_BAR_SPECS[bar];
           if (!barSpec || barSpec.isRefringePool) continue;
           const priorCount = barProcCounts[bar] || 0;
-          const barThresh = barSpec.baseGauge * anomResScale * calcAnomalyTaxThresholdMult(priorCount);
+          const barThresh = barSpec.baseGauge * BOSS_ANOM_GAUGE_SCALE * anomResScale * calcAnomalyTaxThresholdMult(priorCount);
           if ((anomGauges[bar] || 0) >= barThresh - 1e-4) {
             anomGauges[bar] = Math.max(0, (anomGauges[bar] || 0) - barThresh);
             barProcCounts[bar] = priorCount + 1;
@@ -3169,9 +3401,15 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     }
   }
 
-  // Carry over Stun / Daze cleanly across Cycle 0 -> Cycle 1 periodic boundary (no hard wipe of active stun!)
+  // Carry over Stun / Daze cleanly across Cycle 0 -> Cycle 1 periodic boundary:
+  // In a structured out-of-stun -> stun-burst rotation (tagStunStartSec >= 1.5s), the next rotation
+  // begins AFTER boss stun recovery rather than letting leftover post-burst stun eat Phase 1/2 Daze!
+  const hasStructuredOutToStun =
+    Number.isFinite(tagStunStartSec) &&
+    tagStunStartSec >= 1.5 &&
+    sortedBlocks.some((b) => b.phase === "out" && b._startSec < tagStunStartSec);
   if (inStun) {
-    if (stunRemSec <= 1e-6) {
+    if (stunRemSec <= 1e-6 || hasStructuredOutToStun) {
       inStun = false;
       stunRemSec = 0;
       stunPauseRem = 0;
@@ -3208,7 +3446,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
     b._avgAstral = totT > 1e-6 ? b._astralTimeSum * invT : 0;
 
     const st = agentStates.get(b.cid);
-    const effMv = Math.max(10, Number(b.mv) || 1000) * (b._effFactor ?? 1.0);
+    const effMv = b._rawMv * (b._effFactor ?? 1.0);
     b._effMv = effMv * (b._resourceScale ?? 1.0);
     b._mvShareOfAgent = st && st.mvTotal > 0 ? effMv / st.mvTotal : 0;
 
@@ -3401,7 +3639,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
       ? Math.min(1.0, Math.max(0.25, swingWeightedSum / squadActiveMvSum))
       : null;
   const moonlightCov =
-    activeMembers.some((m) => (m.fourPc || m.cfg?.fourPc || m.ch.def4pc) === "月光") && squadActiveMvSum > 0
+    activeMembers.some((m) => m.ch.wt === "Support" && (m.fourPc || m.cfg?.fourPc || m.ch.def4pc) === "月光") && squadActiveMvSum > 0
       ? Math.min(1.0, Math.max(0.50, moonlightWeightedSum / squadActiveMvSum))
       : null;
 
@@ -3415,7 +3653,7 @@ export function analyzeTimeline(blocks: any[], activeMembers: any[], env: any = 
 
   return {
     active: true,
-    blockCount: blocks.length,
+    blockCount: sortedBlocks.length,
     seqCycleSec,
     cycleSec,
     savedSec,

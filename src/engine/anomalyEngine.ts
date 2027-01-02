@@ -923,7 +923,7 @@ export function computeTeamAnomalyContext(
       } else if (cid === "1561" && initEr > 1.2) {
         am += Math.min(84, (initEr - 1.2) * 50) * cScale;   // Velina ER -> AM (+84 max!)
       }
-      if (potOn && cid === "1171") am += 25; // Burnice Pot +25 AM
+      if (potOn && cid === "1171" && initEr >= 1.8) am += Math.min(25, ((initEr - 1.8) / 0.1) * 2.5); // Burnice Pot: +2.5 AM per 0.1 ER above 1.8 (cap +25)
       if (potOn && cid === "1331") am += 18; // Vivian Pot +18 AM
     }
 
@@ -945,7 +945,7 @@ export function computeTeamAnomalyContext(
           : 0
         : 0;
       const miyabiCrB = ch.prof?.cr_to_buildup
-        ? Math.min(0.80, Math.max(0, Number(st.init_cr || 0.05) + Number(st.f4?.c_cr || 0) + Number(st.eff?.c_cr || 0))) * cScale
+        ? Math.min(0.80, Math.max(0, Number(st.init_cr || 0.05) + Number(st.f4?.c_cr || 0) + Number(st.eff?.c_cr || 0)))
         : 0;
       const vivPotB = potOn && cid === "1331" ? 0.28 : 0;
       buildupRate += aaB + bbB + miyabiCrB + vivPotB;
